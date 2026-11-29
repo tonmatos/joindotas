@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 import catalogs
+from pages import ORIGIN
 
 DATA = Path(__file__).resolve().parents[1] / 'docs/data'
 OUT = DATA / 'published'
@@ -35,7 +36,7 @@ def fetch(url, budget, *, text=False):
     host = {'api.opendota.com':'opendota','www.dota2.com':'valve'}.get(name, name)
     if budget.get(host, 0) > time():
         raise ValueError('Publisher cooldown')
-    req = Request(url, headers={'User-Agent':'joindotas-public/1.0 (+https://tonmatos.github.io/joindotas/)', 'Accept':'text/html,text/calendar' if text else 'application/json'})
+    req = Request(url, headers={'User-Agent':f'joindotas-public/1.0 (+{ORIGIN})', 'Accept':'text/html,text/calendar' if text else 'application/json'})
     try:
         with urlopen(req, timeout=12) as r:
             raw = r.read(8_000_001)
@@ -82,6 +83,45 @@ def scoreboard(raw, game, league, url):
     return result
 
 
+def verified_draft(draft, players):
+    if not isinstance(draft,list) or not draft or not all(isinstance(p,dict) and type(p.get('hero_id')) is int
+            and p['hero_id'] > 0 and type(p.get('is_pick')) is bool and type(p.get('team')) is int and p['team'] in (0,1)
+            and type(p.get('order')) is int and p['order'] >= 0 for p in draft):
+        return []
+    picked = [(p['hero_id'],p['team']) for p in draft if p['is_pick']]
+    played = [(p['hero_id'],int(p['player_slot'] >= 128)) for p in players]
+    if sorted(picked) != sorted(played) or len({p['order'] for p in draft}) != len(draft):
+        return []
+    return [{k:p[k] for k in ('hero_id','is_pick','team','order')} for p in sorted(draft,key=lambda p:p['order'])]
+
+
+def has_saved_draft(gid, league, routes, directory):
+    for key in (f'/api/opendota-game/{gid}', f'/api/valve-game/{league}/{gid}'):
+        entry = routes.get(key)
+        if entry:
+            board = load(directory/entry['file'],{})
+            if (board.get('match_id') == gid and board.get('leagueid') == league and len(board.get('players',[])) == 10
+                    and verified_draft(board.get('picks_bans'),board['players'])):
+                return True
+    return False
+
+
+def spectate_draft(board, budget):
+    url = 'https://spectateesports.live/api/tournaments?mode=match-stats&id='+str(board['match_id'])
+    raw, checked = fetch(url, budget)
+    observed = sorted((p['slot'], p['heroId'], p['kills'], p['deaths'], p['assists']) for p in raw['players'])
+    played = sorted((p['player_slot'], p['hero_id'], p['kills'], p['deaths'], p['assists']) for p in board['players'])
+    if (observed != played or raw['radiantWin'] is not board['radiant_win'] or
+            [raw['radiantName'],raw['direName'],raw['radiantScore'],raw['direScore']] !=
+            [board['radiant_team']['name'],board['dire_team']['name'],board['radiant_score'],board['dire_score']]):
+        raise ValueError('Spectate scoreboard does not corroborate the Valve map')
+    draft = verified_draft([{'hero_id':p['heroId'],'team':p['team'],'is_pick':p['isPick'],'order':p['order']}
+                            for p in raw['picksBans']], board['players'])
+    if not draft:
+        raise ValueError('No corroborated Spectate draft')
+    return dict(board, picks_bans=draft, supplements=[dict(name='Spectate Esports',url=url,checked=checked,fields='draft')])
+
+
 def opendota_scoreboard(raw, result, checked):
     if not isinstance(raw,dict):
         raise ValueError('No OpenDota game record')
@@ -103,11 +143,9 @@ def opendota_scoreboard(raw, result, checked):
                  radiant_team={'name':result['teamA']}, dire_team={'name':result['teamB']},
                  statsChecked=checked, statsProvider='OpenDota', statsSource='https://www.opendota.com/matches/'+str(result['matchId']))
     board['players'] = [{k:p.get(k) for k in ('account_id','player_slot','hero_id','name','kills','deaths','assists')} for p in players]
-    draft = raw.get('picks_bans') or []
-    if (isinstance(draft,list) and draft and all(isinstance(p,dict) and type(p.get('hero_id')) is int and p['hero_id']>0
-            and type(p.get('is_pick')) is bool and p.get('team') in (0,1) and type(p.get('order')) is int
-            and p['order'] >= 0 for p in draft) and len({p['order'] for p in draft}) == len(draft)):
-        board['picks_bans'] = [{k:p[k] for k in ('hero_id','is_pick','team','order')} for p in draft]
+    draft = verified_draft(raw.get('picks_bans'), players)
+    if draft:
+        board['picks_bans'] = draft
     return board
 
 
@@ -162,6 +200,12 @@ def main():
         checks['steamAt'] = at
     except (OSError, ValueError, TypeError, KeyError) as exc:
         note('Steam news', exc)
+        try:
+            rss, at = fetch(catalogs.NEWS_RSS, budget, text=True)
+            steam = catalogs.rss_news(rss, NOW)
+            checks['steamAt'] = at
+        except (OSError, ValueError, TypeError, KeyError) as rss_error:
+            note('Steam news RSS', rss_error)
     try:
         patches, at = fetch(catalogs.PATCHES, budget)
         patch = catalogs.latest_patch(patches, NOW)
@@ -289,7 +333,7 @@ def main():
     summary = {row['match_id']:row for row in known if row.get('start_time',0)>=NOW-30*86400}
     archived = {int(path.stem.split('-')[-1]) for path in DATA.glob('league-*.json')} | {10749}
     tickets = set(leagues) | archived
-    missing_games = {}
+    ticket_maps = {}
     for league in sorted(tickets):
         prior_ticket = routes.get('/api/league/'+str(league))
         if league not in leagues and prior_ticket and NOW-prior_ticket['asOf'] < 7*86400:
@@ -308,6 +352,10 @@ def main():
                     for mid in reversed(series_info.get('match_ids') or []):
                         if str(mid).isdigit():
                             game_series.setdefault(int(mid),series_info)
+            for game, info in game_series.items():
+                sides = {info.get('team_id_1'), info.get('team_id_2')}
+                if len(sides) == 2 and all(type(side) is int and side > 0 for side in sides):
+                    ticket_maps[game] = (league, sides)
             for game in list(game_series)[:3]:
                 if game in summary:
                     continue
@@ -322,9 +370,6 @@ def main():
                     summary[game].update(radiant_name=record['radiant_team']['name'],dire_name=record['dire_team']['name'],league_name=raw['info']['name'],observedAt=observed)
                 except (OSError,ValueError,TypeError,KeyError) as exc:
                     note(str(game),exc)
-                    sides = {game_series[game].get('team_id_1'),game_series[game].get('team_id_2')}
-                    if len(sides) == 2 and all(type(side) is int and side > 0 for side in sides):
-                        missing_games[game] = (league,sides)
         except (OSError,ValueError,TypeError,KeyError) as exc:
             note(str(league),exc)
     rows=sorted(summary.values(),key=lambda row:row['start_time'],reverse=True)[:100]
@@ -332,22 +377,35 @@ def main():
         publish('/api/valve-results','valve-results.json',{'games':rows,'listed':len(rows)},max(r['observedAt'] for r in rows))
     # Only request maps present in both a Valve ticket and OpenDota's completed results.
     recent = load(DATA/'feeds.json',{}).get('recent',{}).get('matches',[])
-    candidates = [r for r in recent if missing_games.get(r.get('matchId')) == (r.get('leagueId'),{r.get('teamAId'),r.get('teamBId')})
-                  and '/api/opendota-game/'+str(r['matchId']) not in routes]
+    # Even a complete Valve scoreboard has no bans; corroborate the draft independently.
+    recent_ticket_maps = sorted((r for r in recent if ticket_maps.get(r.get('matchId')) ==
+                                (r.get('leagueId'), {r.get('teamAId'),r.get('teamBId')})),
+                               key=lambda r:r['time'], reverse=True)[:16]
+    candidates = [r for r in recent_ticket_maps if not has_saved_draft(r['matchId'], r['leagueId'], routes, OUT)]
     for row in candidates[:3]:
-        if budget.get('opendota',0) > time():
-            break
         gid = str(row['matchId'])
-        try:
-            raw, checked = fetch('https://api.opendota.com/api/matches/'+gid, budget)
-            board = opendota_scoreboard(raw,row,checked)
-            publish('/api/opendota-game/'+gid,'opendota-'+gid+'.json',board,checked)
-        except (OSError,ValueError,TypeError,KeyError) as exc:
-            note('OpenDota '+gid,exc)
+        if budget.get('opendota',0) <= time():
+            try:
+                raw, checked = fetch('https://api.opendota.com/api/matches/'+gid, budget)
+                board = opendota_scoreboard(raw,row,checked)
+                publish('/api/opendota-game/'+gid,'opendota-'+gid+'.json',board,checked)
+                if board.get('picks_bans'):
+                    continue
+            except (OSError,ValueError,TypeError,KeyError) as exc:
+                note('OpenDota '+gid,exc)
+        valve_key = f"/api/valve-game/{row['leagueId']}/{gid}"
+        if entry := routes.get(valve_key):
+            try:
+                board = spectate_draft(load(OUT/entry['file'],{}),budget)
+                publish(valve_key,entry['file'],board,entry['asOf'])
+            except (OSError,ValueError,TypeError,KeyError) as exc:
+                note('Spectate '+gid,exc)
     # Limit the published cache to the current registry and the rolling map window.
     map_ids={str(r['match_id']) for r in rows}
+    latest_ids = {str(r['matchId']) for r in recent_ticket_maps}
     supplemental = sorted((key for key in routes if key.startswith('/api/opendota-game/')
-                           and routes[key]['asOf'] >= NOW-30*86400), key=lambda key:routes[key]['asOf'], reverse=True)[:16]
+                           and routes[key]['asOf'] >= NOW-30*86400),
+                          key=lambda key:(key.rsplit('/',1)[1] in latest_ids, routes[key]['asOf']), reverse=True)[:16]
     for route, entry in list(routes.items()):
         final=route.rsplit('/',1)[-1]
         if (route.startswith('/api/valve-game/') and final not in map_ids or route.startswith('/api/league/') and int(final) not in tickets

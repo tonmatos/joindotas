@@ -185,13 +185,23 @@ export function roster(p) {
     '</small></span></a>'
   );
 }
+export function draftSide(team, name, picks, bans, won, faction = '') {
+  const hero = ({ id, name, player }) => {
+    const label = name || state.hero.get(Number(id))?.name || (id ? 'Hero ' + id : 'Unknown hero');
+    const caption = '<span><b>' + e(label) + '</b>' + (player ? '<small>' + e(player) + '</small>' : '') + '</span>';
+    return state.hero.has(Number(id)) ? '<a class="hero-cell" href="#hero/' + Number(id) + '">' +
+      heroPic(id) + caption + '</a>' : '<span class="hero-cell">' + caption + '</span>';
+  };
+  return '<section class="draft-side"' + (faction ? ' data-faction="' + e(faction) + '"' : '') + '><h3>' + crest(team) + '<span>' + e(name) +
+    (faction ? '<small>' + e(faction) + '</small>' : '') + '</span>' + (won ? icon('trophy') : '') + '</h3>' +
+    '<h4>Picks</h4><div class="picks">' + (picks.map(hero).join('') || 'Not reported') + '</div>' +
+    '<h4>Bans</h4><div class="ban-line">' + (bans.map(hero).join('') || 'Not reported') + '</div></section>';
+}
 function gameContent(g, names, useArchive = true, order = null) {
   const sides = [g.radiantTeamId, g.direTeamId],
     draft = g.draft || [];
   const roster = (i) =>
     (g.players || []).filter((p) => (p.side != null ? p.side === i : p.teamId === sides[i]));
-  const hero = (id, label = '', type = '') =>
-    `<a class="hero-cell ${type}" href="#hero/${Number(id)}" title="${e(state.hero.get(Number(id))?.name || '')}">${heroPic(id, state.hero.get(Number(id))?.name || '')}${label ? '<span>' + e(label) + '</span>' : ''}</a>`;
   const player = (p) =>
     useArchive
       ? playerLink(p)
@@ -199,27 +209,27 @@ function gameContent(g, names, useArchive = true, order = null) {
         ? `<a href="#proplayer/${Number(p.id)}/${Number(g.id)}${g.valveSource ? '/' + Number(g.leagueId) : ''}">${e(p.name || 'Player')}</a>`
         : e(p.name || 'Player');
   const winner = typeof g.radiantWin === 'boolean' ? (g.radiantWin ? 0 : 1) : -1;
-  function half(i, bottom) {
-    const bans = draft.filter((p) => !p.isPick && (p.side != null ? p.side === i : p.teamId === sides[i]));
+  function half(i) {
+    const moves = draft.filter(p => p.side != null ? p.side === i : p.teamId === sides[i]);
+    const players = roster(i);
+    const picked = new Set([...moves.filter(p => p.isPick), ...players].map(p => p.heroId).filter(Boolean));
+    const picks = [...picked].map(id => ({ id, player: players.find(p => p.heroId === id)?.name }));
+    const bans = moves.filter(p => !p.isPick).map(p => ({ id: p.heroId }));
     const team = useArchive
       ? eventTeamMark(10749, state.teams.get(sides[i]))
       : eventTeamMark(g.leagueId, { id: sides[i], name: names[i], logo: g.logos?.[i] });
-    const head = `<div class="draft-side-head"><div class="ban-line" aria-label="${e(names[i])} bans">${bans.map((p) => hero(p.heroId, '', 'ban')).join('')}</div><h3>${crest(team)}${e(useArchive ? tag(sides[i]) : names[i])}${state.scores && winner === i ? icon('trophy') : ''}</h3></div>`;
-    const picks = `<div class="picks">${roster(i)
-      .map((p) => hero(p.heroId, p.name))
-      .join('')}</div>`;
-    return `<section class="draft-side ${bottom ? 'bottom' : ''}">${bottom ? picks + head : head + picks}</section>`;
+    return draftSide(team, names[i], picks, bans, state.scores && winner === i, i ? 'Dire' : 'Radiant');
   }
-  const first = order?.[0] === sides[1] ? 1 : 0;
+  const first = order?.[0] && order[0] === sides[1] ? 1 : 0;
   const stats = [first, 1 - first]
     .map(
       (i) =>
-        `<div class="table-wrap"><table class="scoreboard"><caption>${e(names[i])} · ${i ? 'Dire' : 'Radiant'}</caption><thead><tr><th>Player</th><th>Hero</th><th>Deaths</th><th>Assists</th></tr></thead><tbody>${roster(
+        `<div class="table-wrap"><table class="scoreboard"><caption>${e(names[i])} · ${i ? 'Dire' : 'Radiant'}</caption><thead><tr><th>Player</th><th>Hero</th><th>Kills</th><th>Deaths</th><th>Assists</th></tr></thead><tbody>${roster(
           i
         )
           .map(
             (p) =>
-              `<tr><td>${player(p)}</td><td><a href="#hero/${Number(p.heroId)}">${e(state.hero.get(Number(p.heroId))?.name || 'Unknown')}</a></td>${['deaths', 'assists'].map((k) => '<td>' + e(state.scores ? (p[k] ?? '–') : '–') + '</td>').join('')}</tr>`
+              `<tr><td>${player(p)}</td><td><a href="#hero/${Number(p.heroId)}">${e(state.hero.get(Number(p.heroId))?.name || 'Unknown')}</a></td>${['kills', 'deaths', 'assists'].map((k) => '<td>' + e(state.scores ? (p[k] ?? '–') : '–') + '</td>').join('')}</tr>`
           )
           .join('')}</tbody></table></div>`
     )
@@ -240,18 +250,20 @@ function gameContent(g, names, useArchive = true, order = null) {
     (g.supplements || []).map(s => ' · ' + external(s.url, s.name + ' ' + s.fields) + ' · ' +
       (s.saved ? 'Saved · ' : '') + checkedTime(s.checked)).join('') +
     (!useArchive && !draft.length ? ' · Draft order unavailable.' : '') +
-    (!useArchive && g.players.some(p => p.deaths == null || p.assists == null) ? ' · Some player statistics are unpublished.' : '');
+    (!useArchive && g.players.some(p => p.kills == null || p.deaths == null || p.assists == null) ? ' · Some player statistics are unpublished.' : '');
   const log = draft.length
     ? `<details class="draft-log"><summary>Draft order · ${draft.length} picks and bans</summary><ol>${draft.map((p) => `<li><span>${e(names[p.side ?? sides.indexOf(p.teamId)])}</span><b>${p.isPick ? 'Pick' : 'Ban'}</b><a href="#hero/${Number(p.heroId)}">${e(state.hero.get(Number(p.heroId))?.name || 'Unknown')}</a></li>`).join('')}</ol></details>`
     : '';
+  const kills = [g.radiantScore, g.direScore];
+  const mapScore = state.scores && kills.every(Number.isInteger)
+    ? '<span>Map kills · ' + e(names[first]) + ' ' + kills[first] + ' : ' + kills[1 - first] + ' ' + e(names[1 - first]) + '</span>' : '';
   return (
-    half(first, false) +
-    half(1 - first, true) +
-    `<div class="game-meta"><span>${e(stamp(g.startTime))}</span><span>${icon('clock')} ${duration(g.duration)}</span>${state.scores && winner >= 0 ? '<strong>' + e(names[winner]) + ' win</strong>' : ''}</div><details class="game-stats"><summary>Player statistics</summary><div class="stat-tables">${stats}</div></details>${log}<p class="source-line">${source}</p>`
+    '<div class="draft-pair">' + half(first) + half(1 - first) + '</div>' +
+    `<div class="game-meta"><span>${e(stamp(g.startTime))}</span><span>${icon('clock')} ${duration(g.duration)}</span>${mapScore}${state.scores && winner >= 0 ? '<strong>' + e(names[winner]) + ' win</strong>' : ''}</div>${log}<details class="game-stats"><summary>Player statistics</summary><div class="stat-tables">${stats}</div></details><p class="source-line">${source}</p>`
   );
 }
-export function remoteGameContent(g, names) {
-  return gameContent(g, names, false);
+export function remoteGameContent(g, names, order = null) {
+  return gameContent(g, names, false, order);
 }
 function checkedArchiveMap(record, current) {
   if (!current || current.match_id !== record.id) return record;
@@ -271,8 +283,15 @@ function checkedArchiveMap(record, current) {
     statsSource:source, statsChecked:current.valveChecked || current.statsChecked, saved:current.saved,
     players:record.players.map(p => {
       const confirmed = people.get(p.id);
-      return { ...p, deaths:confirmed.deaths ?? p.deaths, assists:confirmed.assists ?? p.assists };
+      return { ...p, kills:confirmed.kills ?? p.kills, deaths:confirmed.deaths ?? p.deaths, assists:confirmed.assists ?? p.assists };
     }) };
+}
+export function seriesGameCards(ids, leagueId, teams) {
+  if (!ids?.length) return empty('No map IDs or drafts have been published for this series yet.');
+  const href = id => '#game/' + Number(id) + (leagueId ? '/' + Number(leagueId) : '');
+  const links = ids.map((id, i) => `<a href="${href(id)}">Game ${i + 1}</a>`).join('');
+  return `<div class="listing-tools"><nav class="game-jump" aria-label="Games in this series">${links}</nav>${toggleScores()}</div>` +
+    ids.map((id, i) => `<section class="series-game">${sect('Game ' + (i + 1) + ' Details')}<div class="box game-detail" data-series-game="${Number(id)}" data-league="${Number(leagueId) || ''}" data-team-a="${Number(teams[0]) || ''}" data-team-b="${Number(teams[1]) || ''}"><p role="status">Loading map record…</p></div><a class="show-all" href="${href(id)}">Open map ${Number(id)}</a></section>`).join('');
 }
 export function seriesView(id, gameId, current) {
   const s = state.series.get(id);
@@ -357,19 +376,19 @@ export function seriesView(id, gameId, current) {
     ({ 1: 'one', 2: 'two', 3: 'three', 5: 'five' }[s.bestOf] || s.bestOf) +
     '</small></button>' +
     teamHead(ids[1], 1) +
-    '</div>' + (gameId ? '' : lineups) + '<details class="record-times"><summary>Match times</summary><p>' +
+    '</div><details class="record-times"><summary>Match times</summary><p>' +
     e(clocks) +
     '</p></details></section>' +
-    recentMeetings({ team: ids[0], opponent: ids[1], leagueId: 10749, before: s.startTime, games: s.gameIds }) +
-    watch +
     `<nav class="game-jump" aria-label="Games in this series">${s.gameIds.map((gid, i) => `<a href="#series/${e(s.id)}/${Number(gid)}">Game ${i + 1}</a>`).join('')}</nav>` +
     s.gameIds
       .map((gid, i) => {
         const stored = state.games.get(gid);
         const record = stored && gid === mapId ? checkedArchiveMap(stored,current) : stored;
-        return `<section class="series-game" id="game-${Number(gid)}">${sect('Game ' + (i + 1) + ' Details')}${gameId && gid === mapId ? lineups : ''}<div class="box game-detail">${record ? gameContent(record, [tName(record.radiantTeamId), tName(record.direTeamId)], true, ids) : empty('Game details are unavailable.')}</div></section>`;
+        return `<section class="series-game" id="game-${Number(gid)}">${sect('Game ' + (i + 1) + ' Details')}<div class="box game-detail">${record ? gameContent(record, [tName(record.radiantTeamId), tName(record.direTeamId)], true, ids) : empty('Game details are unavailable.')}</div>${gid === mapId ? lineups : ''}</section>`;
       })
       .join('') +
+    recentMeetings({ team: ids[0], opponent: ids[1], leagueId: 10749, before: s.startTime, games: s.gameIds }) +
+    watch +
     (next ? sect('Bracket progression') + '<div class="box">' + next + '</div>' : '') +
     '</div>' +
     eventCard() +

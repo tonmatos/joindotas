@@ -6,8 +6,9 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError
 from urllib.request import urlopen
 from refresh import DATA, OUT, NOW, load, save
+from pages import ORIGIN
 
-ROOT='https://tonmatos.github.io/joindotas/data/'
+ROOT=ORIGIN+'data/'
 
 
 def download(path):

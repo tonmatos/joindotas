@@ -3,7 +3,7 @@ import { routes } from './routes.js';
 const root = new URL('.', import.meta.url);
 const byPath = new Map();
 for (const [key, [path]] of Object.entries(routes)) if (!byPath.has(path)) byPath.set(path, key);
-const families = new Set('home news story matches fixture event series rankings heroes teams players hero team player proteam proplayer coverages qualifier history calendar league game sources'.split(' '));
+const families = new Set('home news archive story matches fixture event series rankings heroes teams players hero team player proteam proplayer coverages qualifier history calendar league game sources'.split(' '));
 
 export function currentRoute() {
   const locationURL = new URL(location.href);

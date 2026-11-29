@@ -16,11 +16,20 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Use the configured GitHub Pages address
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pages_url=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url)
+          echo "PAGES_URL=$pages_url" >> "$GITHUB_ENV"
       - name: Restore previously published observations
         run: python3 tools/restore.py
       - name: Refresh provider observations and build pages

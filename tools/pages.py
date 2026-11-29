@@ -1,15 +1,17 @@
 """Generate genuine HTTP entry pages for the routes of the full browser application."""
 import hashlib
 import json
+import os
 from collections import defaultdict
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
+from urllib.parse import urlsplit
 from xml.etree import ElementTree as XML
 
 SITE = Path(__file__).resolve().parents[1] / 'docs'
-BASE = '/joindotas/'
-ORIGIN = 'https://tonmatos.github.io' + BASE
+ORIGIN = os.environ.get('PAGES_URL', 'https://tonmatos.github.io/joindotas/').rstrip('/') + '/'
+BASE = urlsplit(ORIGIN).path
 
 
 def data(name):
@@ -29,10 +31,14 @@ def build():
         routes[key] = [path,title,text]
         groups[group][path] = title
 
-    add('home','','Dota 2 tournament coverage','Current matches, event brackets, player and team rankings, hero drafts and joinDOTA’s historical editions.','Coverage')
+    add('home','','Dota 2 news and matches','Official Dota 2 news, live matches, tournament brackets, drafts and rankings on joindotas.','Coverage')
     for key,path,title,desc in [
+        ('archive','archive/','Archive','Historical joinDOTA matches, tournaments, news, videos and forums.'),
+        ('coverages/2022','archive/march-2022/events/','March 2022 tournaments','Tournament listings from the 20 March 2022 edition.'),
+        ('matches/archive','archive/ti9/matches/','The International 2019 matches','The group stage and playoff matches from TI9 in Shanghai.'),
+        ('news','news/','Dota 2 news','The latest official Dota 2 announcements, tournament stories and gameplay updates from Valve.'),
         ('matches','matches/','Matches','Browse live, upcoming and completed Dota 2 series and games. Filter by tournament, team, player and tier.'),
-        ('coverages','events/','Tournament coverage','Browse current and archived events, their participants, brackets, qualifiers and recorded matches.'),
+        ('coverages','events/','Tournament coverage','Browse current and recently played events, their participants, brackets, qualifiers and recorded matches.'),
         ('heroes','heroes/','Hero directory','Browse the Valve hero roster, OpenDota attributes and historical draft records.'),('teams','teams/','Team directory','Search OpenDota teams, their match histories and the archived tournament rosters.'),
         ('players','players/','Player directory','Browse the OpenDota professional player directory, profiles and tournament archives.'),('rankings/teams','rankings/teams/','Team rankings','OpenDota’s world team ratings and a link to the publisher’s monthly E-Rankings standings.'),
         ('rankings/players','rankings/players/','Player rankings','Valve regional ranked matchmaking leaderboards with dated observations.'),('matches/2022','matches/march-2022/','March 2022 matches','Historical match listings captured on March 20, 2022.'),
@@ -102,14 +108,20 @@ def build():
     def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()[:12]
     imports={'./'+p.name:'./'+p.name+'?v='+digest(p) for p in sorted(SITE.glob('*.js'))}
     imap=json.dumps({'imports':imports},separators=(',',':'));style='style.css?v='+digest(SITE/'style.css')
-    nav='<nav aria-label="Coverage pages">'+' · '.join(f'<a href="{BASE}{routes[k][0]}">{escape(routes[k][1])}</a>' for k in ['home','matches','coverages','rankings/players','heroes'])+f' · <a href="{BASE}directory/">Page index</a></nav>'
+    nav='<nav aria-label="Coverage pages">'+' · '.join(f'<a href="{BASE}{routes[k][0]}">{escape(routes[k][1])}</a>' for k in ['home','news','matches','coverages','rankings/players','heroes','archive'])+f' · <a href="{BASE}directory/">Page index</a></nav>'
+    bulletins = data('published/news')['rows']
     seen={}
     for key,(path,title,description) in routes.items():
         if path in seen:continue
         seen[path]=key
         dest=SITE/path/'index.html'; dest.parent.mkdir(parents=True,exist_ok=True)
-        page=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><base href="{BASE}"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#050609"><meta name="description" content="{escape(description)}"><link rel="canonical" href="{ORIGIN}{path}"><title>{escape(title)} | joindotas</title><link rel="icon" href="assets/gamepad.svg"><link rel="stylesheet" href="{style}"></head><body>
-<a class="skip" href="{BASE}{path}#content">Skip to content</a><header id="masthead"></header><main id="content" tabindex="-1"><h1>{escape(title)}</h1><div class="box"><p>{escape(description)}</p>{nav}</div></main><footer id="footer"></footer><dialog id="panel" aria-labelledby="panel-title"></dialog><noscript><p>Enable JavaScript for interactive brackets, score controls and live feeds.</p></noscript><script type="importmap">{imap}</script><script type="module">import "./app.js";</script></body></html>'''
+        headlines = ''
+        if key in ('home','news'):
+            items = ''.join(f'<li><a href="{escape(row["url"])}">{escape(row["title"])}</a> · {date(row["posted"])} UTC</li>'
+                            for row in (bulletins if key == 'news' else bulletins[:3]))
+            headlines = f'<section id="news-snapshot" class="box"><h2>Latest from Valve</h2><ul>{items}</ul></section>'
+        page=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><base href="{BASE}"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#050609"><meta property="og:site_name" content="joindotas"><meta name="application-name" content="joindotas"><meta name="description" content="{escape(description)}"><link rel="canonical" href="{ORIGIN}{path}"><title>{escape(title)} | joindotas</title><link rel="icon" href="assets/gamepad.svg"><link rel="stylesheet" href="{style}"></head><body>
+<a class="skip" href="{BASE}{path}#content">Skip to content</a><header id="masthead"></header><main id="content" tabindex="-1"><h1>{escape(title)}</h1>{headlines}<div class="box"><p>{escape(description)}</p>{nav}</div></main><footer id="footer"></footer><dialog id="panel" aria-labelledby="panel-title"></dialog><noscript><p>Enable JavaScript for interactive brackets, score controls and live feeds.</p></noscript><script type="importmap">{imap}</script><script type="module">import "./app.js";</script></body></html>'''
         dest.write_text(page,encoding='utf-8')
     directory=SITE/'directory';directory.mkdir(exist_ok=True)
     all_links=''.join('<details><summary>'+escape(group)+f' ({len(rows)})</summary><ul>'+''.join(f'<li><a href="{BASE}{path}">{escape(title)}</a></li>' for path,title in rows.items())+'</ul></details>' for group,rows in groups.items())

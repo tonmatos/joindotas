@@ -38,6 +38,10 @@ export function observed(record) {
 
 export function catalogLabel(key) {
   const record = knownCatalog(key);
+  if (key === 'news' && record) {
+    const checks = [['Announcements', record.data.steamAt], ['Patch list', record.data.valveAt]];
+    return checks.filter(([,at]) => at).map(([source,at]) => source + ' checked ' + stamp(at)).join(' · ');
+  }
   return key === 'heroes' && !record ? 'Archived observation · 28 November 2026' : observed(record);
 }
 
@@ -53,19 +57,18 @@ export function newsImage(item, lead = false) {
   return src ? '<img data-news-art data-image-fallbacks="' + e(rest.join('\n')) + '" src="' + e(src) + '" alt="" ' +
     (lead ? 'fetchpriority="high"' : 'loading="lazy"') + '>' : '';
 }
-export function officialNews() {
+export function officialNews(full = false) {
   const feed = knownCatalog('news');
-  const rows = feed?.data.rows.slice(1) || [];
+  const rows = feed?.data.rows.slice(1, full ? undefined : 3) || [];
   const link = item => '<a class="bulletin" href="' + e(item.url) + '" target="_blank" rel="noopener noreferrer"><span class="bulletin-art">' +
     (item.patch && item.image === feed.data.rows[0].image ? '<b class="patch-version">' + icon('patch') + e(item.patch) + '</b>' :
       newsImage(item) || icon(item.patch ? 'patch' : 'content')) +
-    '</span><span><small>' + e(stamp(item.posted,'date')) + '</small><strong>' + e(item.title) + '</strong></span></a>';
-  return sect('More from Valve') + (feed
-    ? '<div class="bulletin-grid">' + rows.slice(0,2).map(link).join('') + '</div>' +
-      (rows.length > 2 ? '<details><summary>Earlier announcements</summary><div class="bulletin-grid">' +
-        rows.slice(2).map(link).join('') + '</div></details>' : '') +
-      '<p class="section-source">' + catalogStamp('news') + ' · ' +
-      external('https://store.steampowered.com/news/app/570', 'Steam announcements') + ' · ' +
-      external('https://www.dota2.com/patches', 'Valve patch notes') + '</p>'
-    : empty('Valve news is currently unavailable.') + catalogStamp('news'));
+    '</span><span><small>' + e(stamp(item.posted,'date')) + '</small><strong>' + e(item.title) + '</strong>' +
+    (full && item.excerpt ? '<span class="bulletin-excerpt">' + e(item.excerpt) + '</span>' : '') + '</span></a>';
+  return (rows.length ? sect('More from Valve') + '<div class="bulletin-grid">' + rows.map(link).join('') + '</div>' : '') +
+    (!feed ? empty('Valve news is currently unavailable.') : '') +
+    (!full ? '<a class="outline-link" href="#news">All Dota 2 news</a>' : '') +
+    '<p class="section-source">' + catalogStamp('news') + ' · ' +
+    external('https://store.steampowered.com/news/app/570', 'Steam announcements') + ' · ' +
+    external('https://www.dota2.com/patches', 'Valve patch notes') + '</p>';
 }

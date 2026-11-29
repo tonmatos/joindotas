@@ -92,7 +92,11 @@ export function matchStatus(row, key) {
 }
 function teamCell(row, side, href, fullName = false) {
   const t = entryTeam(row, side);
-  return `<a class="table-team ${side === 'B' ? 'away' : ''}" href="${e(href)}" title="${e(t.name)}">${crest(t, 'mark', true)}<span>${e(fullName ? t.name : t.tag || t.name)}</span></a>`;
+  return `<a class="table-team ${side === 'B' ? 'away' : ''}" href="${e(href)}" title="${e(t.name)} · Match details">${crest(t, 'mark', true)}<span>${e(fullName ? t.name : t.tag || t.name)}</span></a>`;
+}
+function detailsLink(row, href) {
+  const label = row.matchId && row.scoreType !== 'series' ? 'Map details' : 'Match details';
+  return `<a class="match-details-link" href="${e(href)}">${label}<span class="sr-only"> · ${e(row.teamA)} vs. ${e(row.teamB)}</span></a>`;
 }
 function tournamentLink(r, compact = false) {
   const url = r.coverageId
@@ -116,7 +120,7 @@ export function matchTable(rows, hrefFor, layout = 'list', showEvent = false, da
       rows
         .map((r) => {
           const url = hrefFor(r);
-          return `<article class="match-tile">${teamCell(r, 'A', url)}<div>${showEvent ? tournamentLink(r) : '<a href="' + e(url) + '">' + e(r.league || '') + '</a>'}${matchStatus(r, url)}<small>${e(r.time ? stamp(r.time) : '')}</small></div>${teamCell(r, 'B', url)}</article>`;
+          return `<article class="match-tile">${teamCell(r, 'A', url)}<div>${showEvent ? tournamentLink(r) : '<a href="' + e(url) + '">' + e(r.league || '') + '</a>'}${matchStatus(r, url)}${detailsLink(r, url)}<small>${e(r.time ? stamp(r.time) : '')}</small></div>${teamCell(r, 'B', url)}</article>`;
         })
         .join('') +
       '</div>'
@@ -129,7 +133,7 @@ export function matchTable(rows, hrefFor, layout = 'list', showEvent = false, da
         ? `<time datetime="${new Date(r.time * 1000).toISOString()}">${e(stamp(r.time, 'zoned'))}</time>`
         : matchStatus(r, href);
       const detail = dated ? r.stage || r.format : '';
-      return `<tr class="match-row" data-match-id="${e(r.id)}"><td>${teamCell(r, 'A', href, dated)}</td><td title="${e(title)}">${value.startsWith('<button') ? value : `<a class="table-status" href="${e(href)}">${value}<span class="sr-only"> · ${e(r.teamA)} vs. ${e(r.teamB)}</span></a>`}${detail ? '<small>' + e(detail) + '</small>' : ''}${showEvent ? tournamentLink(r, true) : ''}</td><td>${teamCell(r, 'B', href, dated)}</td></tr>`;
+      return `<tr class="match-row" data-match-id="${e(r.id)}"><td>${teamCell(r, 'A', href, dated)}</td><td title="${e(title)}">${value.startsWith('<button') ? value + detailsLink(r, href) : `<a class="table-status" href="${e(href)}">${value}<span class="sr-only"> · ${e(r.teamA)} vs. ${e(r.teamB)}</span></a>`}${detail ? '<small>' + e(detail) + '</small>' : ''}${showEvent ? tournamentLink(r, true) : ''}</td><td>${teamCell(r, 'B', href, dated)}</td></tr>`;
     })
     .join('')}</tbody></table>`;
 }

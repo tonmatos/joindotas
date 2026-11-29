@@ -2,6 +2,17 @@ export const stats = ['kills', 'deaths', 'assists'];
 export const knownStat = value => Number.isInteger(value) && value >= 0;
 export const hasStats = game => game?.players.every(p => stats.every(k => knownStat(p[k])));
 
+// Player slots identify the side even when Radiant and Dire swap between games.
+export function verifiedDraft(game) {
+  const draft = game.picks_bans;
+  if (!Array.isArray(draft) || !draft.length || !draft.every(p => p && Number.isInteger(p.hero_id) && p.hero_id > 0 &&
+      typeof p.is_pick === 'boolean' && [0, 1].includes(p.team) && knownStat(p.order)) ||
+      new Set(draft.map(p => p.order)).size !== draft.length) return [];
+  const picks = draft.filter(p => p.is_pick);
+  return picks.length === 10 && game.players.every(p => picks.some(d =>
+    d.hero_id === p.hero_id && d.team === Number(p.player_slot >= 128))) ? draft : [];
+}
+
 export function sameScoreboard(a, b) {
   return a && b && Number(a.match_id) === Number(b.match_id) && a.radiant_win === b.radiant_win &&
     a.radiant_score === b.radiant_score && a.dire_score === b.dire_score &&
