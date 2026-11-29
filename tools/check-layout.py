@@ -12,7 +12,7 @@ from playwright.sync_api import expect, sync_playwright
 SITE = Path(__file__).resolve().parents[1] / 'docs'
 WIDTHS = (320, 390, 739, 740, 768, 990, 991, 1440)
 PAGES = (
-    ('', '.feature'), ('events/', '.coverage-tile'), ('?view=coverages/2022', '.coverage-tile'),
+    ('', '#features [data-slide]'), ('events/', '.coverage-tile'), ('?view=coverages/2022', '.coverage-tile'),
     ('events/20208/', '.participants'), ('events/13256/', '.participants'),
     ('?view=calendar/DreamLeague%20Season%2030', '.event-summary'),
     ('?view=league/20208/matches', '.coverage-section .match-row'),
@@ -85,6 +85,15 @@ def check(engine, base, channel, local_only):
 
     for path, selector in PAGES:
         visit(path, selector)
+        if path == '':
+            expect(page.locator('.current-feature h2')).to_be_visible()
+            page.locator('#features [data-slide="1"]').click()
+            expect(page.locator('.feature-copy .meta')).to_contain_text('From the archive')
+            page.locator('#features [data-slide="0"]').click()
+            expect(page.locator('.current-feature .feature-action')).to_be_visible()
+            if page.locator('#home-rosters .roster-club').count():
+                expect(page.locator('#home-rosters .roster-club').first).to_be_visible()
+                assert page.locator('#home-rosters a[data-app-route^="proplayer/"]').count() >= 2
         for width in WIDTHS:
             page.set_viewport_size({'width': width, 'height': 900})
             metrics = page.evaluate("""() => {

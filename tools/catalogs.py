@@ -9,7 +9,7 @@ VALVE_HEROES = 'https://www.dota2.com/datafeed/herolist?language=english'
 HERO_STATS = 'https://api.opendota.com/api/heroStats'
 PLAYERS = 'https://api.opendota.com/api/proPlayers'
 TEAMS = 'https://api.opendota.com/api/teams'
-NEWS = 'https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=570&count=6&maxlength=1&feeds=steam_community_announcements'
+NEWS = 'https://store.steampowered.com/events/ajaxgetpartnereventspageable/?appid=570&offset=0&count=6&l=english'
 BLAST = 'https://blast.tv/dota/tournaments/blast-slam-ix/series'
 ESL = 'https://pro.eslgaming.com/dreamleague/'
 SPECTATE = 'https://spectateesports.live/api/tournaments?mode='
@@ -97,6 +97,9 @@ def directory(records, kind):
         row = dict(id=uid, name=name, lastMatch=last if type(last) is int and last>0 else None)
         if kind == 'players':
             row.update(teamId=item.get('team_id'), team=item.get('team_name') or '')
+            avatar = steam_logo(item.get('avatarfull'))
+            if avatar:
+                row['avatar'] = avatar
         else:
             row.update(tag=item.get('tag') or '', rating=item.get('rating'))
             logo = steam_logo(item.get('logo_url'))
@@ -109,20 +112,59 @@ def directory(records, kind):
 
 
 def news(value, now):
-    feed = value['appnews']
-    if feed['appid'] != 570:
-        raise ValueError('Wrong Steam application')
     rows = []
-    for item in feed['newsitems']:
-        gid = str(item.get('gid', ''))
-        if (item.get('appid') != 570 or item.get('feedname') != 'steam_community_announcements'
-                or not gid.isdecimal() or not item.get('title') or not 0 < item['date'] <= now):
+    for event in value['events']:
+        post = event.get('announcement_body') or {}
+        gid = str(event.get('gid', ''))
+        if (event.get('appid') != 570 or str(post.get('clanid')) != '3703047' or not gid.isdecimal()
+                or not post.get('headline') or not 0 < post.get('posttime', 0) <= now):
             continue
-        rows.append(dict(id=gid, title=item['title'], posted=item['date'],
-                         url='https://store.steampowered.com/news/app/570/view/'+gid))
+        row = dict(id=gid, title=post['headline'], posted=post['posttime'],
+                   url='https://store.steampowered.com/news/app/570/view/'+gid)
+        images = json.loads(event.get('jsondata') or '{}').get('localized_capsule_image') or []
+        if images and re.fullmatch(r'[0-9a-f]{40}\.(?:png|jpe?g|webp)', images[0] or ''):
+            row['image'] = 'https://clan.fastly.steamstatic.com/images/3703047/' + images[0]
+        patch = re.search(r'https://www\.dota2\.com/patches/(\d+\.\d+[a-z]?)\b', post.get('body',''))
+        if patch and patch[1] in row['title']:
+            row['patch'] = patch[1]
+        rows.append(row)
     if not rows:
         raise ValueError('No dated official Steam announcements')
-    return rows
+    # Valve often publishes art for a major patch and text-only notes for its letter updates.
+    covers = {r['patch']:r['image'] for r in rows if r.get('patch') and r.get('image')}
+    for row in rows:
+        base = re.sub('[a-z]$', '', row.get('patch',''))
+        if 'image' not in row and base in covers:
+            row['image'] = covers[base]
+    return sorted(rows, key=lambda r:r['posted'], reverse=True)
+
+
+def patch_changes(raw, version):
+    if raw.get('patch_number') != version or not raw.get('success'):
+        raise ValueError('Valve patch number mismatch')
+    heroes = list(dict.fromkeys(h['hero_id'] for h in raw['heroes'] if type(h.get('hero_id')) is int and h['hero_id'] > 0))
+    return dict(heroes=heroes, items=len(raw.get('items') or []) + len(raw.get('neutral_items') or []))
+
+
+BLAST_ID = r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}'
+
+
+def blast_players(history):
+    starts = [(date.fromisoformat(r['fromDate']),r) for r in history if r.get('fromDate') and r.get('toDate') is None]
+    today = datetime.now(timezone.utc).date()
+    latest = max((start for start,_ in starts if start <= today), default=None)
+    current = [r for start,r in starts if start == latest]
+    if not current:
+        return {}
+    if len(current) != 1:
+        raise ValueError('No unique current BLAST roster')
+    players = {}
+    for player in current[0]['players']:
+        account, person = str(player.get('ingameId','')), player.get('id') or ''
+        name = (player.get('nickname') or '').strip()
+        if name and account.isdecimal() and 0 < int(account) < 2**32-1 and re.fullmatch(BLAST_ID, person):
+            players[account] = {'id':person, 'name':name}
+    return players
 
 
 class EventPage(HTMLParser):

@@ -96,7 +96,7 @@ test('the live series covers its lobby and completed maps while a separate meeti
   const series = { ...side, id: 'series-A', reportSeries: 75, leagueNodeId: 32, scoreType: 'series',
     scoreA: 1, scoreB: 1, status: 'ongoing', lastUpdate: now };
   const lobby = { ...side, id: 'map-103', matchId: 103, scoreType: 'kills', scoreA: 36, scoreB: 51,
-    teamA: 'Red', teamB: 'Blue', players: [{ name: 'Player One' }], status: 'live', lastUpdate: now };
+    teamA: 'Red', teamB: 'Blue', players: [{ name: 'Player One', side: 'A' }, { name: 'Player Two', side: 'B' }], status: 'live', lastUpdate: now };
   const map = { ...lobby, teamAId: 20, teamBId: 10, matchId: 102, seriesId: 42, winner: 'B',
     status: 'finished', observedAt: now, time: now - 3600 };
   const group = matches => ({ state: 'current', asOf: now, matches });
@@ -107,6 +107,7 @@ test('the live series covers its lobby and completed maps while a separate meeti
     series: [{ ...series, id: 32, seriesId: 42, teamA: 10, teamB: 20, status: 'started', gameIds: [101,102] }] });
   assert.deepEqual(feedRows().map(r => r.id), ['series-A', 'other-cup', 'previous']);
   assert.deepEqual(feedRows()[0].players, lobby.players);
+  assert.deepEqual(feedRows()[0].lineups, { A:[lobby.players[1]], B:[lobby.players[0]] });
   assert.ok(feedRows(true).some(r => r.matchId === 103));
   assert.ok(feedRows(true).some(r => r.matchId === 102));
   state.scores = true;

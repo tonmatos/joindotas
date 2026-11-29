@@ -1,11 +1,12 @@
 """Verify the full application, searchable entry pages and published observation integrity."""
 import hashlib
 import json
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree
 from refresh import complete_lineup, opendota_scoreboard
-from catalogs import steam_logo
+from catalogs import BLAST_ID, news, steam_logo
 
 SITE=Path(__file__).resolve().parents[1]/'docs'
 BASE='https://tonmatos.github.io/joindotas/'
@@ -42,6 +43,9 @@ def check_scoreboard_fallback():
 
 def main():
     check_scoreboard_fallback()
+    event = {'gid':'40','appid':570,'announcement_body':{'gid':'41','clanid':'3703047','headline':'Update','posttime':10}}
+    # Steam's /view/ route takes the event ID. The announcement body has a separate ID.
+    assert news({'events':[event]}, 11)[0]['url'].endswith('/view/40')
     manifest=record('data/published/index.json')['routes']
     for route,entry in manifest.items():
         file=SITE/'data/published'/entry['file']
@@ -67,16 +71,24 @@ def main():
         assert rows and len({r['id'] for r in rows})==len(rows),name
         if name=='news':
             assert all(0<r['posted']<=entry['asOf']+60 and r['url']=='https://store.steampowered.com/news/app/570/view/'+r['id'] for r in rows)
+            assert all(not r.get('image') or re.fullmatch(r'https://clan\.fastly\.steamstatic\.com/images/3703047/[a-f0-9]{40}\.(?:png|jpe?g|webp)',r['image']) for r in rows)
+            for row in rows:
+                if 'changes' in row:
+                    assert re.fullmatch(r'\d+\.\d+[a-z]?',row['patch']) and all(type(n) is int and n>0 for n in row['changes']['heroes'])
         else:
             assert all(r['name'] and type(r['id']) is int and r['id']>0 for r in rows)
         if name=='players':
-            assert all(set(r)=={'id','name','lastMatch','teamId','team'} for r in rows)
+            assert all(set(r)-{'avatar'}=={'id','name','lastMatch','teamId','team'} and
+                       ('avatar' not in r or r['avatar'] and r['avatar']==steam_logo(r['avatar'])) for r in rows)
         if name=='teams':
             assert all(set(r)-{'logo'}=={'id','name','lastMatch','tag','rating'} and
                        ('logo' not in r or r['logo'] and r['logo']==steam_logo(r['logo'])) for r in rows)
     for name in ('esl','blast'):
         entry=manifest['/api/organizer/'+name]
         event=record('data/published/'+entry['file'])
+        for tid,club in event.get('clubs',{}).items():
+            assert tid.isdecimal() and re.fullmatch(BLAST_ID,club['id']) and club['checked']>0
+            assert club['name'] and all(pid.isdecimal() and p['name'] and re.fullmatch(BLAST_ID,p['id']) for pid,p in club['players'].items())
         assert event['startDate']<=event['endDate'] and event['url'].startswith('https://')
     assert {'/api/spectate/calendar','/api/spectate/results'} <= manifest.keys()
     assert set(boards)=={'teams','europe','americas','se_asia','china'}

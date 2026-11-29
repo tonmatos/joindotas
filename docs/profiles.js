@@ -1,7 +1,7 @@
 import { recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
 import { state, e, art, heroPic, teamMark, tName, tag, sect, crumb, empty, external, stamp, indexHeroes } from './core.js';
 import { seriesList, teamCards, roster, countryRole } from './coverage.js';
-import { eventRoster, rosterBlock, rosterList } from './rosters.js';
+import { eventRoster, rosterBlock, rosterList, playerImage } from './rosters.js';
 import { teamTile, eventExtra } from './event-page.js';
 import { eventClubs, historicClubTile, archivePlayers } from './listings.js';
 import { catalog, catalogStamp, knownCatalog, observed } from './catalogs.js';
@@ -146,11 +146,11 @@ export function directoryContent(kind) {
     const players = kind === 'players';
     const rows = feed.data.rows.filter(row => !q || [row.name, players ? row.team : row.tag, row.id].join(' ').toLowerCase().includes(q));
     const entries = rows.slice(0, 100).map(row => '<a href="#' + (players ? 'proplayer/' : 'proteam/') + row.id +
-      '">' + (players ? '' : crest(resolveTeamMark(row))) + '<span><strong>' + e(row.name) + '</strong><small>' +
+      '">' + (players ? playerImage(row, true, 'directory-photo') : crest(resolveTeamMark(row))) + '<span><strong>' + e(row.name) + '</strong><small>' +
       e(players ? row.team : row.tag) + '</small></span></a>');
     return '<p class="result-count" aria-live="polite">' + rows.length + ' ' + kind +
       (rows.length > 100 ? ' · Showing the first 100 by last recorded match. Search to narrow the list.' : '') +
-      '</p>' + (entries.length ? '<div class="list-links' + (players ? '' : ' team-directory') + '">' + entries.join('') + '</div>' : empty('No entries match this search.'));
+      '</p>' + (entries.length ? '<div class="list-links team-directory">' + entries.join('') + '</div>' : empty('No entries match this search.'));
   }
   if (kind !== 'heroes' && f.edition && f.edition !== '10749') return editionDirectory(kind, f);
   if (kind === 'heroes') {
@@ -335,18 +335,29 @@ export async function currentTeamView(value) {
     } catch { /* The team may be outside the published directory. */ }
   }
   const members = players?.data.rows.filter(row => row.teamId === id) || [];
+  const club = knownCatalog('organizer/blast')?.data.clubs?.[id];
+  const roster = Object.entries(club?.players || {}).map(([account,p]) => ({ id:Number(account), name:p.name }));
+  const shown = roster.length ? roster : members;
+  const otherMembers = roster.length ? members.filter(p => !Object.hasOwn(club.players,p.id)) : [];
+  const memberList = list => '<div class="list-links team-directory">' + list.map(p =>
+    '<a href="#proplayer/' + p.id + '">' + playerImage(p, true, 'directory-photo') + '<strong>' + e(p.name) +
+    '</strong></a>').join('') + '</div>';
   const maps = Array.isArray(results?.data) ? results.data.filter(m => positiveId(m.match_id) && positiveId(m.start_time)).slice(0,20) : [];
   return crumb([['Teams','#teams'],[team?.name || 'Team ' + id]]) +
     '<h1 class="team-title">' + (team ? crest(resolveTeamMark(team), 'mark', true) : '') +
     e(team?.name || 'Team ' + id) + '</h1><p class="section-source">' +
     external('https://www.opendota.com/teams/' + id, 'OpenDota team') + ' · ' + e(observed(team && checked)) + '</p>' +
-    sect('Players listed by OpenDota') + (members.length ? '<div class="list-links">' + members.map(p =>
-      '<a href="#proplayer/' + p.id + '">' + e(p.name) + '</a>').join('') + '</div>' : empty('No player associations available.')) +
-    '<p class="section-source">' + e(observed(players)) + '</p>' +
-    sect('Recent matches') + (maps.length ? '<div class="list-links">' + maps.map(m =>
-      '<a href="#game/' + m.match_id + (positiveId(m.leagueid) ? '/' + Number(m.leagueid) : '') + '"><strong>' +
-      e(m.opposing_team_name || 'Opponent unavailable') + '</strong><small>' + e(m.league_name || '') + ' · ' +
-      e(stamp(m.start_time)) + '</small></a>').join('') + '</div>' : empty(results ? 'No matches returned.' : 'Team match history is currently unavailable.')) +
+    sect(roster.length ? 'Current roster' : 'Players listed by OpenDota') +
+    (shown.length ? memberList(shown) : empty('No player associations available.')) +
+    '<p class="section-source">' + (roster.length ? external('https://data.blast.tv/teams/' + club.id + '/roster-history.json','BLAST roster') +
+      ' · ' + e(stamp(club.checked)) : e(observed(players))) + '</p>' +
+    (otherMembers.length ? '<details><summary>Other players listed by OpenDota</summary>' + memberList(otherMembers) +
+      '<p class="section-source">' + e(observed(players)) + '</p></details>' : '') +
+    sect('Recent matches') + (maps.length ? '<div class="list-links team-directory">' + maps.map(m =>
+      '<a href="#game/' + m.match_id + (positiveId(m.leagueid) ? '/' + Number(m.leagueid) : '') + '">' +
+      crest(resolveTeamMark({ id:m.opposing_team_id, name:m.opposing_team_name, logo:m.opposing_team_logo })) +
+      '<span><strong>' + e(m.opposing_team_name || 'Opponent unavailable') + '</strong><small>' + e(m.league_name || '') + ' · ' +
+      e(stamp(m.start_time)) + '</small></span></a>').join('') + '</div>' : empty(results ? 'No matches returned.' : 'Team match history is currently unavailable.')) +
     '<p class="section-source">' + e(observed(results)) + '</p>';
 }
 export function heroView(id) {

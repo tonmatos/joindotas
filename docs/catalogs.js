@@ -1,4 +1,4 @@
-import { e, external, sect, stamp, empty } from './core.js';
+import { e, external, icon, sect, stamp, empty } from './core.js';
 import { readRelay } from './providers.js';
 
 const observations = new Map();
@@ -47,12 +47,15 @@ export function catalogStamp(key) {
 
 export function officialNews() {
   const feed = knownCatalog('news');
-  const link = item => '<a href="' + e(item.url) + '" target="_blank" rel="noopener noreferrer"><strong>' +
-    e(item.title) + '</strong><small>' + e(stamp(item.posted, 'date')) + '</small></a>';
-  return sect('Dota 2 news from Valve') + (feed
-    ? '<div class="list-links">' + link(feed.data.rows[0]) + '</div>' +
-      (feed.data.rows.length > 1 ? '<details><summary>Earlier announcements</summary><div class="list-links">' +
-        feed.data.rows.slice(1).map(link).join('') + '</div></details>' : '') +
+  const rows = feed?.data.rows.slice(1) || [];
+  const link = item => '<a class="bulletin" href="' + e(item.url) + '" target="_blank" rel="noopener noreferrer"><span class="bulletin-art">' +
+    (item.patch && item.image === feed.data.rows[0].image ? '<b class="patch-version">' + icon('patch') + e(item.patch) + '</b>' :
+      item.image ? '<img data-news-art src="' + e(item.image) + '" alt="" loading="lazy">' : icon(item.patch ? 'patch' : 'content')) +
+    '</span><span><small>' + e(stamp(item.posted,'date')) + '</small><strong>' + e(item.title) + '</strong></span></a>';
+  return sect('More from Valve') + (feed
+    ? '<div class="bulletin-grid">' + rows.slice(0,2).map(link).join('') + '</div>' +
+      (rows.length > 2 ? '<details><summary>Earlier announcements</summary><div class="bulletin-grid">' +
+        rows.slice(2).map(link).join('') + '</div></details>' : '') +
       '<p class="section-source">' + catalogStamp('news') + ' · ' +
       external('https://store.steampowered.com/news/app/570', 'Official Dota 2 news') + '</p>'
     : empty('Valve news is currently unavailable.') + catalogStamp('news'));
