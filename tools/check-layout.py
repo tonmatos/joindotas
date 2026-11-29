@@ -250,6 +250,12 @@ def check(engine, base, channel, local_only):
     visit('matches/archive/498459/', 'h1')
     expect(page.locator('main')).to_contain_text('No map draft was preserved')
 
+    visit('?view=fixture/schedule-1816502', '[data-series-game] .draft-log')
+    expect(page.locator('[data-series-game]')).to_have_count(5)
+    expect(page.locator('[data-series-game] .draft-log li')).to_have_count(120)
+    visit('?view=fixture/od-9111239590', '.draft-log')
+    expect(page.locator('.draft-log li')).to_have_count(24)
+
     visit('?view=coverages/2022', '.coverage-tile')
     field = page.locator('#coverage-search')
     field.fill('Dota Pro Circuit')

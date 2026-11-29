@@ -100,9 +100,12 @@ function blank(id, state = 'unavailable') {
   };
 }
 
-function teamEntry(id, team, leagueId) {
-  const period = [13256, 13503].includes(leagueId) ? ti10Names[id] : leagueId === 10725 &&
+export function periodTeam(leagueId, id) {
+  return [13256, 13503].includes(leagueId) ? ti10Names[id] : leagueId === 10725 &&
     ({ 15: ['PSG.LGD', 'LGD'], 39: ['Evil Geniuses', 'EG'], 6214538: ['Forward Gaming', 'FWD'] })[id];
+}
+function teamEntry(id, team, leagueId) {
+  const period = periodTeam(leagueId, id);
   return {
     id,
     name: period?.[0] || team?.team_name?.trim() || team?.name?.trim() || `Team ${id}`,

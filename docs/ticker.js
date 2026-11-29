@@ -3,6 +3,7 @@ import { knownCatalog, newsImage, officialNews } from './catalogs.js';
 import { resultMaps } from './feeds.js';
 import { recentMeetings } from './team-history.js';
 import { draftSide, seriesGameCards } from './coverage.js';
+import { blastFinals } from './spectate.js';
 import { mapPlayer, eventRoster, lineupPair, playerImage } from './rosters.js';
 import { eventDates, eventExtra, tournamentBanner } from './event-page.js';
 import {
@@ -663,12 +664,26 @@ export function liveDraft(row) {
 }
 export function completedFixture(id) {
   const game = /^(?:od|lobby)-(\d+)$/.exec(id);
-  if (game) return completedMaps().find(row => row.matchId === Number(game[1]));
+  if (game) {
+    const matchId = Number(game[1]);
+    const result = completedMaps().find(row => row.matchId === matchId);
+    if (result) return result;
+    const saved = state.featured?.games?.[matchId];
+    const record = saved?.primary || saved;
+    if (record?.match_id === matchId) return { matchId, leagueId:record.leagueid };
+    return;
+  }
   const reported = /^(?:schedule|live-series)-(\d+)$/.exec(id);
   if (!reported) return;
-  const fixture = state.feeds?.upcoming?.matches.find(row => row.id === 'schedule-' + reported[1]);
-  return [...leagueResults.values()].flatMap(l => l.rows).find(row => row.status === 'finished' &&
-    (row.reportSeries === Number(reported[1]) || fixture?.leagueNodeId && fixture.leagueId === row.leagueId && fixture.leagueNodeId === row.leagueNodeId));
+  const sourceId = Number(reported[1]);
+  const mapIds = new Set((state.feeds?.reports?.matches || []).filter(r => r.reportSeries === sourceId).map(r => r.matchId));
+  const bracket = blastFinals[sourceId];
+  const fixture = state.feeds?.upcoming?.matches?.find(row => row.id === 'schedule-' + sourceId);
+  const series = [...leagueResults.values()].flatMap(l => l.rows).filter(row => row.status === 'finished' &&
+    (row.reportSeries === sourceId || row.gameIds?.some(gid => mapIds.has(gid)) ||
+      fixture?.leagueNodeId && row.leagueId === fixture.leagueId && row.leagueNodeId === fixture.leagueNodeId ||
+      bracket && row.leagueId === 20208 && row.leagueNodeId === bracket[0]));
+  return series.length === 1 ? series[0] : null;
 }
 export function fixtureView(id) {
   const r = feedRows(true).find(x => x.id === id) || leagueLobbies().find(x => x.id === id);

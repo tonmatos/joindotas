@@ -11,7 +11,7 @@ import {
   toggleScores,
   heroPic
 } from './core.js';
-import { additionalLobbyRecords, loadLeague, readRelay, reconcileSeriesGames } from './league.js';
+import { additionalLobbyRecords, loadLeague, periodTeam, readRelay, reconcileSeriesGames } from './league.js';
 import { steamAvatar } from './public-media.js';
 import { dota, now, positiveId, read as readProvider, savedObservation, saveObservation } from './providers.js';
 import { resultMaps } from './feeds.js';
@@ -543,13 +543,9 @@ export async function remoteGameView(id, leagueId) {
       (row ? '<a href="' + leagueHref(row) + '">' + e(row.league) + '</a>' : '')
     );
   }
-  const names = [
-    match.radiant_team?.name || row?.teamA || 'Radiant',
-    match.dire_team?.name || row?.teamB || 'Dire'
-  ];
   const lid = Number(match.leagueid || row?.leagueId),
     item = eventExtra(lid);
-  const ids = [match.radiant_team_id || match.radiant_team?.team_id, match.dire_team_id || match.dire_team?.team_id];
+  const { ids, names } = mapTeams(match, row);
   const sides = ids.map((id,i) => ({ name: names[i], players: gameLineup(match, lid, id) }));
   const mapRoster = completeSides(sides) ? lineupPair('Players on this map', sides, lid)
     : empty(match.statsSource ? 'Player handles are listed in the scoreboard. Steam account IDs are unpublished.' : 'Map lineup unverified.');
@@ -564,13 +560,19 @@ export async function remoteGameView(id, leagueId) {
     `<h1>${e(names.join(' vs. '))}</h1><div class="detail-columns"><div>${sect('Game Details')}<div class="box game-detail">${renderApiGame(match, row)}</div><div class="listing-tools">${toggleScores()}</div>${mapRoster}${history}</div><aside>${sect('Related Content')}<a class="related-event" href="${lid ? '#league/' + lid : e(match.seriesSource || '#matches')}">${item ? coverageHead(item) : ''}<h3>${e(item?.title || match.league?.name || row?.league || 'Tournament')}</h3></a></aside></div>`
   );
 }
+function mapTeams(game, row) {
+  const leagueId = game.leagueid || row?.leagueId;
+  const ids = [game.radiant_team_id || game.radiant_team?.team_id, game.dire_team_id || game.dire_team?.team_id];
+  const order = row && teamOrder({ leagueId, teamAId:ids[0], teamBId:ids[1],
+    teamA:game.radiant_team?.name, teamB:game.dire_team?.name }, row);
+  const reported = order === 1 ? [row.teamA,row.teamB] : order === -1 ? [row.teamB,row.teamA] : [];
+  // A current registry can rename a team years after the map was played.
+  const names = [game.radiant_team, game.dire_team].map((team, i) =>
+    periodTeam(leagueId, ids[i])?.[0] || eventRoster(leagueId, ids[i])?.name || team?.name || reported[i] || (i ? 'Dire' : 'Radiant'));
+  return { ids, names, order };
+}
 function renderApiGame(m, row, seriesTeams) {
-  const radiant = m.radiant_team || {},
-    dire = m.dire_team || {};
-  const order = row && teamOrder({teamA:radiant.name, teamB:dire.name, teamAId:m.radiant_team_id || radiant.team_id,
-    teamBId:m.dire_team_id || dire.team_id}, row);
-  const names = [radiant.name || (order === -1 ? row?.teamB : row?.teamA) || 'Radiant',
-    dire.name || (order === -1 ? row?.teamA : row?.teamB) || 'Dire'];
+  const { ids, names, order } = mapTeams(m, row);
   const winner = order && row.winner ? row.winner === (order === 1 ? 'A' : 'B') :
     row?.disputedWinner && !m.valveSource ? null : m.radiant_win;
   const g = {
@@ -583,9 +585,8 @@ function renderApiGame(m, row, seriesTeams) {
     startTime: m.start_time,
     duration: m.duration,
     radiantWin: winner, radiantScore: m.radiant_score, direScore: m.dire_score,
-    radiantTeamId: m.radiant_team_id || radiant.team_id,
-    direTeamId: m.dire_team_id || dire.team_id,
-    logos: [radiant.logo_url, dire.logo_url],
+    radiantTeamId: ids[0], direTeamId: ids[1],
+    logos: [m.radiant_team?.logo_url, m.dire_team?.logo_url],
     players: (m.players || []).map((p) => ({
       id: p.account_id,
       name: p.name || p.personaname || 'Player',
