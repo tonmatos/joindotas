@@ -1,6 +1,6 @@
 # joindotas
 
-[Open the full site](https://tonmatos.github.io/joindotas/). Version 0.4.4, published edition for 2026-11-29 (America/Bogota).
+[Open the full site](https://tonmatos.github.io/joindotas/). Version 0.4.5, published edition for 2026-11-29 (America/Bogota).
 
 An independent, noncommercial reconstruction of joinDOTA’s 2019–2022 website. The original application powers the home page, matchticker, search, filters, tournament brackets, draft and scoreboard views, player and team profiles, hero directory and rankings. The public edition preserves the dated historical listings and the score-reveal controls. It uses licensed editorial images and open fonts. [Credits](https://tonmatos.github.io/joindotas/credits/)
 
