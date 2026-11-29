@@ -1,10 +1,10 @@
 import { recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
-import { state, e, art, heroPic, teamMark, tName, tag, sect, crumb, empty, external, stamp } from './core.js';
+import { state, e, art, heroPic, teamMark, tName, tag, sect, crumb, empty, external, stamp, indexHeroes } from './core.js';
 import { seriesList, teamCards, roster, countryRole } from './coverage.js';
 import { eventRoster, rosterBlock, rosterList } from './rosters.js';
 import { teamTile, eventExtra } from './event-page.js';
 import { eventClubs, historicClubTile, archivePlayers } from './listings.js';
-import { catalog, knownCatalog, observed } from './catalogs.js';
+import { catalog, catalogStamp, knownCatalog, observed } from './catalogs.js';
 import { dota, positiveId, read } from './providers.js';
 
 const catalogs = {
@@ -15,6 +15,13 @@ const catalogs = {
 const roles = ['Carry', 'Mid', 'Offlane', 'Soft support', 'Hard support'];
 const win = (g, id) => (g.radiantWin ? g.radiantTeamId : g.direTeamId) === id;
 let stats;
+export async function refreshHeroes() {
+  const record = await catalog('heroes');
+  if (record && record.data.rows !== state.heroes) {
+    indexHeroes(record.data.rows);
+    stats = undefined;
+  }
+}
 function aggregates() {
   if (stats) return stats;
   const heroes = new Map(),
@@ -218,7 +225,8 @@ export async function directoryView(kind, edition = 'current') {
   const f = catalogs[kind],
     title = kind[0].toUpperCase() + kind.slice(1);
   if (kind !== 'heroes') f.edition = edition;
-  if (kind !== 'heroes' && edition === 'current') await catalog(kind);
+  if (kind === 'heroes') await refreshHeroes();
+  else if (edition === 'current') await catalog(kind);
   const original = kind === 'heroes' || edition === '10749';
   const options =
     kind === 'heroes'
@@ -236,7 +244,7 @@ export async function directoryView(kind, edition = 'current') {
       ? heroCredit() + ' · TI9 draft records.'
       : edition === 'current'
         ? external('https://api.opendota.com/api/' + (kind === 'players' ? 'proPlayers' : 'teams'), 'OpenDota ' + kind) +
-          ' · ' + e(observed(knownCatalog(kind)))
+          ' · ' + catalogStamp(kind)
       : !original
         ? 'Tournament lineups and player profiles.'
         : kind === 'players'
@@ -307,7 +315,7 @@ export async function historicalProfile(kind, value) {
 function heroCredit() {
   return external('https://www.dota2.com/datafeed/herolist?language=english', 'Valve roster') + ' · ' +
     external('https://api.opendota.com/api/heroStats','OpenDota attributes') + ' · ' +
-    e(state.heroObservation ? observed(state.heroObservation) : 'Archived observation · 28 November 2026');
+    catalogStamp('heroes');
 }
 
 export async function currentTeamView(value) {
@@ -342,7 +350,7 @@ export async function currentTeamView(value) {
 }
 export function heroView(id) {
   const h = state.hero.get(Number(id));
-  if (!h) return empty('This hero is outside the published roster.');
+  if (!h) return empty('This hero is outside the published roster.') + catalogStamp('heroes');
   const a = aggregates().heroes.get(h.id),
     most = [...a.players].sort((x, y) => y[1] - x[1]);
   const examples = [...state.games.values()]

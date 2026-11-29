@@ -430,6 +430,13 @@ async function getGame(id, leagueId) {
         game = supplement(game, { ...data, valveChecked: asOf });
     } catch { /* Valve does not publish every league map. */ }
   }
+  if (!hasStats(game) || game.players.some(p => !positiveId(p.account_id))) {
+    try {
+      const { data, asOf } = await readRelay('/api/opendota-game/' + id, 300);
+      if (data.match_id === id && (!leagueId || data.leagueid === leagueId) && data.statsChecked === asOf)
+        game = supplement(game, { ...data, saved:'edition' });
+    } catch { /* Only corroborated maps from the recent tournament window are published. */ }
+  }
   if (!game?.picks_bans?.length || !hasStats(game)) {
     let report;
     try { report = await publishedMap(id, summary, summary?.observedAt); }

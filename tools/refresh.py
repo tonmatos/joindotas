@@ -56,13 +56,20 @@ def fetch(url, budget, *, text=False):
         raise
 
 
+def complete_lineup(rows):
+    return (isinstance(rows,list) and len(rows) == 10 and all(isinstance(p,dict) and type(p.get('player_slot')) is int for p in rows)
+            and {p.get('player_slot') for p in rows} == {*range(5), *range(128,133)}
+            and all(type(p.get('account_id')) is int and 0 < p['account_id'] < 2**32-1
+                    and type(p.get('hero_id')) is int and p['hero_id'] > 0 for p in rows)
+            and len({p['account_id'] for p in rows}) == 10)
+
+
 def scoreboard(raw, game, league, url):
     tour = raw.get('tourney') or {}
     rows = raw.get('players') or []
     sides = [tour.get(k) for k in ('radiant_team_id','dire_team_id')]
     if (str(raw.get('match_id')) != str(game) or tour.get('league_id') != league or raw.get('match_outcome') not in (2,3)
-            or len(rows) != 10 or {p.get('player_slot') for p in rows} != {*range(5), *range(128,133)}
-            or len({p.get('account_id') for p in rows}) != 10 or any(not 0 < (p.get('account_id') or 0) < 2**32-1 or not p.get('hero_id') for p in rows)
+            or not complete_lineup(rows)
             or not all(sides) or sides[0] == sides[1] or any(type(raw.get(k)) is not int or raw[k] < 0 for k in ('radiant_score','dire_score'))
             or not 0 < (raw.get('start_time') or 0) <= NOW or not (raw.get('duration') or 0) > 0):
         raise ValueError('No complete Valve scoreboard')
@@ -72,6 +79,35 @@ def scoreboard(raw, game, league, url):
                   dire_team={'name':tour.get('dire_team_name')}, valveSource=url,
                   players=[{**{k:p.get(k) for k in ('account_id','player_slot','hero_id','kills','deaths','assists')},'name':p.get('pro_name')} for p in rows])
     return result
+
+
+def opendota_scoreboard(raw, result, checked):
+    if not isinstance(raw,dict):
+        raise ValueError('No OpenDota game record')
+    expected = {'match_id':result['matchId'], 'leagueid':result['leagueId'], 'start_time':result['time'],
+                'radiant_team_id':result['teamAId'], 'dire_team_id':result['teamBId'],
+                'radiant_score':result['scoreA'], 'dire_score':result['scoreB'], 'radiant_win':result['winner']=='A'}
+    players = raw.get('players') or []
+    identity = ('match_id','leagueid','start_time','radiant_team_id','dire_team_id')
+    if (result.get('winner') not in ('A','B') or any(raw.get(key) != value for key,value in expected.items())
+            or any(type(raw.get(k)) is not int or raw[k] <= 0 for k in identity)
+            or expected['radiant_team_id']==expected['dire_team_id']
+            or type(raw.get('radiant_win')) is not bool
+            or any(type(raw.get(k)) is not int or raw[k]<0 for k in ('radiant_score','dire_score'))
+            or not complete_lineup(players) or type(raw.get('duration')) is not int or raw['duration'] <= 0
+            or result.get('duration') not in (None, raw['duration'])
+            or any(type(p.get(k)) is not int or p[k] < 0 for p in players for k in ('kills','deaths','assists'))):
+        raise ValueError('Incomplete OpenDota scoreboard or conflicting result')
+    board = dict(expected, duration=raw['duration'], league={'name':result['league']},
+                 radiant_team={'name':result['teamA']}, dire_team={'name':result['teamB']},
+                 statsChecked=checked, statsProvider='OpenDota', statsSource='https://www.opendota.com/matches/'+str(result['matchId']))
+    board['players'] = [{k:p.get(k) for k in ('account_id','player_slot','hero_id','name','kills','deaths','assists')} for p in players]
+    draft = raw.get('picks_bans') or []
+    if (isinstance(draft,list) and draft and all(isinstance(p,dict) and type(p.get('hero_id')) is int and p['hero_id']>0
+            and type(p.get('is_pick')) is bool and p.get('team') in (0,1) and type(p.get('order')) is int
+            and p['order'] >= 0 for p in draft) and len({p['order'] for p in draft}) == len(draft)):
+        board['picks_bans'] = [{k:p[k] for k in ('hero_id','is_pick','team','order')} for p in draft]
+    return board
 
 
 def main():
@@ -211,6 +247,7 @@ def main():
     summary = {row['match_id']:row for row in known if row.get('start_time',0)>=NOW-30*86400}
     archived = {int(path.stem.split('-')[-1]) for path in DATA.glob('league-*.json')} | {10749}
     tickets = set(leagues) | archived
+    missing_games = {}
     for league in sorted(tickets):
         prior_ticket = routes.get('/api/league/'+str(league))
         if league not in leagues and prior_ticket and NOW-prior_ticket['asOf'] < 7*86400:
@@ -223,8 +260,13 @@ def main():
             raw['info']={k:v for k,v in raw['info'].items() if k not in ('description','notes')}
             publish('/api/league/'+str(league),f'league-{league}.json',raw,at)
             series=sorted(raw.get('series_infos',[]),key=lambda v:v.get('start_time',0),reverse=True)
-            ids=[int(mid) for v in series if v.get('start_time',0)>=NOW-30*86400 for mid in reversed(v.get('match_ids') or []) if str(mid).isdigit()]
-            for game in list(dict.fromkeys(ids))[:3]:
+            game_series = {}
+            for series_info in series:
+                if series_info.get('start_time',0) >= NOW-30*86400:
+                    for mid in reversed(series_info.get('match_ids') or []):
+                        if str(mid).isdigit():
+                            game_series.setdefault(int(mid),series_info)
+            for game in list(game_series)[:3]:
                 if game in summary:
                     continue
                 url=VALVE+f'IDOTA2DPC/GetLeagueMatchMinimal/v001?league_id={league}&match_id={game}'
@@ -238,16 +280,36 @@ def main():
                     summary[game].update(radiant_name=record['radiant_team']['name'],dire_name=record['dire_team']['name'],league_name=raw['info']['name'],observedAt=observed)
                 except (OSError,ValueError,TypeError,KeyError) as exc:
                     note(str(game),exc)
+                    sides = {game_series[game].get('team_id_1'),game_series[game].get('team_id_2')}
+                    if len(sides) == 2 and all(type(side) is int and side > 0 for side in sides):
+                        missing_games[game] = (league,sides)
         except (OSError,ValueError,TypeError,KeyError) as exc:
             note(str(league),exc)
     rows=sorted(summary.values(),key=lambda row:row['start_time'],reverse=True)[:100]
     if rows:
         publish('/api/valve-results','valve-results.json',{'games':rows,'listed':len(rows)},max(r['observedAt'] for r in rows))
+    # Only request maps present in both a Valve ticket and OpenDota's completed results.
+    recent = load(DATA/'feeds.json',{}).get('recent',{}).get('matches',[])
+    candidates = [r for r in recent if missing_games.get(r.get('matchId')) == (r.get('leagueId'),{r.get('teamAId'),r.get('teamBId')})
+                  and '/api/opendota-game/'+str(r['matchId']) not in routes]
+    for row in candidates[:3]:
+        if budget.get('opendota',0) > time():
+            break
+        gid = str(row['matchId'])
+        try:
+            raw, checked = fetch('https://api.opendota.com/api/matches/'+gid, budget)
+            board = opendota_scoreboard(raw,row,checked)
+            publish('/api/opendota-game/'+gid,'opendota-'+gid+'.json',board,checked)
+        except (OSError,ValueError,TypeError,KeyError) as exc:
+            note('OpenDota '+gid,exc)
     # Limit the published cache to the current registry and the rolling map window.
     map_ids={str(r['match_id']) for r in rows}
+    supplemental = sorted((key for key in routes if key.startswith('/api/opendota-game/')
+                           and routes[key]['asOf'] >= NOW-30*86400), key=lambda key:routes[key]['asOf'], reverse=True)[:16]
     for route, entry in list(routes.items()):
         final=route.rsplit('/',1)[-1]
-        if route.startswith('/api/valve-game/') and final not in map_ids or route.startswith('/api/league/') and int(final) not in tickets:
+        if (route.startswith('/api/valve-game/') and final not in map_ids or route.startswith('/api/league/') and int(final) not in tickets
+                or route.startswith('/api/opendota-game/') and route not in supplemental):
             (OUT/entry['file']).unlink(missing_ok=True)
             del routes[route]
     manifest['retry']={k:v for k,v in budget.items() if v>time()}
@@ -256,7 +318,7 @@ def main():
         save(file,load(file,None))
         entry['sha256']=hashlib.sha256(file.read_bytes()).hexdigest()
     save(OUT/'index.json',manifest)
-    print(datetime.now(timezone.utc).isoformat(),len(boards),'boards,',len(leagues),'active leagues,',len(rows),'Valve scoreboards')
+    print(datetime.now(timezone.utc).isoformat(),len(boards),'boards,',len(leagues),'active leagues,',len(rows),'Valve scoreboards,',len(supplemental),'supplemental OpenDota scoreboards')
     for message in errors:print(message)
     if not all(k in boards for k in (*REGIONS,'teams')) or not leagues:
         raise SystemExit('A required source has never supplied an initial usable record')

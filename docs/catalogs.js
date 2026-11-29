@@ -4,14 +4,14 @@ import { readRelay } from './providers.js';
 const observations = new Map();
 
 export async function catalog(key) {
+  const previous = observations.get(key);
   try {
-    const latest = await readRelay('/api/catalog/' + key, 300);
-    if (Array.isArray(latest.data.rows) && latest.data.rows.length && latest.asOf >= (observations.get(key)?.asOf || 0)) {
-      observations.set(key, { ...latest, saved: false });
-    }
+    const latest = await readRelay('/api/catalog/' + key, 300, previous);
+    if (!Array.isArray(latest.data.rows) || !latest.data.rows.length || latest.asOf < (observations.get(key)?.asOf || 0))
+      throw Error('Incomplete or older catalog');
+    observations.set(key, latest);
   } catch {
-    const last = observations.get(key);
-    if (last) observations.set(key, { ...last, saved: true });
+    if (previous && previous === observations.get(key)) observations.set(key, { ...previous, saved: true });
   }
   return observations.get(key);
 }
@@ -31,8 +31,18 @@ export async function organizer(key) {
 
 export function observed(record) {
   if (!record) return 'Observation unavailable';
-  const old = record.saved || Date.now() / 1000 - record.asOf > 7200;
+  const old = record.saved || !navigator.onLine || Date.now() / 1000 - record.asOf > 7200;
   return (old ? 'Last saved observation' : 'Source checked') + ' · ' + stamp(record.asOf);
+}
+
+export function catalogLabel(key) {
+  const record = knownCatalog(key);
+  return key === 'heroes' && !record ? 'Archived observation · 28 November 2026' : observed(record);
+}
+
+export function catalogStamp(key) {
+  return '<span data-catalog="' + e(key) + '" data-digest="' + e(knownCatalog(key)?.digest || '') + '">' +
+    e(catalogLabel(key)) + '</span>';
 }
 
 export function officialNews() {
@@ -43,7 +53,7 @@ export function officialNews() {
     ? '<div class="list-links">' + link(feed.data.rows[0]) + '</div>' +
       (feed.data.rows.length > 1 ? '<details><summary>Earlier announcements</summary><div class="list-links">' +
         feed.data.rows.slice(1).map(link).join('') + '</div></details>' : '') +
-      '<p class="section-source">' + e(observed(feed)) + ' · ' +
+      '<p class="section-source">' + catalogStamp('news') + ' · ' +
       external('https://store.steampowered.com/news/app/570', 'Official Dota 2 news') + '</p>'
-    : empty('Valve news is currently unavailable.'));
+    : empty('Valve news is currently unavailable.') + catalogStamp('news'));
 }

@@ -34,7 +34,7 @@ import {
   directoryContent,
   updateDirectory,
   currentTeamView, historicalProfile,
-  heroView
+  heroView, refreshHeroes
 } from './profiles.js';
 import { leagueView, remoteGameView, calendarView, currentPlayerView, checkedSeriesView, checkedQualifierView } from './other-events.js';
 
@@ -47,7 +47,7 @@ import { loadTiers, toggleTier, tierFor } from './tiers.js';
 import { loadTeamMarks, refreshFeedMarks } from './marks.js';
 import { replaceMissingImage } from './public-media.js';
 import { bindRoutes, currentRoute, setPageMetadata } from './navigation.js';
-import { catalog, knownCatalog, officialNews } from './catalogs.js';
+import { catalog, catalogLabel, knownCatalog, officialNews } from './catalogs.js';
 
 const historyBase = 'https://web.archive.org/web/20211020121332/https://www.joindota.com/';
 const sources = [
@@ -248,6 +248,7 @@ async function render({ navigate = false } = {}) {
         html = await directoryView(page, a);
         break;
       case 'hero':
+        await refreshHeroes();
         html = heroView(a);
         break;
       case 'team':
@@ -472,18 +473,25 @@ function searchResults(q) {
       .join('') || empty('No entries found.')
   );
 }
+let searchMarkup;
+function updateSearchResults() {
+  const input = $('#global-search');
+  if (!input || !$('#panel').open) return;
+  const html = searchResults(input.value);
+  if (html === searchMarkup) return;
+  searchMarkup = html;
+  replaceCatalogLinks($('.dialog-results'), html, input);
+}
 function searchPanel() {
+  searchMarkup = searchResults('');
   showPanel(
     'Search joinDOTA',
     '<label>Team, player, hero or tournament<input type="search" id="global-search" autocomplete="off"></label><div class="dialog-results">' +
-      searchResults('') +
+      searchMarkup +
       '</div>'
   );
   $('#global-search').focus();
-  Promise.all([catalog('teams'),catalog('players')]).then(() => {
-    const input = $('#global-search');
-    if (input && $('#panel').open) $('.dialog-results').innerHTML = searchResults(input.value);
-  });
+  refreshCatalogViews(refreshId);
 }
 function updateMatchLists() {
   const [p, a] = parts();
@@ -493,26 +501,55 @@ function updateMatchLists() {
     $('.match-secondary .feed-note').innerHTML = matchFeedNotes();
   }
   if (p === 'coverages' && !a && $('#coverages-body')) $('#coverages-body').innerHTML = coverageResults();
-  if ($('#panel')?.open && $('#global-search')) $('.dialog-results').innerHTML = searchResults($('#global-search').value);
+  updateSearchResults();
 }
 
 let refreshId = 0;
+function replaceCatalogLinks(container, html, fallbackFocus) {
+  const active = container.contains(document.activeElement) ? document.activeElement : null;
+  const href = active?.dataset.appRoute ? '#' + active.dataset.appRoute : active?.getAttribute('href');
+  const expanded = container.querySelector('details')?.open;
+  container.innerHTML = html;
+  const details = container.querySelector('details');
+  if (details && expanded) details.open = true;
+  if (active) {
+    const link = href && [...container.querySelectorAll('a')].find(a => a.getAttribute('href') === href);
+    (link || details?.querySelector('summary') || fallbackFocus)?.focus({preventScroll:true});
+  }
+}
+async function refreshCatalogViews(run) {
+  const marker = $('#content [data-catalog]');
+  const key = marker?.dataset.catalog;
+  const keys = new Set($('#panel')?.open && $('#global-search') ? ['teams','players','heroes'] : []);
+  if (key) keys.add(key);
+  await Promise.all([...keys].map(k => k === 'heroes' ? refreshHeroes() : catalog(k)));
+  if (run !== refreshId) return;
+  updateSearchResults();
+  if (!marker?.isConnected) return;
+  const digest = knownCatalog(key)?.digest || '';
+  if (marker.dataset.digest !== digest) {
+    const [page] = parts();
+    if (page === 'hero') return render();
+    const container = key === 'news' ? $('#official-news') : $('#directory-list');
+    if (!container) return;
+    replaceCatalogLinks(container, key === 'news' ? officialNews() : directoryContent(page), $('#directory-search'));
+    marker.dataset.digest = digest;
+  }
+  if (marker.isConnected) marker.textContent = catalogLabel(key);
+}
+
 async function refresh(connectionChanged = false) {
-  if (refresh.running && !connectionChanged) return;
+  if (refresh.running && !connectionChanged) return refreshCatalogViews(refreshId);
   const run = ++refreshId;
   refresh.running = true;
   try {
     const discovery = navigator.onLine ? readRelay('/api/recent-leagues', 1800).then(r => Array.isArray(r.data) ? r.data : []).catch(() => []) : [];
-    if ($('#official-news')) catalog('news').then(() => {
-      const target = $('#official-news');
-      if (target && run === refreshId) target.innerHTML = officialNews();
-    });
-    const feeds = await loadFeeds(state.feeds, (key, section) => {
+    const [feeds] = await Promise.all([loadFeeds(state.feeds, (key, section) => {
       if (run === refreshId) {
         state.feeds = { ...state.feeds, [key]: section };
         updateMatchLists();
       }
-    });
+    }), refreshCatalogViews(run)]);
     const discovered = await discovery;
     if (run !== refreshId) return;
     state.feeds = feeds;
@@ -781,7 +818,7 @@ function bindInteractions() {
   document.addEventListener('input', (ev) => {
     const el = ev.target,
       [page, mode] = parts();
-    if (el.id === 'global-search') $('.dialog-results').innerHTML = searchResults(el.value);
+    if (el.id === 'global-search') updateSearchResults();
     if (el.id === 'directory-search') {
       updateDirectory(page, 'text', el.value);
       $('#directory-list').innerHTML = directoryContent(page);
@@ -869,10 +906,7 @@ async function start() {
       history
     ] = await Promise.all([
       data('tournament'),
-      Promise.all([catalog('heroes'), data('heroes')]).then(([record, archive]) => {
-        state.heroObservation = record;
-        return record?.data.rows || archive;
-      }),
+      Promise.all([catalog('heroes'), data('heroes')]).then(([record, archive]) => record?.data.rows || archive),
       loadFeedSeed(),
       data('event-extras'),
       data('march-2022').catch(() => ({ matches: [], coverages: [] })),

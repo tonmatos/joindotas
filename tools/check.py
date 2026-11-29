@@ -4,6 +4,7 @@ import json
 from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree
+from refresh import complete_lineup, opendota_scoreboard
 
 SITE=Path(__file__).resolve().parents[1]/'docs'
 BASE='https://tonmatos.github.io/joindotas/'
@@ -22,7 +23,24 @@ class Head(HTMLParser):
 def record(file):return json.loads((SITE/file).read_text(encoding='utf-8'))
 
 
+def check_scoreboard_fallback():
+    raw = record('data/featured-games.json')['games']['9109105100']
+    result = dict(matchId=raw['match_id'], leagueId=raw['leagueid'], time=raw['start_time'], duration=raw['duration'],
+                  teamAId=raw['radiant_team_id'], teamBId=raw['dire_team_id'], teamA=raw['radiant_team']['name'],
+                  teamB=raw['dire_team']['name'], league=raw['league']['name'], scoreA=raw['radiant_score'],
+                  scoreB=raw['dire_score'], winner='A' if raw['radiant_win'] else 'B')
+    valid = opendota_scoreboard(raw,result,raw['start_time']+raw['duration'])
+    assert len(valid['players']) == 10 and len(valid['picks_bans']) == len(raw['picks_bans'])
+    for bad in (None, dict(raw,players=raw['players'][:-1]), dict(raw,leagueid=1), dict(raw,dire_score=raw['dire_score']+1)):
+        try:
+            opendota_scoreboard(bad,result,valid['statsChecked'])
+        except ValueError:
+            continue
+        raise AssertionError('Accepted an incomplete or conflicting map')
+
+
 def main():
+    check_scoreboard_fallback()
     manifest=record('data/published/index.json')['routes']
     for route,entry in manifest.items():
         file=SITE/'data/published'/entry['file']
@@ -33,6 +51,14 @@ def main():
             assert str(value['info']['league_id'])==route.rsplit('/',1)[1]
         if route.startswith('/api/valve-game/'):
             assert str(value['match_id'])==route.rsplit('/',1)[1] and len(value['players'])==10
+        if route.startswith('/api/opendota-game/'):
+            gid = route.rsplit('/',1)[1]
+            assert str(value['match_id']) == gid and value['statsChecked'] == entry['asOf']
+            assert value['statsProvider'] == 'OpenDota' and value['statsSource'] == 'https://www.opendota.com/matches/'+gid
+            assert complete_lineup(value['players']) and value['radiant_team_id'] != value['dire_team_id']
+            for player in value['players']:
+                assert set(player) == {'player_slot','account_id','hero_id','name','kills','deaths','assists'}
+                assert all(type(player[k]) is int and player[k]>=0 for k in ('kills','deaths','assists'))
     boards=record('data/rankings.json')
     for name in ('players','teams','heroes','news'):
         entry=manifest['/api/catalog/'+name]
