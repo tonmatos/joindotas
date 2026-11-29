@@ -1,15 +1,14 @@
 import { state, e, icon, stamp, countdown, dateKey, sect, empty } from './core.js';
 import { resolveTeamMark } from './marks.js';
-import { artworkUrl, initialsImage, verifiedMark } from './public-media.js';
+import { artworkUrl, availableImages, initialsImage, lightMark, verifiedMark } from './public-media.js';
 import { rowTier, tierLabel } from './tiers.js';
 
 export function crest(team, className = 'mark', eager = false) {
   const label = team.tag || team.name;
   if (team.tbd || !label || label === 'TBD') return `<span class="${e(className)} mark-space" aria-hidden="true"></span>`;
-  const verified = verifiedMark(team.src);
-  const archived = verified ? ` data-archived-mark="${e(team.src)}"` : '';
-  const light = verified?.background === 'light' ? ' data-light-mark' : '';
-  return `<img class="${e(className)}" data-team="${e(label)}"${archived}${light} src="${e(verified?.url || team.src || initialsImage(label))}" alt="" loading="${eager ? 'eager' : 'lazy'}">`;
+  const [src, ...alternatives] = availableImages([team.src, ...(team.alternatives || [])].flatMap(url => [verifiedMark(url)?.url,url]));
+  const more = alternatives.length ? ` data-image-fallbacks="${e(alternatives.join('\n'))}"` : '';
+  return `<img class="${e(className)}" data-team="${e(label)}"${more}${lightMark(src) ? ' data-light-mark' : ''} src="${e(src || initialsImage(label))}" alt="" loading="${eager ? 'eager' : 'lazy'}">`;
 }
 
 export function entryTeam(row, side) {
@@ -72,6 +71,7 @@ export function matchStatus(row, key) {
   if (row.status === 'live')
     return `<span class="live" ${row.historical ? '' : 'data-heartbeat="' + Number(row.lastUpdate) + '"'}>LIVE</span>`;
   if (row.status === 'finished' || row.status === 'defwin') {
+    if (row.disputedWinner) return 'Result pending';
     const displayValue = matchResult(row);
     if (!displayValue) return 'Finished';
     const show = revealed.get(String(key)) ?? state.scores;

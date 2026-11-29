@@ -1,5 +1,5 @@
 import { now, positiveId, read, readRelay, spectate } from './providers.js';
-import { validSeriesScore } from './core.js';
+import { teamKey, validSeriesScore } from './core.js';
 
 const source = 'Spectate Esports';
 const tournaments = spectate + 'tournaments?mode=';
@@ -55,13 +55,24 @@ export async function reportedResults() {
 function seriesWins(s) {
   const bestOf = Number(/^bo\s*(\d+)$/i.exec(name(s.seriesLabel))?.[1]);
   const score = /^(\d{1,2})\s*[-:×x]\s*(\d{1,2})$/.exec(name(s.seriesScore));
-  if (score && validSeriesScore(+score[1], +score[2], bestOf)) return [+score[1], +score[2]];
-  const games = s.games;
-  if (!Array.isArray(games) || !games.length || !games.every((g, i) => g?.position === i + 1 &&
-      (g.status === 'finished' ? [s.teamA, s.teamB].includes(g.winnerName) :
-        ['running', 'live', 'in_progress', 'not_started'].includes(g.status)))) return [null, null];
-  const wins = [s.teamA, s.teamB].map(team => games.filter(g => g.status === 'finished' && g.winnerName === team).length);
-  return validSeriesScore(...wins, bestOf) ? wins : [null, null];
+  const declared = score && validSeriesScore(+score[1], +score[2], bestOf) ? [+score[1], +score[2]] : null;
+  const sides = [teamKey(s.teamA),teamKey(s.teamB)];
+  const games = Array.isArray(s.games) ? [...s.games].sort((a,b) => a?.position - b?.position) : [];
+  const wins = [0,0];
+  let completed = 0;
+  for (const [index, game] of games.entries()) {
+    if (game?.position !== index + 1) return declared || [null,null];
+    if (game.status === 'finished') {
+      const side = sides.indexOf(teamKey(game.winnerName));
+      if (side < 0 || completed !== index) return declared || [null,null];
+      wins[side]++;
+      completed++;
+    } else if (!['running','live','in_progress','not_started'].includes(game.status)) return declared || [null,null];
+  }
+  // The named map winners describe every completed game when the next game is on air.
+  if (games.length && validSeriesScore(...wins,bestOf) && (s.currentGame === completed + 1 ||
+      (!s.currentGame || s.currentGame <= completed + 1) && (!declared || wins.every((n,i) => n >= declared[i])))) return wins;
+  return declared || (s.currentGame === 1 ? [0,0] : [null,null]);
 }
 
 export async function reportedLive() {
@@ -72,12 +83,14 @@ export async function reportedLive() {
     const id = positiveId(s?.id);
     if (s?.status && !['running', 'live', 'in_progress'].includes(s.status)) return [];
     if (s?.game && !['dota', 'dota2', 'Dota 2'].includes(s.game)) return [];
-    if (!id || !name(s.teamA) || !name(s.teamB) || !name(s.tournament)) return [];
+    if (!id || !teamKey(s.teamA) || !teamKey(s.teamB) || teamKey(s.teamA) === teamKey(s.teamB) || !name(s.tournament)) return [];
     const [scoreA, scoreB] = seriesWins(s);
     const slot = blastFinals[id];
-    const gameIds = Array.isArray(s.games) ? s.games.map(g => positiveId(g?.matchId)).filter(Boolean) : [];
+    const games = Array.isArray(s.games) ? s.games : [];
+    const gameIds = [...new Set(games.map(g => positiveId(g?.matchId)).filter(Boolean))];
+    const onAir = games.find(g => g?.position === s.currentGame && ['running','live','in_progress'].includes(g.status));
     return [{ id: 'live-series-' + id, reportSeries: id, gameIds, teamA: name(s.teamA), teamB: name(s.teamB),
-      teamALogo: s.teamAImage, teamBLogo: s.teamBImage,
+      teamALogo: s.teamAImage, teamBLogo: s.teamBImage, currentMapId:positiveId(onAir?.matchId),
       currentGame: Number.isSafeInteger(s.currentGame) && s.currentGame > 0 && s.currentGame <= 9 ? s.currentGame : null,
       league: name(s.tournament), leagueId: slot ? 20208 : null, leagueNodeId: slot?.[0] || null,
       scoreType: 'series', scoreA, scoreB, scoreSource: source,

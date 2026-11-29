@@ -1,5 +1,6 @@
 import {
   state,
+  teamOrder,
   e,
   sect,
   crumb,
@@ -11,6 +12,7 @@ import {
   heroPic
 } from './core.js';
 import { additionalLobbyRecords, loadLeague, readRelay, reconcileSeriesGames } from './league.js';
+import { steamAvatar } from './public-media.js';
 import { dota, now, positiveId, read as readProvider, savedObservation, saveObservation } from './providers.js';
 import { resultMaps } from './feeds.js';
 import { publishedMap } from './spectate.js';
@@ -184,6 +186,7 @@ async function leagueSeries(d, s) {
     tid
       ? `<a class="side-head ${right ? 'right' : ''}" href="#league/${d.id}/team/${Number(tid)}">${crest(t)}<strong>${e(t.tag || t.name)}</strong></a>`
       : `<div class="side-head ${right ? 'right' : ''}">${crest(t)}<strong>TBD</strong></div>`;
+  const organizerLink = s.organizerResult ? ' · ' + external(s.organizerResult, 'BLAST series result') : '';
   return (
     crumb([['Coverages', '#coverages'], [d.name, '#league/' + d.id], [s.roundLabel || s.label || 'Series']]) + scheduleNote +
     `<h1>${e(nodeTitle(d, s))}</h1>${leagueSource(d)}<div class="detail-columns"><div><section class="box match-head"><div class="match-when"><button class="subtle" data-settings>${e(timeLine(s))}</button><span>${e(s.roundLabel || s.label)}</span></div><div class="score-head">${side(sides[0], s.teamA, false)}${result}${side(sides[1], s.teamB, true)}</div>${seriesLineups(d, s, firstGame)}</section>${recentMeetings({
@@ -199,7 +202,7 @@ async function leagueSeries(d, s) {
             .join('')}</div>`
         : '<p class="empty">Game records appear when the provider posts them.</p>'
     }${(s.extraGameIds || []).map(id => '<p class="section-source"><a href="#game/' + id +
-      '">Additional lobby record ' + id + '</a> · Excluded from the series score.</p>').join('')}${nav ? sect('Bracket progression') + '<div class="list-links">' + nav + '</div>' : ''}<p class="source-line">${external(d.sourceUrl, d.source + ' league record')} · ${e(stamp(d.asOf))}</p></div><aside>${sect('Related Content')}<a class="related-event" href="#league/${d.id}">${item ? coverageHead(item) : ''}<h3>${e(d.name)}</h3></a></aside></div>`
+      '">Additional lobby record ' + id + '</a> · Excluded from the series score.</p>').join('')}${nav ? sect('Bracket progression') + '<div class="list-links">' + nav + '</div>' : ''}<p class="source-line">${external(d.sourceUrl, d.source + ' league record')} · ${e(stamp(d.asOf))}${organizerLink}</p></div><aside>${sect('Related Content')}<a class="related-event" href="#league/${d.id}">${item ? coverageHead(item) : ''}<h3>${e(d.name)}</h3></a></aside></div>`
   );
 }
 function leagueSource(d) {
@@ -493,7 +496,7 @@ export async function remoteGameView(id, leagueId) {
     row = feedRows(true).find((r) => r.matchId === id);
   const across = external('https://www.opendota.com/matches/' + id, 'View game on OpenDota');
   const summary = row?.status === 'finished' ? '<p class="source-line">' + e(stamp(row.time)) + ' · ' +
-    external(row.url, row.reportSeries ? 'Spectate result' : (row.provider || 'OpenDota') + ' result') + ' · ' +
+    external(row.url, (row.provider || 'OpenDota') + ' result') + ' · ' +
     e((row.savedAsOf ? 'Saved result · ' : 'Checked · ') + stamp(row.savedAsOf || row.observedAt || state.feeds.reports.asOf)) +
     (row.disagreement ? ' · ' + external(row.disagreement, 'Sources disagree') : '') +
     (state.scores && row.winner ? ' · ' + e(row['team' + row.winner]) + ' won' : '') +
@@ -546,7 +549,12 @@ export async function remoteGameView(id, leagueId) {
 function renderApiGame(m, row) {
   const radiant = m.radiant_team || {},
     dire = m.dire_team || {};
-  const names = [radiant.name || row?.teamA || 'Radiant', dire.name || row?.teamB || 'Dire'];
+  const order = row && teamOrder({teamA:radiant.name, teamB:dire.name, teamAId:m.radiant_team_id || radiant.team_id,
+    teamBId:m.dire_team_id || dire.team_id}, row);
+  const names = [radiant.name || (order === -1 ? row?.teamB : row?.teamA) || 'Radiant',
+    dire.name || (order === -1 ? row?.teamA : row?.teamB) || 'Dire'];
+  const winner = order && row.winner ? row.winner === (order === 1 ? 'A' : 'B') :
+    row?.disputedWinner && !m.valveSource ? null : m.radiant_win;
   const g = {
     valveSource: m.valveSource,
     valveChecked: m.valveChecked, statsSource: m.statsSource, statsProvider: m.statsProvider,
@@ -556,7 +564,7 @@ function renderApiGame(m, row) {
     leagueId: Number(m.leagueid),
     startTime: m.start_time,
     duration: m.duration,
-    radiantWin: m.radiant_win,
+    radiantWin: winner,
     radiantTeamId: m.radiant_team_id || radiant.team_id,
     direTeamId: m.dire_team_id || dire.team_id,
     logos: [radiant.logo_url, dire.logo_url],
@@ -586,7 +594,8 @@ export async function currentPlayerView(value, originGame, leagueId) {
       if (suffix ? !Array.isArray(value) : positiveId(value?.profile?.account_id) !== id) throw Error('Unverified account');
       const data = suffix ? value.filter(h => positiveId(h.hero_id) && Number.isInteger(h.games) && h.games >= 0)
         .map(h => ({ hero_id: h.hero_id, games: h.games })) :
-        { name: value.profile.name, personaname: value.profile.personaname, loccountrycode: value.profile.loccountrycode };
+        { name:value.profile.name, personaname:value.profile.personaname, loccountrycode:value.profile.loccountrycode,
+          avatar:steamAvatar(value.profile.avatarfull) };
       if (saved && (asOf < saved.asOf || (suffix ? !data.length && saved.data.length :
         !data.name && !data.personaname && (saved.data.name || saved.data.personaname))))
         return { ...saved, saved: true };
@@ -609,7 +618,7 @@ export async function currentPlayerView(value, originGame, leagueId) {
   const listed = directory?.data.rows.find(p => p.id === id);
   const name = profile?.name || listed?.name || row?.name || row?.personaname || profile?.personaname || identity.name || 'Player ' + id;
   const pick = row && state.hero.get(row.hero_id);
-  const person = { ...identity, ...listed, id, name };
+  const person = { ...identity, ...listed, id, name, avatar:profile?.avatar || listed?.avatar };
   const credit = photoCredit(person, true);
   const top = Array.isArray(heroes?.data)
     ? heroes.data

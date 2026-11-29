@@ -27,6 +27,13 @@ export function tierFor({ matchId, gameId, coverageId, leagueId, name, competiti
   const exact = d.records[d.matches[matchId] || d.games?.[gameId]] || names.get(normalize(competition));
   return exact || d.records[d.coverages[coverageId] || d.leagues[leagueId]] || names.get(normalize(name));
 }
+export function sameTournament(a, b) {
+  if (a.leagueId && b.leagueId) return a.leagueId === b.leagueId;
+  if (a.league && b.league && normalize(a.league) === normalize(b.league)) return true;
+  if (!state.tiers) return false;
+  const record = tierFor({ leagueId:a.leagueId, name:a.league });
+  return Boolean(record && record === tierFor({ leagueId:b.leagueId, name:b.league }));
+}
 function levels(record) {
   if (record?.tier) return [record.tier];
   return record?.kind === 'mixed' && record.parts?.length

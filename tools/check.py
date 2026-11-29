@@ -6,7 +6,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree
 from refresh import complete_lineup, opendota_scoreboard
-from catalogs import BLAST_ID, news, steam_logo
+from catalogs import BLAST_ID, latest_patch, merge_news, news, steam_logo
 
 SITE=Path(__file__).resolve().parents[1]/'docs'
 BASE='https://tonmatos.github.io/joindotas/'
@@ -46,6 +46,13 @@ def main():
     event = {'gid':'40','appid':570,'announcement_body':{'gid':'41','clanid':'3703047','headline':'Update','posttime':10}}
     # Steam's /view/ route takes the event ID. The announcement body has a separate ID.
     assert news({'events':[event]}, 11)[0]['url'].endswith('/view/40')
+    patch = latest_patch({'success':True,'patches':[{'patch_number':'7.42a','patch_timestamp':10},
+                        {'patch_number':'7.42b','patch_timestamp':20}]}, 11)
+    assert patch['patch'] == '7.42a'
+    former = dict(id='39',patch='7.42',image='published-cover',posted=7)
+    assert merge_news([], patch, [former])[0]['image'] == 'published-cover'
+    announcement = dict(patch,id='40',title='Official title',posted=11)
+    assert [r['id'] for r in merge_news([announcement],patch,[patch,former])] == ['40','39']
     manifest=record('data/published/index.json')['routes']
     for route,entry in manifest.items():
         file=SITE/'data/published'/entry['file']
@@ -70,7 +77,14 @@ def main():
         rows=record('data/published/'+entry['file'])['rows']
         assert rows and len({r['id'] for r in rows})==len(rows),name
         if name=='news':
-            assert all(0<r['posted']<=entry['asOf']+60 and r['url']=='https://store.steampowered.com/news/app/570/view/'+r['id'] for r in rows)
+            assert all(0<r['posted']<=entry['asOf']+60 for r in rows)
+            assert len({r.get('patch') or r['id'] for r in rows}) == len(rows)
+            for r in rows:
+                if r['id'].isdecimal():
+                    assert r['url']=='https://store.steampowered.com/news/app/570/view/'+r['id']
+                else:
+                    assert re.fullmatch(r'\d+\.\d+[a-z]?',r['patch']) and r['id']=='patch-'+r['patch']
+                    assert r['url']=='https://www.dota2.com/patches/'+r['patch']
             assert all(not r.get('image') or re.fullmatch(r'https://clan\.fastly\.steamstatic\.com/images/3703047/[a-f0-9]{40}\.(?:png|jpe?g|webp)',r['image']) for r in rows)
             for row in rows:
                 if 'changes' in row:
@@ -86,6 +100,12 @@ def main():
     for name in ('esl','blast'):
         entry=manifest['/api/organizer/'+name]
         event=record('data/published/'+entry['file'])
+        results=event.get('results',[])
+        assert len({r['url'] for r in results}) == len(results)
+        for r in results:
+            assert r['url'].startswith(event['url']+'/') and r['round'] and 0 < r['checked'] <= entry['asOf']+60
+            assert r['teamA'] != r['teamB'] and all(re.fullmatch(BLAST_ID,r[k]) for k in ('teamA','teamB'))
+            assert all(type(r[k]) is int and 0 <= r[k] <= 9 for k in ('scoreA','scoreB'))
         for tid,club in event.get('clubs',{}).items():
             assert tid.isdecimal() and re.fullmatch(BLAST_ID,club['id']) and club['checked']>0
             assert club['name'] and all(pid.isdecimal() and p['name'] and re.fullmatch(BLAST_ID,p['id']) for pid,p in club['players'].items())

@@ -1,6 +1,6 @@
 import { state, e, icon, external, empty } from './core.js';
 import { knownCatalog } from './catalogs.js';
-import { artworkUrl } from './public-media.js';
+import { artworkUrl, availableImages, steamAvatar } from './public-media.js';
 
 const positions = ['Carry', 'Mid', 'Offlane', 'Soft support', 'Hard support'];
 const countries = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -26,23 +26,28 @@ function blastPortrait(id) {
   const club = Object.values(knownCatalog('organizer/blast')?.data.clubs || {}).find(c => c.players[id]);
   return club?.players[id]?.id ? 'https://assets.blast.tv/images/players/' + club.players[id].id : '';
 }
-export function photoCredit(p, current = false) {
+function pictures(p, current) {
   const id = p.accountId || p.id;
-  const blast = current && blastPortrait(id);
-  if (blast) return external(blast, 'Portrait by BLAST');
-  return p.portraitSource ? external(p.portraitSource, p.portraitCredit || 'Tournament photo source') : '';
+  const blast = current && id && blastPortrait(id);
+  const organizerPhoto = blast && blast + '?width=256&format=webp';
+  const avatar = current && (steamAvatar(p.avatar) || steamAvatar(knownCatalog('players')?.data.rows.find(r => r.id === id)?.avatar));
+  const portrait = artworkUrl(p.portrait);
+  const byAccount = id && artworkUrl('rosters/' + id + '.webp');
+  const tiPhoto = id && artworkUrl('players/' + id + '.webp');
+  const [src,...rest] = availableImages([organizerPhoto, portrait, byAccount, tiPhoto, avatar]);
+  const label = src && (src === organizerPhoto ? 'Portrait by BLAST' : src === avatar ? 'Steam profile avatar' :
+    src === portrait && p.portraitCredit || 'Tournament portrait');
+  return { src, rest, avatar, label, credit:src === organizerPhoto ? blast : src === portrait && p.portraitSource || src };
+}
+export function photoCredit(p, current = false) {
+  const {credit,label} = pictures(p,current);
+  return credit ? external(credit,label) : '';
 }
 export function playerImage(p, current = false, className = '') {
-  const id = p.accountId || p.id;
-  const blast = current && blastPortrait(id);
-  const avatar = current && (p.avatar || knownCatalog('players')?.data.rows.find(r => r.id === id)?.avatar);
-  const portrait = artworkUrl(p.portrait || (!current && id && accountIdentity(id).portrait));
-  const src = blast ? blast + '?width=256&format=webp' : portrait || avatar;
-  const type = blast ? 'BLAST player portrait' : portrait ? 'Tournament portrait' : 'Steam profile avatar';
+  const {src,rest,avatar,label} = pictures(p,current);
   return src ? '<img class="' + e(className) + '" data-player-picture="' + e(p.name) + '" ' +
-    (blast && portrait ? 'data-tournament-photo="' + e(portrait) + '" ' : '') +
-    (avatar && avatar !== src ? 'data-avatar="' + e(avatar) + '" ' : '') +
-    'src="' + e(src) + '" alt="" title="' + e(p.name + ' · ' + type) + '" loading="lazy">' :
+    (rest.length ? 'data-image-fallbacks="' + e(rest.join('\n')) + '" ' : '') + (avatar ? 'data-avatar="' + e(avatar) + '" ' : '') +
+    'src="' + e(src) + '" alt="" title="' + e(p.name + ' · ' + label) + '" loading="lazy">' :
     '<span class="portrait-placeholder ' + e(className) + '" role="img" aria-label="' + e(p.name + ' · Photo unavailable') + '">' + icon('player') + '</span>';
 }
 export function eventRoster(leagueId, teamId) {

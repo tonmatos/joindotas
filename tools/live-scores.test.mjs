@@ -3,10 +3,11 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { normalizeLeague, reconcileSeriesGames } from '../docs/league.js';
 import { reportedLive } from '../docs/spectate.js';
+import { resultMaps } from '../docs/feeds.js';
 import { loadTiers } from '../docs/tiers.js';
 import { state } from '../docs/core.js';
 import { inPlayScore, matchStatus } from '../docs/match-list.js';
-import { feedRows, indexMatchSeries } from '../docs/ticker.js';
+import { feedRows, homeRosters, indexMatchSeries, upcomingRows } from '../docs/ticker.js';
 
 const json = async name => JSON.parse(await readFile(new URL('../docs/data/' + name + '.json', import.meta.url)));
 const raw = await json('published/league-20208');
@@ -36,13 +37,55 @@ test('Spectate reads series wins in provider order and only counts identified ga
     { ...fixture, id: 3, games: [first] },
     { ...fixture, id: 4, games: [{ ...first, status: 'finished', winnerName: fixture.teamB }] },
     { ...fixture, id: 5, seriesScore: '35-25', games: [{ ...first, position: 2 }] },
-    { ...fixture, id: 6 }
+    { ...fixture, id: 6 },
+    { ...fixture, id: 7, currentGame:2, seriesScore:'0-0', games:[{position:2,status:'running'},
+      {position:1,status:'finished',winnerName:'TEAM YANDEX'}] },
+    { ...fixture, id: 8, currentGame:5, games:[first] },
+    { ...fixture, id: 9, seriesLabel:'Series', seriesScore:'35-25' }
   ];
   t.mock.method(globalThis, 'fetch', async () => Response.json({ fetchedAt: new Date().toISOString(), matches }));
   const rows = (await reportedLive()).matches;
-  assert.deepEqual(rows.map(r => [r.scoreA, r.scoreB]), [[2, 2], [0, 0], [0, 0], [0, 1], [null, null], [null, null]]);
+  assert.deepEqual(rows.map(r => [r.scoreA, r.scoreB]), [[2,2], [0,0], [0,0], [0,1], [null,null], [null,null], [0,1], [null,null], [null,null]]);
   assert.equal(rows[0].leagueNodeId, 32);
   assert.equal(rows[0].scoreType, 'series');
+});
+
+test('one map outcome aligns reversed providers, resolves ties, and leaves an unverified winner pending', () => {
+  const group = (matches,state='current') => ({matches,state,asOf:now});
+  const base = { matchId:722, id:'od-722', teamA:'Team Blue',teamB:'Red', winner:'A',status:'finished',time:now-500,
+    teamAId:101,teamBId:202,leagueId:777,seriesId:44,scoreType:'kills',scoreA:35,scoreB:20,url:'https://www.opendota.com/matches/722' };
+  const report = { matchId:722, teamA:'RED',teamB:'Team.Blue',winner:'B',reportSeries:556,time:now-490,
+    url:'https://spectateesports.live/series/556' };
+  const valve = {...base,winner:'B',url:'https://www.dota2.com/',scoreA:30,scoreB:31};
+  const feeds={circuit:group([valve]),recent:group([base]),reports:group([report])};
+  let [r] = resultMaps(feeds);
+  assert.equal(r.winner,'A'); assert.equal(r.provider,'OpenDota'); assert.equal(r.reportSeries,556);
+  assert.equal(r.disagreement,undefined);
+  [r] = resultMaps({...feeds,reports:group([])});
+  assert.equal(r.winner,'B'); assert.equal(r.provider,'Valve');
+  const contrary={...report,winner:'A'};
+  [r] = resultMaps({...feeds,circuit:group([]),reports:group([contrary,contrary])});
+  assert.equal(r.winner,null); assert.equal(r.disputedWinner,true); assert.equal(matchStatus(r,722),'Result pending');
+  [r] = resultMaps({...feeds,circuit:group([valve],'snapshot'),reports:group([])});
+  assert.equal(r.winner,'A');
+  [r] = resultMaps({...feeds,reports:group([{...report,teamA:'Unrelated',teamB:'Club'}])});
+  assert.equal(r.winner,'B'); assert.equal(r.reportSeries,undefined);
+});
+
+test('official scores require the same teams and playoff round, keep finished games closed, and carry across an outage', () => {
+  const base={...league,id:82021,asOf:now-600,name:'Autumn Cup',teams:[{id:10,name:'Blue'},{id:20,name:'Red'}]};
+  const node={id:12,teamA:10,teamB:20,bestOf:5,scoreType:'series',bracket:'Final',roundLabel:'Grand final',
+    scoreA:2,scoreB:1,status:'started',gameIds:[420],seriesId:31};
+  base.series=[node,{...node,id:13,bracket:'Upper',roundLabel:'Upper bracket final',gameIds:[421],seriesId:32}];
+  const official={leagueId:base.id,clubs:{10:{id:'blue'},20:{id:'red'}},results:[
+    {round:'Grand Final',teamA:'red',teamB:'blue',scoreA:2,scoreB:3,checked:now-10,url:'https://blast.tv/dota/'}]};
+  const live={teamA:'Red',teamB:'Blue',league:'Other feed spelling',gameIds:[420],reportSeries:909,lastUpdate:now,scoreA:1,scoreB:2};
+  const [finished,other]=reconcileSeriesGames(base,[],[live],official).series;
+  assert.deepEqual([finished.status,finished.scoreA,finished.scoreB,finished.scoreSource,finished.reportSeries],['finished',3,2,'BLAST',909]);
+  assert.deepEqual([other.status,other.scoreA,other.scoreB],['started',2,1]);
+  assert.equal(reconcileSeriesGames({...base,asOf:now},[],[live],null).series[0].status,'finished');
+  const correction={...node,status:'finished',scoreA:1,scoreB:3};
+  assert.equal(reconcileSeriesGames({...base,series:[correction]},[],[],official).series[0].scoreA,1);
 });
 
 test('a live report follows its teams into the bracket and never overwrites another series', () => {
@@ -110,10 +153,40 @@ test('the live series covers its lobby and completed maps while a separate meeti
   assert.deepEqual(feedRows()[0].lineups, { A:[lobby.players[1]], B:[lobby.players[0]] });
   assert.ok(feedRows(true).some(r => r.matchId === 103));
   assert.ok(feedRows(true).some(r => r.matchId === 102));
+  state.feeds.series=group([{...series,teamA:'Red', teamB:'Blue',scoreA:0,scoreB:1,lastUpdate:now},
+    {...series,id:'duplicate',scoreA:0,scoreB:0,lastUpdate:now-1}]);
+  const [resolved]=feedRows();
+  assert.deepEqual([resolved.teamAId,resolved.teamBId,resolved.scoreA,resolved.scoreB],[10,20,1,1]);
+  assert.equal(feedRows().filter(row => row.reportSeries === series.reportSeries).length,1);
   state.scores = true;
   assert.match(matchStatus(map, 'map'), /Blue won/);
   for (const row of [map, { ...map, scoreType: undefined, format: 'Game' }])
     assert.doesNotMatch(matchStatus(row, 'map'), /36|51|kills/i);
-  assert.doesNotMatch(inPlayScore(lobby), /36|51|kills|×/i);
+  assert.equal(inPlayScore(lobby).replace(/<[^>]+>/g, ''), 'Live');
   assert.match(inPlayScore(series), /1 <span>×<\/span> 1/);
+});
+
+test('a new tournament uses observed live players and merges matching calendar fixtures without a stored event mapping', t => {
+  const nav = Object.getOwnPropertyDescriptor(globalThis,'navigator'), oldFeeds = state.feeds;
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{onLine:true}});
+  t.after(() => {
+    state.feeds=oldFeeds;
+    if (nav) Object.defineProperty(globalThis,'navigator',nav); else delete globalThis.navigator;
+  });
+  const leagueId=91221, name='Winter Cup', start=now+3600;
+  const teams=[{id:91,name:'Cold Blue'},{id:92,name:'Bright Red'}];
+  const group=matches=>({matches,state:'current',asOf:now});
+  const logo='https://cdn.steamusercontent.com/ugc/example';
+  const players=Array.from({length:10},(_,i)=>({accountId:300+i,name:'Player '+i,side:i<5?'A':'B'}));
+  const lobby={id:'winter-live',matchId:991,teamA:'Cold Blue',teamB:'Bright Red',teamAId:91,teamBId:92,
+    teamALogo:logo,teamBLogo:logo,status:'live',lastUpdate:now,leagueId,league:name,players};
+  const fixture={id:'schedule-91222',teamA:'BRIGHT RED',teamB:'Cold.Blue',league:'Winter-Cup',time:start+60,status:'upcoming'};
+  state.feeds={live:group([lobby]),series:group([]),recent:group([]),circuit:group([]),lobbies:group([]),reports:group([]),upcoming:group([fixture])};
+  indexMatchSeries({id:leagueId,name,state:'current',asOf:now,teams,series:[
+    {id:17,teamA:91,teamB:92,status:'upcoming',scheduledTime:start,scheduleSource:'Valve'},
+    {id:19,teamA:91,teamB:92,status:'upcoming',scheduledTime:start+86400,scheduleSource:'Valve'}]});
+  const schedule=upcomingRows().filter(r=>r.leagueId===leagueId);
+  assert.deepEqual(schedule.map(r=>[r.leagueNodeId,r.time]),[[17,start],[19,start+86400]]);
+  const html=homeRosters();
+  assert.match(html,/Players in game/i);assert.equal((html.match(/href="#proplayer\//g)||[]).length,10);
 });

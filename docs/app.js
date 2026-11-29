@@ -45,7 +45,7 @@ import { rememberLeague } from './team-history.js';
 import { historyLeagueIds, loadLeague, readRelay, reconcileSeriesGames } from './league.js';
 import { loadTiers, toggleTier, tierFor } from './tiers.js';
 import { loadTeamMarks, refreshFeedMarks } from './marks.js';
-import { replaceMissingImage } from './public-media.js';
+import { replaceMissingImage, retryImages } from './public-media.js';
 import { bindRoutes, currentRoute, setPageMetadata } from './navigation.js';
 import { catalog, catalogLabel, knownCatalog, officialNews, organizer } from './catalogs.js';
 
@@ -506,6 +506,12 @@ function searchPanel() {
 function updateMatchLists() {
   const [p, a] = parts();
   if (['home', 'news'].includes(p) && $('#home-ticker')) $('#home-ticker').innerHTML = matchWidget();
+  const rosters = $('#home-rosters');
+  if (rosters) {
+    const html = homeRosters();
+    if (html !== rosterMarkup) replaceCatalogLinks(rosters, html, null);
+    rosterMarkup = html;
+  }
   if (p === 'matches' && !a && $('#matches-body')) {
     $('#matches-body').innerHTML = matchColumns();
     $('.match-secondary .feed-note').innerHTML = matchFeedNotes();
@@ -600,18 +606,13 @@ async function refresh(connectionChanged = false) {
     ]);
     if (run !== refreshId) return;
     updateMatchLists();
-    const rosters = $('#home-rosters');
-    if (rosters) {
-      const html = homeRosters();
-      if (html !== rosterMarkup) replaceCatalogLinks(rosters, html, null);
-      rosterMarkup = html;
-    }
     if (['fixture', 'calendar', 'rankings', 'game', 'proteam', 'proplayer', 'league'].includes(parts()[0])) await render();
   } finally {
     if (run === refreshId) refresh.running = false;
   }
 }
 function tick() {
+  if (navigator.onLine && retryImages()) render();
   const lobbies = document.querySelector('[data-lobby-as-of]');
   if (lobbies && Date.now() / 1000 - Number(lobbies.dataset.lobbyAsOf) > 300) updateMatchLists();
   for (const el of document.querySelectorAll('[data-heartbeat]')) {
@@ -901,7 +902,7 @@ function bindInteractions() {
     }
   });
   for (const event of ['offline', 'online']) window.addEventListener(event, () => {
-    if (['rankings', 'game', 'proplayer'].includes(parts()[0])) render();
+    if (event === 'online' && retryImages(true) || ['rankings', 'game', 'proplayer'].includes(parts()[0])) render();
     refresh(true);
   });
   document.addEventListener('visibilitychange', () => {

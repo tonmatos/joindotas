@@ -154,31 +154,38 @@ def main():
         publish_catalog('players',catalogs.directory(players,'players'),at)
     except (OSError, ValueError, TypeError, KeyError) as exc:
         note('player directory',exc)
+    previous = load(OUT/'news.json', {'rows':[]})
+    steam, patch, checks = [], None, {}
     try:
-        bulletins, at = fetch(catalogs.NEWS,budget)
-        rows = catalogs.news(bulletins,NOW)
-        previous = load(OUT/'news.json',{'rows':[]})['rows']
-        if previous and max(r['posted'] for r in rows)<max(r['posted'] for r in previous):
-            raise ValueError('Regressing Steam news feed')
-        lead = rows[0]
-        if lead.get('patch'):
+        bulletins, at = fetch(catalogs.NEWS, budget)
+        steam = catalogs.news(bulletins, NOW)
+        checks['steamAt'] = at
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        note('Steam news', exc)
+    try:
+        patches, at = fetch(catalogs.PATCHES, budget)
+        patch = catalogs.latest_patch(patches, NOW)
+        checks['valveAt'] = at
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        note('Valve patch list', exc)
+    if checks:
+        rows = catalogs.merge_news(steam, patch, previous['rows'])
+        lead = next((r for r in rows if r.get('patch')), None)
+        if lead:
             try:
                 detail, _ = fetch('https://www.dota2.com/datafeed/patchnotes?language=english&version='+lead['patch'], budget)
                 lead['changes'] = catalogs.patch_changes(detail, lead['patch'])
             except (OSError, ValueError, TypeError, KeyError) as exc:
-                prior = next((r for r in previous if r.get('patch') == lead['patch']), {})
-                if prior.get('changes'):
-                    lead['changes'] = prior['changes']
                 note('Valve patch notes', exc)
-        publish_catalog('news',rows,at)
-    except (OSError, ValueError, TypeError, KeyError) as exc:
-        note('Steam news',exc)
+        dates = {key:checks.get(key) or previous.get(key) for key in ('steamAt','valveAt')}
+        publish_catalog('news', rows, max(checks.values()), **dates)
     for key, url in [('blast',catalogs.BLAST),('esl',catalogs.ESL)]:
         try:
             html, at = fetch(url,budget,text=True)
             record = catalogs.organizer(url,html)
             if key == 'blast':
-                previous = load(OUT/'organizer-blast.json', {}).get('clubs', {})
+                prior_event = load(OUT/'organizer-blast.json', {})
+                previous = prior_event.get('clubs', {})
                 clubs = {}
                 teams = load(DATA/'rosters.json', {})['leagues'][str(record['leagueId'])]['teams']
                 for tid, team in teams.items():
@@ -194,6 +201,12 @@ def main():
                             clubs[tid] = previous[tid]
                         note('BLAST roster '+tid, exc)
                 record['clubs'] = clubs
+                # A partially rendered organizer page can omit earlier rounds. Keep their original check times.
+                results = {row['url']:row for row in prior_event.get('results',[]) if prior_event.get('leagueId') == record['leagueId']}
+                for row in record['results']:
+                    if at >= results.get(row['url'],{}).get('checked',0):
+                        results[row['url']] = dict(row, checked=at)
+                record['results'] = list(results.values())
             publish('/api/organizer/'+key,'organizer-'+key+'.json',record,at)
         except (OSError, ValueError, TypeError, KeyError) as exc:
             note(key,exc)
