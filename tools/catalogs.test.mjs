@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { catalog } from '../docs/catalogs.js';
+import { catalog, newsImage } from '../docs/catalogs.js';
 import { loadTeamMarks, resolveTeamMark } from '../docs/marks.js';
+import { teamOrder } from '../docs/core.js';
+import { playerImage } from '../docs/rosters.js';
 
 test('an open catalog keeps its verified bytes and date through a publication change', async t => {
   let time = Math.floor(Date.now() / 1000);
@@ -56,6 +58,8 @@ test('team marks honor the tournament edition and use a registered logo when its
   const marks = await readFile(new URL('../docs/data/team-marks.json', import.meta.url), 'utf8');
   t.mock.method(globalThis, 'fetch', async () => new Response(marks));
   await loadTeamMarks();
+  assert.equal(teamOrder({leagueId:20208,teamA:'1win',teamAId:10182357,teamB:'Team Liquid',teamBId:2163},
+    {teamA:'Team.Liquid',teamB:'1w Team'}),-1);
   const logo = 'https://cdn.steamusercontent.com/ugc/15496490739818356237/6A117ECD33D95220324DB6122E3A0BAB805C8F6A/';
   const team = { leagueId:20511, id:10251974, name:'Inner Circle x Insanity' };
   assert.equal(resolveTeamMark({...team, logo}).src, logo);
@@ -66,4 +70,12 @@ test('team marks honor the tournament edition and use a registered logo when its
   assert.equal(new URL(current.src).hostname, 'assets.blast.tv');
   assert.ok(historical.src && historical.src !== current.src);
   assert.equal(resolveTeamMark({leagueId:20208, name:'TBD', logo}).src, '');
+});
+
+test('the primary artwork keeps a separate delivery host and current players can use a verified account portrait', () => {
+  const image='https://clan.fastly.steamstatic.com/images/3703047/example.png';
+  const cover=newsImage({image},true);
+  assert.ok(cover.includes('src="'+image+'"'));
+  assert.ok(cover.includes('https://clan.akamai.steamstatic.com/images/3703047/example.png'));
+  assert.match(playerImage({accountId:171262902,name:'watson'},true),/\/players\/171262902\.png/);
 });

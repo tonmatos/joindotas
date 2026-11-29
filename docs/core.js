@@ -187,9 +187,42 @@ export const crumb = (pairs) =>
   '</nav>';
 export const empty = (text) => '<p class="empty">' + e(text) + '</p>';
 export const score = (a, b) => (state.scores && a != null && b != null ? e(a) + ' : ' + e(b) : 'vs.');
+export function teamKey(name) {
+  const key = String(name || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  return /^(?:tbd|unknown|radiant|dire|team\d+|tobedecided|tobedetermined|tobeannounced)$/.test(key) ? '' : key;
+}
+const aliasesByTeam = new Map();
+export function loadTeamAliases(rows) {
+  aliasesByTeam.clear();
+  for (const row of rows) {
+    if (!row.aliases?.length) continue;
+    if (!aliasesByTeam.has(row.id)) aliasesByTeam.set(row.id,[]);
+    aliasesByTeam.get(row.id).push({ leagueId:row.leagueId, current:row.current,
+      names:[row.name,row.tag,...row.aliases].map(teamKey).filter(Boolean) });
+  }
+}
+// Valve/OpenDota use Steam team IDs. Other publishers can identify the same pair by name or tag.
+export function teamOrder(a, b) {
+  function labels(row,side) {
+    const names = [teamKey(row['team'+side]),teamKey(row['tag'+side])].filter(Boolean);
+    const records = aliasesByTeam.get(row['team'+side+'Id']) || [];
+    const entry = records.find(r => r.leagueId === row.leagueId) || records.find(r => r.current && names.some(n => r.names.includes(n)));
+    return entry ? [...names,...entry.names] : names;
+  }
+  function matches(left, right) {
+    const x = a['team' + left + 'Id'], y = b['team' + right + 'Id'];
+    if (x && y) return x === y;
+    const names = labels(a,left);
+    return labels(b,right).some(n => names.includes(n));
+  }
+  const forward = matches('A','A') && matches('B','B');
+  const reverse = matches('A','B') && matches('B','A');
+  return Number(forward) - Number(reverse);
+}
 export function validSeriesScore(a, b, bestOf) {
-  return [a, b].every(n => Number.isInteger(n) && n >= 0) &&
-    (!bestOf || a + b <= bestOf && (bestOf % 2 === 0 || Math.max(a, b) <= Math.ceil(bestOf / 2)));
+  const limit = bestOf || 9;
+  return Number.isInteger(limit) && limit >= 1 && limit <= 9 && [a, b].every(n => Number.isInteger(n) && n >= 0) &&
+    a + b <= limit && (limit % 2 === 0 || Math.max(a, b) <= Math.ceil(limit / 2));
 }
 export const toggleScores = () =>
   '<button class="subtle score-toggle" type="button" data-scores aria-pressed="' +

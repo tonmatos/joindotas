@@ -1,6 +1,7 @@
 import { dota, now, positiveId, read, readRelay, savedObservation, saveObservation, spectate } from './providers.js';
 import { blastFinals, reportedLive, reportedResults } from './spectate.js';
 import { organizer } from './catalogs.js';
+import { teamKey, teamOrder } from './core.js';
 
 const calendar = spectate + 'tournaments?mode=calendar-all';
 const providers = { upcoming: 'Spectate Esports', live: 'OpenDota', recent: 'OpenDota',
@@ -23,7 +24,13 @@ function unavailable(which) {
 }
 
 function snapshot(which, saved) {
-  if (['live', 'series', 'lobbies'].includes(which) || !saved?.asOf || !Array.isArray(saved.matches)) return unavailable(which);
+  if (!saved?.asOf || !Array.isArray(saved.matches)) return unavailable(which);
+  if (['live', 'series', 'lobbies'].includes(which)) {
+    const at = now();
+    const fresh = navigator.onLine && saved.asOf >= at - 300 && saved.asOf <= at + 60 &&
+      saved.matches.filter(r => r.lastUpdate >= at - 300 && r.lastUpdate <= at + 60);
+    return fresh?.length ? group(which, 'partial', fresh, saved.asOf, 'Last confirmed heartbeat.') : unavailable(which);
+  }
   if (which === 'upcoming') {
     const future = saved.matches.filter((match) => match.time > now());
     return { ...group(which, 'snapshot', future, saved.asOf, 'Saved tier-one schedule. Start times can change.'),
@@ -52,9 +59,9 @@ export async function loadFeedSeed() {
     return [which, snapshot(which, latest)];
   }));
   seed.reports.maps = saved?.reports?.maps;
-  seed.live = group('live', 'checking', [], null, 'Checking the spectator feed.');
-  seed.series = group('series', 'checking', [], null, 'Checking published live series.');
-  seed.lobbies = group('lobbies', 'checking', [], null, 'Checking league lobbies.');
+  for (const key of ['live','series','lobbies']) {
+    if (!seed[key].matches.length) seed[key] = group(key, 'checking', [], null, 'Checking live coverage.');
+  }
   return seed;
 }
 
@@ -139,30 +146,74 @@ function retainResults(result, prior) {
   return { ...result, matches, state: result.state !== 'snapshot' && matches.some(r => r.retained) ? 'partial' : result.state };
 }
 
-export function resultMaps(feeds) {
-  const games = new Map();
-  for (const key of ['recent', 'circuit']) {
-    const section = feeds?.[key];
-    for (const item of section?.matches || []) {
-      const row = { ...item, provider: providers[key], observedAt: item.observedAt || section.asOf };
-      row.savedAsOf = section.state === 'snapshot' || row.retained ? row.observedAt : row.supplementAsOf;
-      const other = games.get(row.matchId);
-      if (!other) { games.set(row.matchId, row); continue; }
-      const preferNew = other.savedAsOf && (!row.savedAsOf || row.observedAt > other.observedAt);
-      const [first, second] = preferNew ? [row, other] : [other, row];
-      if (!compatible(first, second)) first.disagreement = second.url;
-      else if (first.teamAId && first.teamBId && first.teamAId === second.teamAId && first.teamBId === second.teamBId) {
-        for (const field of ['scoreA', 'scoreB', 'duration', 'seriesId']) {
-          if (first[field] == null && second[field] != null) {
-            first[field] = second[field];
-            first.supplement = { provider: second.provider, url: second.url, asOf: second.observedAt };
-          }
-        }
+const hasWinner = row => row.winner === 'A' || row.winner === 'B';
+const namedSides = row => Boolean(teamKey(row.teamA) && teamKey(row.teamB) && teamKey(row.teamA) !== teamKey(row.teamB));
+const officialMap = row => row.provider === 'Valve' && row.leagueId && row.teamAId && row.teamBId && row.teamAId !== row.teamBId;
+function preferMap(a, b) {
+  return Number(namedSides(b)) - Number(namedSides(a)) || Number(hasWinner(b)) - Number(hasWinner(a)) ||
+    Number(Boolean(a.savedAsOf)) - Number(Boolean(b.savedAsOf)) || Number(Boolean(officialMap(b))) - Number(Boolean(officialMap(a))) ||
+    Number(Boolean(b.seriesId)) - Number(Boolean(a.seriesId)) || b.observedAt - a.observedAt;
+}
+
+function resolveMap(rows) {
+  const [base, ...others] = rows.sort(preferMap);
+  const aligned = [base];
+  for (const other of others) {
+    if (base.leagueId && other.leagueId && base.leagueId !== other.leagueId) continue;
+    const order = teamOrder(base, other);
+    if (!order) continue;
+    aligned.push(order === 1 ? other : { ...other, teamA:other.teamB, teamB:other.teamA,
+      teamAId:other.teamBId, teamBId:other.teamAId, scoreA:other.scoreB, scoreB:other.scoreA,
+      winner:hasWinner(other) ? (other.winner === 'A' ? 'B' : 'A') : null });
+  }
+  const votes = aligned.filter(hasWinner);
+  const current = votes.filter(row => !row.savedAsOf);
+  const usable = current.length ? current : votes;
+  const balance = usable.reduce((n, row) => n + (row.winner === 'A' ? 1 : -1), 0);
+  const winner = balance ? (balance > 0 ? 'A' : 'B') : usable.find(officialMap)?.winner;
+  const chosen = usable.find(row => row.winner === winner) || base;
+  const result = { ...chosen, winner:winner || null };
+  if (!winner && usable.length) {
+    result.disputedWinner = true;
+    result.disagreement = usable.find(row => row.winner !== chosen.winner)?.url;
+  }
+  for (const row of aligned) {
+    for (const side of ['teamA','teamB']) if (!teamKey(result[side]) && teamKey(row[side])) result[side] = row[side];
+    if (hasWinner(row) && row.winner !== winner) continue;
+    if (row.provider === providers.reports) {
+      result.reportedAsOf = row.savedAsOf ? null : row.observedAt;
+      result.reportSeries = row.reportSeries;
+    }
+    for (const field of ['leagueId','seriesId','teamAId','teamBId','duration','scoreA','scoreB']) {
+      if (result[field] == null && row[field] != null) {
+        result[field] = row[field];
+        result.supplement = { provider:row.provider, url:row.url, asOf:row.observedAt };
       }
-      games.set(first.matchId, first);
     }
   }
-  return [...games.values()].sort((a, b) => b.time - a.time);
+  return result;
+}
+
+export function resultMaps(feeds, includeUnlinked = false) {
+  const games = new Map();
+  for (const key of ['circuit', 'recent', 'reports']) {
+    const section = feeds?.[key];
+    for (const item of section?.matches || []) {
+      const id = positiveId(item.matchId) || (includeUnlinked && key === 'reports' && item.id);
+      if (!id) continue;
+      const observedAt = item.observedAt || section.asOf;
+      const row = { ...item, provider:providers[key], observedAt,
+        savedAsOf:section.state === 'snapshot' || item.retained ? observedAt : null };
+      if (!games.has(id)) games.set(id, new Map());
+      const sources = games.get(id), previous = sources.get(key);
+      const order = previous && teamOrder(previous,row);
+      if (previous && row.observedAt === previous.observedAt && order && (previous.disputedWinner ||
+          hasWinner(row) && hasWinner(previous) && (row.winner === previous.winner) !== (order === 1))) {
+        sources.set(key, { ...previous, winner:null, disputedWinner:true });
+      } else if (!previous || preferMap(row, previous) < 0) sources.set(key, row);
+    }
+  }
+  return [...games.values()].map(sources => resolveMap([...sources.values()])).sort((a,b) => b.time - a.time || b.matchId - a.matchId);
 }
 
 async function liveGames(recent) {
@@ -215,7 +266,7 @@ async function liveGames(recent) {
       stage: '',
       status: 'live',
       gameTime: g.game_time ?? null,
-      players: (g.players || []).map((p) => ({
+      players: (Array.isArray(g.players) ? g.players : []).filter(p => p && (p.team === 0 || p.team === 1)).map((p) => ({
         name: p.name || '',
         accountId: positiveId(p.account_id),
         heroId: positiveId(p.hero_id),
@@ -292,6 +343,7 @@ async function upcomingSeries() {
     postings.push(posted);
     matches.push({
       id: 'schedule-' + id,
+      reportSeries: Number(id),
       matchId: null,
       time,
       teamA: teams[0],
@@ -332,12 +384,13 @@ export async function loadFeeds(seed = loadFeedSeed(), changed = () => {}) {
     try {
       if (attempt.status === 'rejected') throw attempt.reason;
       result = attempt.value;
-      if (prior?.asOf > result.asOf) result = snapshot(which, prior);
-      else if (['recent', 'circuit'].includes(which)) result = retainResults(result, prior);
-      if (!['live', 'lobbies', 'series'].includes(which) && result.state !== 'snapshot') {
-        if (which === 'reports' && !result.matches.length && prior?.matches?.length) {
+      if (prior?.asOf > result.asOf) {
+        result = snapshot(which, prior);
+      } else {
+        if (['recent', 'circuit'].includes(which)) result = retainResults(result, prior);
+        if (which === 'reports' && result.state !== 'snapshot' && !result.matches.length && prior?.matches?.length) {
           result = { ...snapshot(which, prior), emptyAt: result.asOf };
-        } else {
+        } else if (result.state !== 'snapshot') {
           lastGood[which] = result;
           saveObservation(which, result);
         }

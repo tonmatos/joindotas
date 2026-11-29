@@ -10,6 +10,7 @@ HERO_STATS = 'https://api.opendota.com/api/heroStats'
 PLAYERS = 'https://api.opendota.com/api/proPlayers'
 TEAMS = 'https://api.opendota.com/api/teams'
 NEWS = 'https://store.steampowered.com/events/ajaxgetpartnereventspageable/?appid=570&offset=0&count=6&l=english'
+PATCHES = 'https://www.dota2.com/datafeed/patchnoteslist?language=english'
 BLAST = 'https://blast.tv/dota/tournaments/blast-slam-ix/series'
 ESL = 'https://pro.eslgaming.com/dreamleague/'
 SPECTATE = 'https://spectateesports.live/api/tournaments?mode='
@@ -114,29 +115,58 @@ def directory(records, kind):
 def news(value, now):
     rows = []
     for event in value['events']:
+        if not isinstance(event, dict):
+            continue
         post = event.get('announcement_body') or {}
         gid = str(event.get('gid', ''))
-        if (event.get('appid') != 570 or str(post.get('clanid')) != '3703047' or not gid.isdecimal()
-                or not post.get('headline') or not 0 < post.get('posttime', 0) <= now):
+        if (not isinstance(post, dict) or event.get('appid') != 570 or str(post.get('clanid')) != '3703047' or not gid.isdecimal()
+                or not isinstance(post.get('headline'), str) or not post['headline'].strip()
+                or type(post.get('posttime')) is not int or not 0 < post['posttime'] <= now):
             continue
         row = dict(id=gid, title=post['headline'], posted=post['posttime'],
                    url='https://store.steampowered.com/news/app/570/view/'+gid)
-        images = json.loads(event.get('jsondata') or '{}').get('localized_capsule_image') or []
-        if images and re.fullmatch(r'[0-9a-f]{40}\.(?:png|jpe?g|webp)', images[0] or ''):
+        try:
+            metadata = json.loads(event.get('jsondata') or '{}')
+        except (TypeError, ValueError):
+            metadata = {}
+        images = metadata.get('localized_capsule_image') if isinstance(metadata, dict) else None
+        if isinstance(images, list) and images and isinstance(images[0], str) and re.fullmatch(r'[0-9a-f]{40}\.(?:png|jpe?g|webp)', images[0]):
             row['image'] = 'https://clan.fastly.steamstatic.com/images/3703047/' + images[0]
-        patch = re.search(r'https://www\.dota2\.com/patches/(\d+\.\d+[a-z]?)\b', post.get('body',''))
+        patch = re.search(r'https://www\.dota2\.com/patches/(\d+\.\d+[a-z]?)\b', str(post.get('body') or ''))
         if patch and patch[1] in row['title']:
             row['patch'] = patch[1]
         rows.append(row)
     if not rows:
         raise ValueError('No dated official Steam announcements')
-    # Valve often publishes art for a major patch and text-only notes for its letter updates.
-    covers = {r['patch']:r['image'] for r in rows if r.get('patch') and r.get('image')}
-    for row in rows:
-        base = re.sub('[a-z]$', '', row.get('patch',''))
-        if 'image' not in row and base in covers:
-            row['image'] = covers[base]
     return sorted(rows, key=lambda r:r['posted'], reverse=True)
+
+
+def latest_patch(feed, now):
+    patches = [p for p in feed['patches'] if isinstance(p, dict) and isinstance(p.get('patch_number'),str) and re.fullmatch(r'\d+\.\d+[a-z]?',p['patch_number'])
+               and type(p.get('patch_timestamp')) is int and 0 < p['patch_timestamp'] <= now]
+    if not feed.get('success') or not patches:
+        raise ValueError('No dated Valve patch')
+    patch = max(patches, key=lambda p:(p['patch_timestamp'],p['patch_number']))
+    version = patch['patch_number']
+    return dict(id='patch-'+version, patch=version, title=version+' Gameplay Patch', posted=patch['patch_timestamp'],
+                url='https://www.dota2.com/patches/'+version)
+
+
+def merge_news(steam, patch, previous):
+    rows = {}
+    for row in [*previous, *([patch] if patch else []), *sorted(steam, key=lambda r:r['posted'])]:
+        key = row.get('patch') or row['id']
+        old = rows.get(key, {})
+        # A Steam announcement has the publisher's title, artwork and exact publication time.
+        if old and str(old['id']).isdecimal() and row['id'].startswith('patch-'):
+            continue
+        rows[key] = {**old, **row}
+    for row in rows.values():
+        major = re.sub('[a-z]$', '', row.get('patch',''))
+        cover = rows.get(major, {}).get('image')
+        if cover and not row.get('image'):
+            row['image'] = cover
+    return sorted(rows.values(), key=lambda r:r['posted'], reverse=True)[:6]
 
 
 def patch_changes(raw, version):
@@ -173,16 +203,37 @@ class EventPage(HTMLParser):
         self.structured = []
         self.words = []
         self.section = ''
+        self.series = {}
+        self.match = None
 
     def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
         if tag in ('script','style'):
-            self.section = 'json' if dict(attrs).get('type') == 'application/ld+json' else 'ignore'
+            self.section = 'json' if attrs.get('type') == 'application/ld+json' else 'ignore'
+        elif tag == 'a':
+            path = attrs.get('href') or ''
+            if re.fullmatch(r'/dota/tournaments/[a-z0-9-]+/series/[a-f0-9]{8}/[a-z0-9-]+', path):
+                self.match = dict(path=path, teams=[], words=[])
+        elif tag == 'img' and self.match is not None:
+            team = re.fullmatch(r'https://assets\.blast\.tv/images/teams/('+BLAST_ID+r')(?:\?[^#]*)?', attrs.get('src') or '')
+            if team and attrs.get('alt'):
+                self.match['teams'].append((team[1], len(self.match['words'])))
 
     def handle_endtag(self, tag):
         if tag in ('script','style'):
             self.section = ''
+        elif tag == 'a' and self.match is not None:
+            match, self.match = self.match, None
+            teams, words = match['teams'], match['words']
+            if len(teams) == 2 and teams[0][0] != teams[1][0] and words and teams[0][1] > 0:
+                score = re.fullmatch(r'(\d)\s*[-–:]\s*(\d)', ' '.join(words[teams[0][1]:teams[1][1]]))
+                if score:
+                    self.series[match['path']] = dict(round=words[0], teamA=teams[0][0], teamB=teams[1][0],
+                                                      scoreA=int(score[1]),scoreB=int(score[2]))
 
     def handle_data(self, text):
+        if self.match is not None and text.strip():
+            self.match['words'].append(text.strip())
         if self.section == 'json':
             try:
                 value = json.loads(text)
@@ -205,7 +256,9 @@ def organizer(url, html):
         title = event['name']
         start = date.fromisoformat(event['startDate'][:10])
         end = date.fromisoformat(event['endDate'][:10])
-        record = dict(leagueId=20208, location=event.get('location',{}).get('name'))
+        record = dict(leagueId=20208, location=event.get('location',{}).get('name'),
+                      results=[dict(row, url='https://blast.tv'+path) for path,row in page.series.items()
+                               if ('https://blast.tv'+path).startswith(url+'/')])
     else:
         visible = ' '.join(' '.join(page.words).split())
         title_match = re.search(r'\bDreamLeague Season \d+\b', visible, re.I)

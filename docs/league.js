@@ -1,14 +1,14 @@
-import { data as bundledData, validSeriesScore } from './core.js';
+import { data as bundledData, teamOrder, validSeriesScore } from './core.js';
 import { dota, read, readRelay, savedObservation, saveObservation } from './providers.js';
-import { organizer } from './catalogs.js';
-import { tierFor } from './tiers.js';
+import { knownCatalog, organizer } from './catalogs.js';
+import { sameTournament, tierFor } from './tiers.js';
 
 const od = dota + 'leagues/';
 export const historyLeagueIds = [10725, 13503, 19102, 20395];
 const bundled = new Set([13256, 20208, ...historyLeagueIds]);
 const pending = new Map();
 const lastVerified = new Map();
-const lastLiveScores = new Map();
+const recentScores = new Map();
 const timestamp = () => Math.floor(Date.now() / 1000);
 const positive = (value) => (Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : null);
 // Valve attaches this overlapping lobby to the quarterfinal. OpenDota's league results
@@ -115,17 +115,22 @@ function makeSeries(node, stage) {
   const id = positive(node.node_id);
   const teamA = positive(node.team_id_1),
     teamB = positive(node.team_id_2);
-  const records = (node.matches || []).map((m) => positive(m.match_id)).filter(Boolean);
+  const records = [...new Set((node.matches || []).map((m) => positive(m.match_id)).filter(Boolean))];
   const extraGameIds = records.filter(id => additionalLobbyRecords.get(id)?.seriesId === Number(node.series_id));
   const gameIds = records.filter(id => !extraGameIds.includes(id));
   const started = node.has_started || node.is_completed || gameIds.length > 0;
-  const maps = (node.matches || []).filter(m => gameIds.includes(positive(m.match_id)));
+  const maps = gameIds.map(id => {
+    const entries = node.matches.filter(m => positive(m.match_id) === id);
+    const winners = new Set(entries.map(m => positive(m.winning_team_id)).filter(Boolean));
+    return winners.size === 1 ? [...winners][0] : null;
+  });
   const counters = [node.team_1_wins, node.team_2_wins];
-  const counted = [teamA, teamB].map(team => maps.filter(m => positive(m.winning_team_id) === team).length);
+  const counted = [teamA, teamB].map(team => maps.filter(winner => winner && winner === team).length);
   const known = n => Number.isInteger(n) && n >= 0;
+  const invalid = counters.some(n => n != null && !known(n)) || !validSeriesScore(counters[0] ?? 0, counters[1] ?? 0, bestOf[node.node_type]);
   const canCount = teamA && teamB && (maps.length || !node.is_completed) && counted[0] + counted[1] === maps.length &&
-    counters.every((n, i) => !known(n) || n === counted[i]);
-  const [scoreA, scoreB] = counters.map((n, i) => !started ? null : known(n) ? n : canCount ? counted[i] : null);
+    validSeriesScore(...counted,bestOf[node.node_type]) && (invalid ? maps.length > 0 : counters.every((n, i) => !known(n) || n === counted[i]));
+  const [scoreA, scoreB] = counters.map((n, i) => !started ? null : !invalid && known(n) ? n : canCount ? counted[i] : null);
   const scheduledTime = positive(node.scheduled_time);
   let status = 'unassigned';
   if (node.is_completed) status = 'finished';
@@ -215,28 +220,73 @@ function applyFixtureTimes(league, fixtures) {
   }
 }
 
-function applyScore(node, a, b, asOf, source) {
-  if (!validSeriesScore(a, b, node.bestOf) || a < (node.scoreA ?? 0) || b < (node.scoreB ?? 0)) return;
-  const wins = Math.floor(node.bestOf / 2) + 1;
+function terminal(a, b, bestOf) {
+  return bestOf && (a + b === bestOf || bestOf % 2 && Math.max(a,b) === Math.ceil(bestOf / 2));
+}
+export function roundKey(label) {
+  return String(label || '').toLowerCase().replace(/^ub\b/,'upper bracket').replace(/^lb\b/,'lower bracket')
+    .replace(/(semi|quarter)[ -]+final/g,'$1final').replace(/finals?\b(?: \d+)?/g,'final').trim();
+}
+
+function applyScore(node, a, b, asOf, source, correction = false) {
+  if (!validSeriesScore(a, b, node.bestOf) || !correction && (a < (node.scoreA ?? 0) || b < (node.scoreB ?? 0))) return;
+  if (node.scoreAsOf > asOf && a === node.scoreA && b === node.scoreB) return;
   Object.assign(node, { scoreA: a, scoreB: b, scoreAsOf: asOf, scoreSource: source, status: 'started' });
-  if (node.bestOf && (a + b === node.bestOf || (node.bestOf % 2 && Math.max(a, b) === wins))) {
+  if (terminal(a,b,node.bestOf)) {
     node.status = 'finished';
     node.winnerId = a === b ? null : a > b ? node.teamA : node.teamB;
   }
 }
 
+function organizerScores(league, series, event, now) {
+  if (event?.leagueId !== league.id || !event.results?.length) return;
+  const clubs = new Map(Object.entries(event.clubs || {}).map(([id,club]) => [club.id,Number(id)]));
+  const matches = new Map();
+  for (const result of event.results) {
+    if (!(result.checked > 0 && result.checked <= now + 60)) continue;
+    const a = clubs.get(result.teamA), b = clubs.get(result.teamB);
+    if (!a || !b || a === b) continue;
+    const candidates = series.filter(s => s.bracket && roundKey(s.roundLabel) === roundKey(result.round) &&
+      (s.teamA === a && s.teamB === b || s.teamA === b && s.teamB === a));
+    if (candidates.length !== 1) continue;
+    const [s] = candidates;
+    matches.set(s, matches.has(s) ? null : { result, forward:s.teamA === a });
+  }
+  for (const [s, match] of matches) {
+    if (!match || !s.bestOf) continue;
+    const {result,forward} = match;
+    const [a,b] = forward ? [result.scoreA,result.scoreB] : [result.scoreB,result.scoreA];
+    if (!validSeriesScore(a,b,s.bestOf)) continue;
+    const final = terminal(a,b,s.bestOf);
+    if (s.status === 'finished' && validSeriesScore(s.scoreA,s.scoreB,s.bestOf) && terminal(s.scoreA,s.scoreB,s.bestOf)) {
+      if (s.scoreA !== a || s.scoreB !== b) continue;
+    } else {
+      if (!final && (s.status !== 'started' || now - result.checked > 300)) continue;
+      applyScore(s, a, b, result.checked, 'BLAST', final && result.checked >= (s.scoreAsOf || league.asOf));
+    }
+    if (s.scoreA === a && s.scoreB === b) { s.organizerResult = result.url; delete s.scoreMaps; }
+  }
+}
+
 // Keep the published bracket intact so each refresh starts with the provider's own counters.
-export function reconcileSeriesGames(league, games, live = []) {
+export function reconcileSeriesGames(league, games, live = [], event = knownCatalog('organizer/blast')?.data) {
   const series = league.series.map(s => ({ ...s }));
+  const teams = new Map(league.teams.map(t => [t.id,t]));
+  const sides = s => ({ leagueId:league.id, teamAId:s.teamA, teamBId:s.teamB, teamA:teams.get(s.teamA)?.name, teamB:teams.get(s.teamB)?.name,
+    tagA:teams.get(s.teamA)?.tag, tagB:teams.get(s.teamB)?.tag });
   const byId = new Map(series.filter(s => s.seriesId && s.scoreType === 'series').map(s => [s.seriesId, s]));
+  const byMap = new Map(series.filter(s => s.scoreType === 'series').flatMap(s => s.gameIds.map(id => [id,s])));
   const byNode = new Map();
   for (const game of games) {
-    const node = byId.get(game.seriesId);
-    if (game.leagueId !== league.id || !node || !game.teamAId || !game.teamBId || game.teamAId === game.teamBId ||
-        ![node.teamA, node.teamB].every(id => id === game.teamAId || id === game.teamBId) ||
-        !positive(game.matchId) || additionalLobbyRecords.has(game.matchId)) continue;
+    const fromMap = byMap.get(game.matchId), fromSeries = byId.get(game.seriesId);
+    const node = fromMap || fromSeries;
+    if (!node || fromMap && fromSeries && fromMap !== fromSeries || game.leagueId && game.leagueId !== league.id ||
+        !fromMap && game.leagueId !== league.id || !positive(game.matchId) || additionalLobbyRecords.has(game.matchId)) continue;
+    const order = teamOrder(sides(node), game);
+    if (!order) continue;
     if (!byNode.has(node)) byNode.set(node, new Map());
-    byNode.get(node).set(game.matchId, game);
+    byNode.get(node).set(game.matchId, { ...game, teamAId:order === 1 ? node.teamA : node.teamB,
+      teamBId:order === 1 ? node.teamB : node.teamA });
   }
   for (const [node, maps] of byNode) {
     const known = new Set(node.gameIds);
@@ -249,50 +299,63 @@ export function reconcileSeriesGames(league, games, live = []) {
     if (!missing.length || !missing.every(g => g && !g.disagreement && ['A', 'B'].includes(g.winner))) continue;
     const winsA = missing.filter(g => g['team' + g.winner + 'Id'] === node.teamA).length;
     const latest = missing.reduce((a, b) => a.observedAt > b.observedAt ? a : b);
-    applyScore(node, (counted ? node.scoreA : 0) + winsA, (counted ? node.scoreB : 0) + missing.length - winsA,
-      latest.observedAt, latest.provider);
+    const a = (counted ? node.scoreA : 0) + winsA, b = (counted ? node.scoreB : 0) + missing.length - winsA;
+    applyScore(node, a, b, latest.observedAt, latest.provider);
+    if (node.scoreA === a && node.scoreB === b)
+      node.scoreMaps = missing.map(g => [g.matchId,g['team' + g.winner + 'Id']]);
   }
 
   const now = timestamp();
-  for (const [key, report] of lastLiveScores) if (now - report.lastUpdate > 86400) lastLiveScores.delete(key);
+  organizerScores(league, series, event, now);
+  for (const [key, score] of recentScores) if (now - score.asOf > 86400 || score.asOf > now + 60) recentScores.delete(key);
   const keyFor = s => [league.id, s.id, s.teamA, s.teamB].join('/');
+  for (const node of series) {
+    const key = keyFor(node), prior = recentScores.get(key);
+    if (!prior || node.status === 'finished' || (prior.seriesId && node.seriesId && prior.seriesId !== node.seriesId)) continue;
+    const contradicted = prior.maps?.some(([id,winner]) => {
+      const current = byNode.get(node)?.get(id);
+      return current && (current.disagreement || current.disputedWinner || current.winner && current['team'+current.winner+'Id'] !== winner);
+    });
+    if (contradicted) { recentScores.delete(key); continue; }
+    if (node.status === 'started' || node.status === 'upcoming' && prior.asOf >= league.asOf) {
+      applyScore(node, prior.a, prior.b, prior.asOf, prior.source);
+      if (node.scoreAsOf === prior.asOf && !node.scoreMaps) node.scoreMaps = prior.maps;
+      if (prior.reportSeries) node.reportSeries = prior.reportSeries;
+    }
+  }
   const fresh = new Map();
   for (const report of live) {
     if (!(report.lastUpdate >= now - 300 && report.lastUpdate <= now + 60)) continue;
     if (report.leagueId && report.leagueId !== league.id) continue;
-    if (!report.leagueId && report.league !== league.name) {
-      const event = tierFor({ name: report.league });
-      if (!event || event !== tierFor({ leagueId: league.id })) continue;
-    }
-    const matchesName = (id, name) => league.teams.some(t => t.id === id &&
-      [t.name, t.tag].some(n => n && n.toLowerCase() === name.toLowerCase()));
-    const candidates = series.filter(s => ['started', 'upcoming'].includes(s.status) &&
-      (report.leagueNodeId ? s.id === report.leagueNodeId : s.status === 'started' ||
-        s.scheduledTime && Math.abs(now - s.scheduledTime) < 3 * 3600) &&
-      (matchesName(s.teamA, report.teamA) && matchesName(s.teamB, report.teamB) ||
-       matchesName(s.teamA, report.teamB) && matchesName(s.teamB, report.teamA)));
+    const pair = series.filter(s => s.scoreType === 'series' && teamOrder(sides(s), report));
+    const identified = pair.filter(s => report.leagueId === league.id && report.leagueNodeId === s.id ||
+      report.gameIds?.some(id => s.gameIds.includes(id)));
+    const scheduled = s => Math.abs((report.time || now) - s.scheduledTime) < 3 * 3600;
+    const candidates = identified.length ? identified :
+      !report.leagueNodeId && sameTournament(report, {leagueId:league.id, league:league.name}) ?
+        pair.filter(s => s.status === 'started' || s.status === 'upcoming' && s.scheduledTime && scheduled(s)) : [];
     if (candidates.length !== 1) continue;
     const node = candidates[0], key = keyFor(node);
     node.reportSeries = report.reportSeries;
-    const forward = matchesName(node.teamA, report.teamA);
+    if (node.status === 'finished') continue;
+    const forward = teamOrder(sides(node), report) === 1;
     const a = forward ? report.scoreA : report.scoreB, b = forward ? report.scoreB : report.scoreA;
-    fresh.set(key, report.lastUpdate);
-    const prior = lastLiveScores.get(key);
-    if (validSeriesScore(a, b, node.bestOf) && (!prior ||
-        report.lastUpdate >= prior.lastUpdate && a >= prior.a && b >= prior.b))
-      lastLiveScores.set(key, { a, b, lastUpdate: report.lastUpdate });
+    fresh.set(key, Math.max(fresh.get(key) || 0, report.lastUpdate));
+    applyScore(node, a, b, report.lastUpdate, 'Spectate Esports');
   }
   for (const node of series) {
-    if (!['started', 'upcoming'].includes(node.status)) continue;
-    const key = keyFor(node), saved = lastLiveScores.get(key);
-    if (saved && (fresh.has(key) || saved.lastUpdate >= league.asOf))
-      applyScore(node, saved.a, saved.b, saved.lastUpdate, 'Spectate Esports');
+    const key = keyFor(node);
     if (fresh.has(key) && node.status === 'upcoming') node.status = 'started';
     if (node.status === 'started') {
       node.lastUpdate = fresh.get(key) || (league.state === 'current' ? league.asOf : null);
       node.scoreAsOf ||= league.asOf;
       node.scoreSource ||= league.source;
     }
+    const asOf = node.scoreAsOf || league.asOf;
+    if ((node.status === 'started' || node.status === 'finished' && (node.scoreAsOf || recentScores.has(key) || node.startTime >= now - 86400)) &&
+        asOf >= now - 86400 && asOf <= now + 60 && validSeriesScore(node.scoreA,node.scoreB,node.bestOf))
+      recentScores.set(key, { a:node.scoreA, b:node.scoreB, asOf, source:node.scoreSource || league.source,
+        seriesId:node.seriesId, reportSeries:node.reportSeries, maps:node.scoreMaps });
   }
   return { ...league, series };
 }

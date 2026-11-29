@@ -1,5 +1,6 @@
 import { read } from './providers.js';
-import { artworkUrl } from './public-media.js';
+import { loadTeamAliases } from './core.js';
+import { artworkUrl, availableImages, teamArtwork } from './public-media.js';
 import { catalog as loadCatalog, knownCatalog, organizer } from './catalogs.js';
 
 let catalog = [];
@@ -26,6 +27,7 @@ export async function loadTeamMarks() {
       }
       if (!Array.isArray(data.marks)) throw Error('Invalid team artwork catalogue');
       catalog = data.marks;
+      loadTeamAliases(catalog);
     })().catch(() => {
       loading = null;
     });
@@ -74,20 +76,24 @@ export function resolveTeamMark({ leagueId, id, name, tag, logo } = {}) {
       record = unique(candidates);
     }
   }
-  const club = (!scope || scope === 20208) && knownCatalog('organizer/blast')?.data.clubs?.[teamId];
-  let src = club ? 'https://assets.blast.tv/images/teams/' + club.id + '?width=80&format=webp' : artworkUrl(record?.asset) || artworkUrl(logo);
-  if (!src && !historical && !tbd) {
+  const event = knownCatalog('organizer/blast')?.data;
+  const club = event?.clubs?.[teamId || record?.id];
+  const current = !historical && !tbd;
+  const sources = [];
+  if (current && club && (!scope || scope === event.leagueId || record?.current) &&
+      (unknown || named(club,name) || record && named(record,name)))
+    sources.push('https://assets.blast.tv/images/teams/' + club.id + '?width=80&format=webp');
+  sources.push(artworkUrl(record?.asset), artworkUrl(logo));
+  if (current) {
     const fresh = teamUpdates.get(teamId);
-    src = remoteImage(logo) || (fresh && (unknown || named(fresh, name)) ? fresh.logo : '');
-    if (!src) {
-      const rows = knownCatalog('teams')?.data.rows || [];
-      const registered = teamId
-        ? rows.find(row => row.id === teamId && (unknown || named(row, name)))
-        : unique(rows.filter(row => named(row, name)));
-      src = remoteImage(registered?.logo);
-    }
+    const rows = knownCatalog('teams')?.data.rows || [];
+    const registered = teamId ? rows.find(row => row.id === teamId && (unknown || named(row,name))) :
+      unique(rows.filter(row => named(row,name)));
+    sources.push(remoteImage(logo), fresh && (unknown || named(fresh,name)) && fresh.logo, remoteImage(registered?.logo),
+      teamArtwork(teamId || record?.id, record?.name || name));
   }
-  return { src, name: record?.name || name || 'TBD', tag: record?.tag || tag || '', tbd };
+  const [src = '', ...alternatives] = availableImages(sources);
+  return { src, alternatives, name: record?.name || name || 'TBD', tag: record?.tag || tag || '', tbd };
 }
 
 function lookup(url) {
