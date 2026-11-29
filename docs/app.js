@@ -275,7 +275,7 @@ async function render({ navigate = false } = {}) {
         html = historyView(a, b, c);
         break;
       case 'calendar':
-        html = calendarView(a);
+        html = calendarView(a, b);
         break;
       case 'league':
         if (Number(a) === state.tour.leagueId) {
@@ -500,7 +500,8 @@ function updateMatchLists() {
     $('#matches-body').innerHTML = matchColumns();
     $('.match-secondary .feed-note').innerHTML = matchFeedNotes();
   }
-  if (p === 'coverages' && !a && $('#coverages-body')) $('#coverages-body').innerHTML = coverageResults();
+  if (p === 'coverages' && !a && $('#coverages-body'))
+    replaceCatalogLinks($('#coverages-body'), coverageResults(), $('#coverage-search'));
   updateSearchResults();
 }
 
@@ -863,6 +864,12 @@ function bindInteractions() {
         edge.classList.add('selected');
   };
   for (const event of ['pointerover', 'focusin']) document.addEventListener(event, highlight);
+  panel.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !ev.isComposing) {
+      ev.preventDefault();
+      panel.close();
+    }
+  });
   panel.addEventListener('click', (ev) => {
     if (ev.target === panel) {
       const b = panel.getBoundingClientRect();

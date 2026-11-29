@@ -11,6 +11,7 @@ const normalize = (name) =>
     .toLowerCase()
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
+    .replace(/\bs(\d+)\b/g, 'season$1')
     .replace(/[^\p{L}\p{N}]/gu, '');
 let names = new Map();
 

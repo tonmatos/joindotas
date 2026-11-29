@@ -1,12 +1,14 @@
-import { state, e, icon, stamp, countdown, dateKey, sect, empty, art } from './core.js';
+import { state, e, icon, stamp, countdown, dateKey, sect, empty } from './core.js';
 import { resolveTeamMark } from './marks.js';
-import { initialsImage } from './public-media.js';
+import { artworkUrl, initialsImage, verifiedMark } from './public-media.js';
 import { rowTier, tierLabel } from './tiers.js';
 
 export function crest(team, className = 'mark', eager = false) {
-  const src = team.src || team.placeholderSrc || (team.name ? initialsImage(team.tag || team.name) : '');
-  if (!src) return `<span class="${e(className)} mark-space" aria-hidden="true"></span>`;
-  return `<img class="${e(className)}" src="${e(src)}" alt="" loading="${eager ? 'eager' : 'lazy'}">`;
+  const label = team.tag || team.name;
+  if (team.tbd || !label || label === 'TBD') return `<span class="${e(className)} mark-space" aria-hidden="true"></span>`;
+  const verified = verifiedMark(team.src);
+  const archived = verified ? ` data-archived-mark="${e(team.src)}"` : '';
+  return `<img class="${e(className)}" data-team="${e(label)}"${archived} src="${e(verified || team.src || initialsImage(label))}" alt="" loading="${eager ? 'eager' : 'lazy'}">`;
 }
 
 export function entryTeam(row, side) {
@@ -15,7 +17,7 @@ export function entryTeam(row, side) {
     const raw = row['mark' + side],
       club = state.march?.clubs.get(Number(row.coverageId) + '/' + Number(row['team' + side + 'Id']));
     const mark = raw && !/default/i.test(raw) ? raw : club?.logo || raw;
-    return { name, tag: row['tag' + side] || name, src: mark ? art(mark) : '' };
+    return { name, tag: row['tag' + side] || name, src: artworkUrl(mark) || artworkUrl(club?.logo) || artworkUrl('march-2022/club-' + row['team' + side + 'Id']) };
   }
   const t = resolveTeamMark({
     leagueId: row.leagueId,

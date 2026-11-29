@@ -347,16 +347,15 @@ function feature() {
     art(item.image) +
     '" alt="' +
     e(item.alt) +
-    '"></a><div class="feature-copy"><h2><a href="' +
+    '"></a><div class="feature-copy"><div class="meta">From the archive · ' +
+    e(item.date) +
+    '</div><h2><a href="' +
     item.href +
     '">' +
     e(item.title) +
     '</a></h2><p>' +
     e(item.text) +
-    '</p><div class="meta">' +
-    icon('clock') +
-    e(item.date) +
-    '</div><a class="btn" href="' +
+    '</p><a class="btn" href="' +
     item.href +
     '">' +
     e(item.action) +
@@ -479,13 +478,11 @@ export function homeView() {
     ' Team rankings</a></div>';
   return (
     '<h1 class="sr-only">joinDOTA Home Page</h1>' +
-    '<section id="official-news">' + officialNews() + '</section>' +
-    sect('News archive · 2019–2021') +
     '<div class="home-grid home-lead"><div id="features">' +
     feature() +
     '</div><div id="home-ticker">' +
     matchWidget() +
-    '</div><div class="tiles">' +
+    '</div><section id="official-news">' + officialNews() + '</section><div class="tiles">' +
     tiles
       .map(
         (t) =>

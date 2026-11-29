@@ -1,6 +1,7 @@
 """Public facts from the game, team registry and tournament organizers."""
 from datetime import date, datetime, timezone
 from html.parser import HTMLParser
+from urllib.parse import urlsplit
 import json
 import re
 
@@ -66,6 +67,21 @@ def heroes(roster, stats):
     return sorted(rows, key=lambda r:r['name'])
 
 
+def steam_logo(url):
+    if not isinstance(url, str):
+        return ''
+    try:
+        parsed = urlsplit(url)
+        host = parsed.hostname or ''
+    except ValueError:
+        return ''
+    hosts = ('steamusercontent.com', 'steamstatic.com', 'steampowered.com')
+    if parsed.scheme == 'https' and not parsed.username and not parsed.password and (
+            host == 'steamuserimages-a.akamaihd.net' or any(host == h or host.endswith('.'+h) for h in hosts)):
+        return url
+    return ''
+
+
 def directory(records, kind):
     id_key = 'account_id' if kind == 'players' else 'team_id'
     rows = {}
@@ -83,6 +99,9 @@ def directory(records, kind):
             row.update(teamId=item.get('team_id'), team=item.get('team_name') or '')
         else:
             row.update(tag=item.get('tag') or '', rating=item.get('rating'))
+            logo = steam_logo(item.get('logo_url'))
+            if logo:
+                row['logo'] = logo
         rows[uid] = row
     if not rows:
         raise ValueError('Empty OpenDota '+kind+' directory')
