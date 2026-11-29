@@ -389,7 +389,8 @@ function searchResults(q) {
     ['BLAST SLAM IX', 'Coverage', '#league/20208'],
     ['Hero directory', 'Heroes', '#heroes'],
     ['Player rankings', 'Valve', '#rankings/players'],
-    ['Team rankings', 'E-Rankings', '#rankings/teams'],
+    ['Team rankings', 'OpenDota', '#rankings/teams'],
+    ['Monthly team standings', 'E-Rankings', 'https://www.e-rankings.com/dota-2/ranking/teams/'],
     ['Tournament player directory', 'Archive', '#players'],
     ['Tournament team directory', 'Archive', '#teams']
   ];
@@ -866,7 +867,9 @@ async function start() {
     console.error('Startup failed', failure);
     $('#content').innerHTML =
       '<h1>Unable to load tournament data</h1>' +
-      empty('Open the standalone joinDOTA.html or use the local site launcher to load the archive.');
+      empty('The site could not download the tournament records.') +
+      '<button class="btn" type="button" id="retry-startup">Retry loading this page</button>';
+    $('#retry-startup').addEventListener('click', () => location.reload());
   }
 }
 start();
