@@ -1,0 +1,163 @@
+import { state, e, icon, stamp, countdown, dateKey, sect, empty, art } from './core.js';
+import { resolveTeamMark } from './marks.js';
+import { initialsImage } from './public-media.js';
+import { rowTier, tierLabel } from './tiers.js';
+
+export function crest(team, className = 'mark', eager = false) {
+  const src = team.src || team.placeholderSrc || (team.name ? initialsImage(team.tag || team.name) : '');
+  if (!src) return `<span class="${e(className)} mark-space" aria-hidden="true"></span>`;
+  return `<img class="${e(className)}" src="${e(src)}" alt="" loading="${eager ? 'eager' : 'lazy'}">`;
+}
+
+export function entryTeam(row, side) {
+  const name = row['team' + side] || 'TBD';
+  if (row.historical) {
+    const raw = row['mark' + side],
+      club = state.march?.clubs.get(Number(row.coverageId) + '/' + Number(row['team' + side + 'Id']));
+    const mark = raw && !/default/i.test(raw) ? raw : club?.logo || raw;
+    return { name, tag: row['tag' + side] || name, src: mark ? art(mark) : '' };
+  }
+  const t = resolveTeamMark({
+    leagueId: row.leagueId,
+    id: row['team' + side + 'Id'],
+    name,
+    logo: row['team' + side + 'Logo']
+  });
+  return { ...t, tag: row['tag' + side] || t.tag || t.name };
+}
+
+const revealed = new Map();
+export const resetRevealed = () => revealed.clear();
+export function setRevealed(id, show) {
+  revealed.set(String(id), show);
+}
+export function relativeTime(time, now = Date.now() / 1000) {
+  if (!time) return 'TBA';
+  if (state.timeDisplay === 'absolute') return stamp(time);
+  const mins = Math.floor((time - now) / 60);
+  if (mins < 0) return 'Due';
+  if (mins < 60) return mins + 'm';
+  if (mins < 1440) return Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm';
+  if (mins < 14 * 1440) return Math.floor(mins / 1440) + 'd ' + Math.floor((mins % 1440) / 60) + 'h';
+  return dateKey(time);
+}
+function status(row) {
+  if (row.label && !['finished', 'defwin', 'live', 'upcoming'].includes(row.status)) return e(row.label);
+  if (row.status === 'ongoing') return '<span data-heartbeat="' + Number(row.lastUpdate) + '">Series in progress</span>';
+  if (row.status === 'live')
+    return `<span class="live" ${row.historical ? '' : 'data-heartbeat="' + Number(row.lastUpdate) + '"'}>LIVE</span>`;
+  if (row.status === 'finished' || row.status === 'defwin') {
+    const value =
+      row.scoreText || (row.scoreA != null && row.scoreB != null ? row.scoreA + ' : ' + row.scoreB : '');
+    const winner = !value && row.winner && row['team' + row.winner];
+    if (!value && !winner) return 'Finished';
+    const show = revealed.get(String(row.id)) ?? state.scores;
+    const kind =
+      winner ? 'Game winner' : row.status === 'defwin' ? 'Walkover score' : row.scoreType === 'kills' ? 'Game kills' : 'Series score';
+    const displayValue = winner ? winner + ' won' : row.scoreType === 'kills' ? value + ' kills' : value;
+    return `<button class="row-score" type="button" data-row-score="${e(row.id)}" data-value="${e(displayValue)}" aria-pressed="${show}" aria-label="${show ? 'Hide' : 'Show'} ${kind.toLowerCase()} for ${e(row.teamA)} vs. ${e(row.teamB)}" title="${kind}">${show ? e(displayValue) : 'Show'}</button>`;
+  }
+  if (row.historical && row.status === 'upcoming') {
+    if (!row.time) return 'TBA';
+    if (state.timeDisplay === 'absolute') return e(stamp(row.time));
+    if (row.label) return e(row.label);
+    const frozen = Date.parse(row.capturedAt || state.march.raw.capturedAt) / 1000;
+    return e(relativeTime(row.time, frozen));
+  }
+  if (row.status === 'postponed') return 'postp.';
+  if (['canceled', 'cancelled'].includes(row.status)) return 'canc.';
+  if (row.status === 'tba' || row.status === 'unassigned') return 'TBA';
+  return `<time datetime="${row.time ? new Date(row.time * 1000).toISOString() : ''}" data-list-time="${Number(row.time || 0)}">${e(relativeTime(row.time))}</time>`;
+}
+function teamCell(row, side, href, fullName = false) {
+  const t = entryTeam(row, side);
+  return `<a class="table-team ${side === 'B' ? 'away' : ''}" href="${e(href)}" title="${e(t.name)}">${crest(t, 'mark', true)}<span>${e(fullName ? t.name : t.tag || t.name)}</span></a>`;
+}
+function tournamentLink(r, compact = false) {
+  const url = r.coverageId
+    ? '#history/coverage/' + Number(r.coverageId)
+    : r.leagueId
+      ? '#league/' + Number(r.leagueId)
+      : r.league
+        ? '#calendar/' + encodeURIComponent(r.league)
+        : '';
+  if (!url) return '';
+  const tier = tierLabel(rowTier(r));
+  const title = [r.league, r.stage, tier].filter(Boolean).join(' · ');
+  const label = compact && r.detail?.competition ? r.detail.competition : r.league;
+  return `<a class="match-event-link" href="${e(url)}" aria-label="${e(title)}" title="${e(title)}">${tier ? '<b>' + e(compact ? tier.replace('Tier ', 'T') : tier) + '</b> ' : ''}${e(label)}</a>`;
+}
+export function matchTable(rows, hrefFor, layout = 'list', showEvent = false, dated = false) {
+  if (!rows.length) return empty('No matches to display.');
+  if (layout === 'grid')
+    return (
+      '<div class="match-tiles">' +
+      rows
+        .map((r) => {
+          const url = hrefFor(r);
+          return `<article class="match-tile">${teamCell(r, 'A', url)}<div>${showEvent ? tournamentLink(r) : '<a href="' + e(url) + '">' + e(r.league || '') + '</a>'}${status(r)}<small>${e(r.time ? stamp(r.time) : '')}</small></div>${teamCell(r, 'B', url)}</article>`;
+        })
+        .join('') +
+      '</div>'
+    );
+  return `<table class="archive-match-table"><colgroup><col><col><col></colgroup><thead><tr><th>Team 1</th><th>Status</th><th>Team 2</th></tr></thead><tbody>${rows
+    .map((r) => {
+      const href = hrefFor(r);
+      const title = [r.time ? stamp(r.time) : '', r.league].filter(Boolean).join(' · ');
+      const value = dated && r.status === 'upcoming' && r.time
+        ? `<time datetime="${new Date(r.time * 1000).toISOString()}">${e(stamp(r.time, 'zoned'))}</time>`
+        : status(r);
+      const detail = dated ? r.stage || (r.scoreType === 'kills' ? 'Game · kills' : r.format) : '';
+      return `<tr class="match-row" data-match-id="${e(r.id)}"><td>${teamCell(r, 'A', href, dated)}</td><td title="${e(title)}">${value.startsWith('<button') ? value : `<a class="table-status" href="${e(href)}" aria-label="${e([r.teamA, 'vs.', r.teamB, title].join(' '))}">${value}</a>`}${detail ? '<small>' + e(detail) + '</small>' : ''}${showEvent ? tournamentLink(r, true) : ''}</td><td>${teamCell(r, 'B', href, dated)}</td></tr>`;
+    })
+    .join('')}</tbody></table>`;
+}
+
+export function modeButtons(mode, scope) {
+  return `<div class="list-modes">${[
+    ['list', 'List View'],
+    ['grid', 'Box View']
+  ]
+    .map(
+      ([id, label]) =>
+        `<button data-mode="${id}" data-mode-scope="${scope}" title="${label}" aria-label="${label}" aria-pressed="${id === mode}">${icon(id)}</button>`
+    )
+    .join('')}</div>`;
+}
+export function pager(n, page, key, size = 24) {
+  const count = Math.ceil(n / size);
+  if (count < 2) return '';
+  const numbers = [...new Set([1, page - 1, page, page + 1, count])]
+    .filter((x) => x > 0 && x <= count)
+    .sort((a, b) => a - b);
+  return `<nav class="list-pages" aria-label="${e(key)} pages">${numbers.map((p, i) => (i && numbers[i - 1] < p - 1 ? '<span>…</span>' : '') + `<button data-page-key="${e(key)}" data-page="${p}" aria-label="Page ${p}" ${p === page ? 'aria-current="page"' : ''}>${p}</button>`).join('')}</nav>`;
+}
+
+export function scoreSwitch() {
+  return `<button type="button" class="score-switch" data-scores role="switch" aria-checked="${state.scores}" aria-label="Show completed match scores"><span aria-hidden="true"></span>Show scores</button>`;
+}
+function datedMatches(rows, hrefFor, layout) {
+  const groups = [];
+  for (const row of rows) {
+    const day = dateKey(row.time);
+    const key = JSON.stringify([day, row.leagueId, row.league, tierLabel(rowTier(row)), row.savedAsOf, row.reportedAsOf,
+      row.provider, row.disagreement, row.supplement?.provider]);
+    if (groups.at(-1)?.key !== key) groups.push({ key, rows: [] });
+    groups.at(-1).rows.push(row);
+  }
+  return groups.map((group) => {
+    const first = group.rows[0];
+    const date = first.time ? `<time datetime="${dateKey(first.time)}">${e(stamp(first.time, 'date'))}</time>` : 'Live now';
+    const credit = [first.provider, first.supplement && 'Additional fields from ' + first.supplement.provider,
+      first.disagreement && 'Sources disagree'].filter(Boolean).map(e).join(' · ');
+    return `<section class="dated-matches"><header>${date}${tournamentLink(first)}</header>${credit ? '<p class="section-source">' + credit + '</p>' : ''}${first.savedAsOf ? '<p class="section-source">Saved result · ' + e(stamp(first.savedAsOf)) + '</p>' : ''}${first.reportedAsOf ? '<p class="section-source">Maps listed by Spectate · ' + e(stamp(first.reportedAsOf)) + '</p>' : ''}${matchTable(group.rows, hrefFor, layout, false, true)}</section>`;
+  }).join('');
+}
+
+export function matchPane(title, rows, hrefFor, filter, key, notice, dated, statusNote = '') {
+  const size = dated ? 6 : 24;
+  const page = Math.min(filter.pages[key] || 1, Math.max(1, Math.ceil(rows.length / size)));
+  const visible = rows.slice((page - 1) * size, page * size);
+  const body = notice ? empty(notice) : dated ? datedMatches(visible, hrefFor, filter.layout) : matchTable(visible, hrefFor, filter.layout, true);
+  return `<section class="matches-pane" data-pane="${e(key)}"><div class="pane-heading">${sect(title)}</div>${statusNote ? '<p class="match-status">' + e(statusNote) + '</p>' : ''}${body}${pager(rows.length, page, key, size)}</section>`;
+}

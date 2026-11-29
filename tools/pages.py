@@ -1,0 +1,122 @@
+"""Generate genuine HTTP entry pages for the routes of the full browser application."""
+import hashlib
+import json
+from collections import defaultdict
+from datetime import datetime, timezone
+from html import escape
+from pathlib import Path
+from xml.etree import ElementTree as XML
+
+SITE = Path(__file__).resolve().parents[1] / 'docs'
+BASE = '/joindotas/'
+ORIGIN = 'https://tonmatos.github.io' + BASE
+
+
+def data(name):
+    return json.loads((SITE/'data'/(name+'.json')).read_text(encoding='utf-8'))
+
+
+def date(stamp):
+    return datetime.fromtimestamp(stamp,timezone.utc).strftime('%d %B %Y') if stamp else ''
+
+
+def build():
+    routes, groups = {}, defaultdict(dict)
+
+    def add(key, path, title, text, group):
+        if key in routes or path in groups[group]:
+            return
+        routes[key] = [path,title,text]
+        groups[group][path] = title
+
+    add('home','','Dota 2 tournament coverage','Current matches, event brackets, player and team rankings, hero drafts and joinDOTA’s historical editions.','Coverage')
+    for key,path,title,desc in [
+        ('matches','matches/','Matches','Browse live, upcoming and completed Dota 2 series and games. Filter by tournament, team, player and tier.'),
+        ('coverages','events/','Tournament coverage','Browse current and archived events, their participants, brackets, qualifiers and recorded matches.'),
+        ('heroes','heroes/','Hero directory','Browse the Dota 2 hero roster, picks, bans and game histories.'),('teams','teams/','Team directory','Browse tournament teams, their lineups and match histories.'),
+        ('players','players/','Tournament players','Browse professional player profiles and their tournament and hero records.'),('rankings/teams','rankings/teams/','Team rankings','OpenDota’s world team ratings and a link to the publisher’s monthly E-Rankings standings.'),
+        ('rankings/players','rankings/players/','Player rankings','Valve regional ranked matchmaking leaderboards with dated observations.'),('matches/2022','matches/march-2022/','March 2022 matches','Historical match listings captured on March 20, 2022.'),
+        ('event/overview','events/the-international-2019/','The International 2019','Groups, squads, prize distribution, results and playoffs from Shanghai.'),('event/bracket','events/the-international-2019/playoffs/','The International 2019 playoffs','The 16-team double-elimination bracket in Shanghai.'),
+        ('sources','sources/','Sources and credits','Tournament records, publishers, data sources and artwork used in this independent edition.'),('story/ti10','news/team-spirit-bucharest/','Team Spirit in Bucharest','The International 2021 grand final and the tournament records behind the report.')]:
+        add(key,path,title,desc,'Coverage')
+    for key,label in [('europe','Europe'),('americas','Americas'),('se_asia','Southeast Asia'),('china','China')]:
+        add('rankings/players/'+key,'rankings/players/'+key+'/','Player rankings · '+label,'Valve’s top 25 ranked positions in '+label+', with the publisher’s posting time.','Rankings')
+    tour = data('tournament')
+    names = {v['id']:v['name'] for v in tour['teams']}
+    for t in tour['teams']:
+        add('team/'+str(t['id']),f"teams/{t['id']}/",t['name']+' · Team profile','The International 2019 roster and match history for '+t['name']+'.','Teams')
+    for player in tour['players']:
+        add('player/'+str(player['id']),f"players/{player['id']}/",player['name']+' · Player profile','Tournament team, hero picks and match history for '+player['name']+'.','Players')
+    for h in data('heroes'):
+        add('hero/'+str(h['id']),f"heroes/{h['id']}/",h['name']+' · Hero profile',f"{h['name']} is a {h['attack'].lower()} {h['attribute'].lower()} hero. Browse picks, bans, attributes and tournament matches.",'Heroes')
+    game_paths={}
+    for series in tour['series']+tour['groupSeries']:
+        sid=series['id']; teams=' vs. '.join(names.get(t,'TBD') for t in series['teamIds']); day=date(series.get('startTime'))
+        add('series/'+sid,f'series/{sid}/',teams+' · The International 2019',f'{teams} at The International 2019 in Shanghai. {day}. Series lineups, hero drafts and maps.','TI9 series')
+        for i,game in enumerate(series['gameIds'],1):
+            path=f'partidas/{game}/'; game_paths[game]=path
+            add('game/'+str(game),path,f'{teams} · Game {i} · TI9',f'Game {game}, map {i} of {teams} at The International 2019. Explore lineups and drafts.','Games')
+            # The archive also links to the same map as a tab of its TI9 series.
+            routes[f'series/{sid}/{game}']=routes['game/'+str(game)]
+    march=data('march-2022'); history=data('march-rosters')
+    for c in march['coverages']:
+        cid=c['id'];add(f'history/coverage/{cid}',f'events/archive/{cid}/',c['name'],f"Historical tournament coverage for {c['name']}, including its recorded participants and matches.",'Historical events')
+    for m in march['matches']+history['matches']:
+        sid=m['id'];teams=' vs. '.join(t['name'] for t in m['teams']); event=m.get('coverageName') or m.get('competition') or 'Archived tournament';stage=m.get('stage') or 'Match'
+        add(f'history/match/{sid}',f'matches/archive/{sid}/',teams+' · '+event, f'{stage}, {event}. {date(m.get("time"))}. Open the archived match and its recorded lineup and drafts.', 'Historical matches')
+    for t in history['players']:
+        last=t.get('url','').rstrip('/').split('/')[-1].split('-')[0]
+        if last.isdigit():add('history/player/'+last,'players/archive/'+last+'/',t['name']+' · Historical player','Archived professional match and roster records for '+t['name']+'.','Historical players')
+    for f in sorted((SITE/'data').glob('league-*.json')):
+        league=json.loads(f.read_text(encoding='utf-8')); lid=league['id']; label=league['name']
+        add(f'league/{lid}',f'events/{lid}/',label,f'{label}: teams, stages, bracket and recorded Dota 2 games.','Tournaments')
+    records=[]
+    for game,record in data('featured-games')['games'].items():
+        v=record.get('primary') or record
+        records.append((game,v.get('leagueid'),(v.get('radiant_team') or {}).get('name'),(v.get('dire_team') or {}).get('name'),(v.get('league') or {}).get('name'),v.get('start_time')))
+    for row in data('feeds').get('recent',{}).get('matches',[]):
+        records.append((row['matchId'],row.get('leagueId'),row.get('teamA'),row.get('teamB'),row.get('league'),row.get('time')))
+    scores=SITE/'data/published/valve-results.json'
+    if scores.exists():
+        for row in json.loads(scores.read_text(encoding='utf-8'))['games']:
+            records.append((row['match_id'],row['leagueid'],row.get('radiant_name'),row.get('dire_name'),row.get('league_name'),row.get('start_time')))
+    # Keep every indexed release permalink stable as the live feed window moves. New
+    # live records remain reachable at their own ?view= URL through the same router.
+    pinned=SITE/'data/indexed-records.json'
+    if not pinned.exists():
+        leagues=[json.loads(f.read_text(encoding='utf-8'))['info'] for f in sorted((SITE/'data/published').glob('league-*.json'))]
+        pinned.write_text(json.dumps({'games':records,'leagues':[[r['league_id'],r['name']] for r in leagues]},ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8',newline='\n')
+    catalog=json.loads(pinned.read_text(encoding='utf-8'))
+    for lid,label in catalog['leagues']:
+        add(f'league/{lid}',f'events/{lid}/',label,f'{label}: publisher-reported tournament information, teams and match records.','Tournaments')
+    for gid,lid,a,b,ev,stamp in catalog['games']:
+        if not str(gid).isdigit() or not lid:continue
+        key=f'game/{gid}/{lid}';path=f'partidas/{gid}/';teams=f'{a or "Radiant"} vs. {b or "Dire"}'; title=f'{teams} · Game {gid}'
+        if path not in groups['Games']:add(key,path,title,f'{ev or "Dota 2"}, {date(stamp)}. Match {gid}, its teams, public map record and available scoreboard.','Games')
+        if key not in routes and 'game/'+str(gid) in routes:routes[key]=routes['game/'+str(gid)]
+        if key in routes:routes.setdefault('game/'+str(gid),routes[key])
+    (SITE/'routes.js').write_text('export const routes = '+json.dumps(routes,ensure_ascii=False,separators=(',',':'))+';\n',encoding='utf-8')
+    def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()[:12]
+    imports={'./'+p.name:'./'+p.name+'?v='+digest(p) for p in sorted(SITE.glob('*.js'))}
+    imap=json.dumps({'imports':imports},separators=(',',':'));style='style.css?v='+digest(SITE/'style.css')
+    nav='<nav aria-label="Coverage pages">'+' · '.join(f'<a href="{BASE}{routes[k][0]}">{escape(routes[k][1])}</a>' for k in ['home','matches','coverages','rankings/players','heroes'])+f' · <a href="{BASE}directory/">Page index</a></nav>'
+    seen={}
+    for key,(path,title,description) in routes.items():
+        if path in seen:continue
+        seen[path]=key
+        dest=SITE/path/'index.html'; dest.parent.mkdir(parents=True,exist_ok=True)
+        page=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><base href="{BASE}"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#050609"><meta name="description" content="{escape(description)}"><link rel="canonical" href="{ORIGIN}{path}"><title>{escape(title)} | joindotas</title><link rel="icon" href="assets/gamepad.svg"><link rel="stylesheet" href="{style}"></head><body>
+<a class="skip" href="{BASE}{path}#content">Skip to content</a><header id="masthead"></header><main id="content" tabindex="-1"><h1>{escape(title)}</h1><div class="box"><p>{escape(description)}</p>{nav}</div></main><footer id="footer"></footer><dialog id="panel" aria-labelledby="panel-title"></dialog><noscript><p>Enable JavaScript for interactive brackets, score controls and live feeds.</p></noscript><script type="importmap">{imap}</script><script type="module">import "./app.js";</script></body></html>'''
+        dest.write_text(page,encoding='utf-8')
+    directory=SITE/'directory';directory.mkdir(exist_ok=True)
+    all_links=''.join('<details><summary>'+escape(group)+f' ({len(rows)})</summary><ul>'+''.join(f'<li><a href="{BASE}{path}">{escape(title)}</a></li>' for path,title in rows.items())+'</ul></details>' for group,rows in groups.items())
+    (directory/'index.html').write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="canonical" href="{ORIGIN}directory/"><title>Page index | joindotas</title><link rel="stylesheet" href="{BASE}{style}"></head><body><main id="content"><h1>Page index</h1><div class="box">{nav}{all_links}</div></main></body></html>',encoding='utf-8')
+    sitemap=XML.Element('urlset',xmlns='http://www.sitemaps.org/schemas/sitemap/0.9')
+    for path in [*seen,'credits/','directory/']:XML.SubElement(XML.SubElement(sitemap,'url'),'loc').text=ORIGIN+path
+    XML.ElementTree(sitemap).write(SITE/'sitemap.xml',encoding='utf-8',xml_declaration=True)
+    (SITE/'robots.txt').write_text('User-agent: *\nAllow: /\nSitemap: '+ORIGIN+'sitemap.xml\n',encoding='utf-8')
+    (SITE/'.nojekyll').touch()
+    print(len(seen),'full-app entry pages;',len(routes),'route aliases;',len(seen)+2,'sitemap URLs')
+
+
+if __name__=='__main__':build()

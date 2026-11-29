@@ -1,0 +1,116 @@
+import { now, positiveId, read, spectate } from './providers.js';
+
+const source = 'Spectate Esports';
+const tournaments = spectate + 'tournaments?mode=';
+const epoch = value => positiveId(Math.floor(Date.parse(value) / 1000));
+const seriesURL = id => 'https://spectateesports.live/series/' + id;
+const name = value => typeof value === 'string' ? value.trim() : '';
+
+function issued(feed, key) {
+  const time = epoch(feed?.fetchedAt);
+  if (!time || time > now() + 60 || !Array.isArray(feed[key])) throw Error('Invalid Spectate feed');
+  return time;
+}
+
+export async function reportedResults() {
+  const { data } = await read(tournaments + 'recent-completed', 420);
+  const asOf = issued(data, 'games');
+  const matches = await Promise.all(data.games.map(async g => {
+    const series = positiveId(g?.seriesId);
+    const teamA = name(g?.radiantTeam), teamB = name(g?.direTeam);
+    if (!series || !teamA || !teamB || !name(g.tournament) || !positiveId(g.startTime) || g.startTime > asOf + 60) return null;
+    let matchId = g._tempId ? null : positiveId(g.id);
+    const temp = /^_ps-(\d+)-(\d+)$/.exec(g.id);
+    if (!matchId && (!temp || Number(temp[1]) !== series)) return null;
+    let time = g.startTime;
+    if (!matchId) {
+      try {
+        const { data: page } = await read(tournaments + 'series-page&id=' + series, 3600);
+        if (Number(page?.id) === series) {
+          const map = page.games?.find(m => m.number === Number(temp[2]));
+          matchId = positiveId(map?.odMatchId);
+          const started = epoch(map?.startedAt);
+          if (matchId && started && started <= asOf + 60) time = started;
+        }
+      } catch { /* Keep the provider's game link when the Steam map ID is unpublished. */ }
+    }
+    return {
+      id: 'report-' + g.id, matchId, reportSeries: series, time, teamA, teamB,
+      league: g.tournament, stage: name(g.bracketRound), format: 'Game', status: 'finished', url: seriesURL(series),
+      winner: g.winnerName === teamA ? 'A' : g.winnerName === teamB ? 'B' : null,
+      scoreType: 'kills', scoreA: Number.isInteger(g.radiantScore) && g.radiantScore >= 0 ? g.radiantScore : null,
+      scoreB: Number.isInteger(g.direScore) && g.direScore >= 0 ? g.direScore : null
+    };
+  }));
+  const rows = matches.filter(Boolean);
+  if (data.games.length && !rows.length) throw Error('Unrecognized reported results');
+  const state = now() - asOf > 900 ? 'snapshot' : rows.length < data.games.length ? 'partial' : 'current';
+  return { source, state, matches: rows, asOf, note: 'Completed maps in the published tournament selection.' };
+}
+
+export async function reportedLive() {
+  const { data } = await read(spectate + 'live-matches', 150);
+  const asOf = issued(data, 'matches');
+  if (now() - asOf > 300) throw Error('Expired live series observation');
+  const matches = data.matches.flatMap(s => {
+    const id = positiveId(s?.id);
+    if (s?.status && !['running', 'live', 'in_progress'].includes(s.status)) return [];
+    if (s?.game && !['dota', 'dota2', 'Dota 2'].includes(s.game)) return [];
+    if (!id || !name(s.teamA) || !name(s.teamB) || !name(s.tournament)) return [];
+    return [{ id: 'live-series-' + id, reportSeries: id, teamA: s.teamA, teamB: s.teamB,
+      league: s.tournament, status: 'ongoing', format: name(s.seriesLabel) || 'Series',
+      stage: name(s.bracketRound), time: epoch(s.startedAt), lastUpdate: asOf, url: seriesURL(id) }];
+  });
+  if (data.matches.length && !matches.length) throw Error('Unrecognized live series');
+  return { source, state: matches.length === data.matches.length ? 'current' : 'partial',
+    asOf, matches, note: 'Series listed in progress in the covered tournaments.' };
+}
+
+export async function publishedMap(id, summary, summaryAsOf) {
+  let page, map;
+  try {
+    ({ data: page } = await read(tournaments + 'series-page&od=' + id, 3600));
+    map = page?.games?.find(game => positiveId(game.odMatchId) === id);
+  } catch { /* A scored OpenDota summary can independently identify the map. */ }
+  const scored = summary?.matchId === id && positiveId(summary.leagueId) &&
+    Number.isInteger(summary.scoreA) && Number.isInteger(summary.scoreB) && ['A', 'B'].includes(summary.winner);
+  if (!map && !scored) throw Error('Map identity unavailable');
+  const url = tournaments + 'match-stats&id=' + id;
+  const { data: g, asOf } = await read(url, 300);
+  const teams = [name(g?.radiantName), name(g?.direName)];
+  const sameSides = scored && teams[0] === summary.teamA && teams[1] === summary.teamB;
+  const consistent = sameSides && g.radiantScore === summary.scoreA && g.direScore === summary.scoreB &&
+    g.radiantWin === (summary.winner === 'A');
+  if (sameSides && !consistent) throw Error('Published scores disagree');
+  const mapTeams = map && [name(map.teamA), name(map.teamB)];
+  if (!(mapTeams && teams.every(t => mapTeams.includes(t))) && !consistent) throw Error('Map teams do not match');
+  if (!teams.every(Boolean) || teams[0] === teams[1] || typeof g.radiantWin !== 'boolean' ||
+      ![g.radiantScore, g.direScore].every(x => Number.isInteger(x) && x >= 0) || !Array.isArray(g.players) ||
+      g.players.length !== 10 || new Set(g.players.map(p => p.slot)).size !== 10 ||
+      new Set(g.players.map(p => p.heroId)).size !== 10 ||
+      !g.players.every(p => Number.isInteger(p.slot) && (p.slot >= 0 && p.slot < 5 || p.slot >= 128 && p.slot < 133) &&
+        p.isRadiant === (p.slot < 128) && positiveId(p.heroId))) throw Error('Invalid published scoreboard');
+  const players = g.players.map(p => ({
+    player_slot: p.slot, hero_id: p.heroId, name: name(p.name),
+    ...Object.fromEntries(['kills','deaths','assists'].map(k => [k, Number.isInteger(p[k]) && p[k] >= 0 ? p[k] : null]))
+  }));
+  const draft = Array.isArray(g.picksBans) ? g.picksBans : [];
+  const validDraft = draft.every(p => typeof p.isPick === 'boolean' && [0, 1].includes(p.team) &&
+    positiveId(p.heroId) && Number.isInteger(p.order) && p.order >= 0) &&
+    new Set(draft.map(p => p.order)).size === draft.length &&
+    draft.filter(p => p.isPick).length === 10 &&
+    players.every(p => draft.some(d => d.isPick && d.heroId === p.hero_id && d.team === Number(p.player_slot >= 128)));
+  return {
+    match_id: id, leagueid: consistent ? summary.leagueId : null,
+    league: { name: (consistent && summary.league) || name(page?.tournament) },
+    start_time: (consistent && summary.time) || epoch(map?.startedAt), duration: consistent ? summary.duration : null,
+    radiant_win: g.radiantWin, radiant_score: g.radiantScore, dire_score: g.direScore,
+    radiant_team_id: consistent ? summary.teamAId : null, dire_team_id: consistent ? summary.teamBId : null,
+    radiant_team: { name: teams[0] }, dire_team: { name: teams[1] }, players,
+    picks_bans: validDraft ? draft.map(p => ({ hero_id: p.heroId, is_pick: p.isPick, team: p.team, order: p.order })) : [],
+    statsSource: url, statsProvider: source, statsChecked: asOf,
+    seriesSource: map && positiveId(page.id) ? seriesURL(page.id) : null,
+    summarySource: consistent ? summary.url : null, summaryProvider: consistent ? summary.provider || 'OpenDota' : null,
+    summaryChecked: consistent ? summary.savedAsOf || summaryAsOf : null, summarySaved: Boolean(consistent && summary.savedAsOf)
+  };
+}

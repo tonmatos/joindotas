@@ -1,0 +1,63 @@
+import { routes } from './routes.js';
+
+const root = new URL('.', import.meta.url);
+const byPath = new Map();
+for (const [key, [path]] of Object.entries(routes)) if (!byPath.has(path)) byPath.set(path, key);
+const families = new Set('home news story matches fixture event series rankings heroes teams players hero team player proplayer coverages qualifier history calendar league game sources'.split(' '));
+
+export function currentRoute() {
+  const locationURL = new URL(location.href);
+  const fragment = locationURL.hash.slice(1);
+  if (families.has(fragment.split('/')[0])) return fragment;
+  return locationURL.searchParams.get('view') || byPath.get(locationURL.pathname.slice(root.pathname.length)) || 'home';
+}
+
+function href(route) {
+  if (Object.hasOwn(routes, route)) return new URL(routes[route][0], root);
+  const url = new URL(root);
+  url.searchParams.set('view', route);
+  return url;
+}
+
+export function setPageMetadata(route, heading) {
+  document.title = (routes[route]?.[1] || heading || 'Tournament coverage') + ' | joindotas';
+  document.querySelector('link[rel=canonical]').href = href(route);
+  document.querySelector('meta[name=description]').content = routes[route]?.[2] || document.title;
+}
+
+export function bindRoutes(changed) {
+  let previous = currentRoute();
+  function notify() {
+    const route = currentRoute();
+    if (route === previous) return;
+    const before = previous;
+    previous = route;
+    changed(before, route);
+  }
+  function link(anchor) {
+    const raw = anchor.getAttribute('href') || '';
+    if (!raw.startsWith('#') || !families.has(raw.slice(1).split('/')[0])) return;
+    anchor.dataset.appRoute = raw.slice(1);
+    anchor.href = href(anchor.dataset.appRoute);
+  }
+  function links(node) {
+    if (!(node instanceof Element)) return;
+    if (node.matches('a[href^="#"]')) link(node);
+    node.querySelectorAll('a[href^="#"]').forEach(link);
+  }
+  links(document.body);
+  new MutationObserver(mutations => {
+    for (const mutation of mutations) for (const node of mutation.addedNodes) links(node);
+  }).observe(document.body, {childList:true, subtree:true});
+  document.addEventListener('click', event => {
+    const a = event.target.closest?.('a[data-app-route]');
+    if (!a || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || a.target) return;
+    event.preventDefault();
+    if (a.dataset.appRoute !== currentRoute()) {
+      history.pushState(null, '', a.href);
+      notify();
+    }
+  });
+  addEventListener('popstate', notify);
+  addEventListener('hashchange', notify);
+}

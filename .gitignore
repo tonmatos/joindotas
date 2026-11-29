@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+/docs/**/index.html
+!/docs/credits/index.html
+/docs/index.html
+/docs/routes.js
+/docs/sitemap.xml
+/docs/robots.txt

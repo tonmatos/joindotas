@@ -1,0 +1,515 @@
+import { data as bundledData } from './core.js';
+import { dota, read, readRelay, savedObservation, saveObservation } from './providers.js';
+
+const od = dota + 'leagues/';
+export const historyLeagueIds = [10725, 13503, 19102, 20395];
+const bundled = new Set([13256, 20208, ...historyLeagueIds]);
+const pending = new Map();
+const lastVerified = new Map();
+const timestamp = () => Math.floor(Date.now() / 1000);
+const positive = (value) => (Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : null);
+// Valve attaches this overlapping lobby to the quarterfinal. OpenDota's league results
+// and the bracket score count only the two other maps in series 1173230.
+export const additionalLobbyRecords = new Map([[9107613832, {
+  leagueId: 20208, seriesId: 1173230, nodeId: 35, startTime: 1795790384,
+  sides: [
+    { teamId: 10182357, accounts: [86698277, 346412363, 136829091, 93618577, 331855530] },
+    { teamId: 9964962, accounts: [154974246, 160119017, 191362875, 90423751] }
+  ]
+}]]);
+const phaseNames = ['', 'Regional qualifier', 'Group stage', 'Main event'];
+// Valve's ELeagueNodeGroupType and ELeagueNodeType, from the Dota client protobufs.
+const formats = [
+  '',
+  'Stage',
+  'Round robin',
+  'Swiss',
+  'Single elimination',
+  'Double elimination',
+  'Double elimination',
+  'Showmatch',
+  'GSL group',
+  'Placement'
+];
+const bestOf = [null, 1, 3, 5, 2];
+
+// Team IDs are reused after renames. These names match Valve's October 2021
+// participant announcement and playoff results, rather than today's team registry.
+const ti10Names = {
+  15: ['PSG.LGD', 'LGD'],
+  39: ['Evil Geniuses', 'EG'],
+  350190: ['Fnatic', 'Fnatic'],
+  7390454: ['Quincy Crew', 'QC'],
+  7391077: ['Thunder Predator', 'TP'],
+  8204512: ['Elephant', 'Elephant'],
+  8214850: ['T1', 'T1'],
+  8255756: ['SG esports', 'SG'],
+  8260983: ['Team Undying', 'Undying']
+};
+const eventDetails = {
+  20395: { startDate: '2026-10-22', endDate: '2026-11-01', prizePool: 250000,
+    url: 'https://fissure.pro/news/pari-universe-by-fissure-kicks-off-this-october' },
+  10725: { startDate: '2019-05-28', endDate: '2019-06-02', location: 'Birmingham, UK', prizePool: 300000,
+    url: 'https://esl.com/article/dota-2-is-coming-home-esl-one-birmingham-2019-confirmed-2/' },
+  13503: { startDate: '2021-09-06', endDate: '2021-09-10', prizePool: 275000,
+    url: 'https://www.dotapit.com/sapphire-oga-dota-pit-invitational/' },
+  19102: { startDate: '2026-09-29', endDate: '2026-10-11', prizePool: 750000,
+    url: 'https://blast.tv/dota/tournaments/blast-slam-viii/series' },
+  13256: {
+    startDate: '2021-10-07',
+    endDate: '2021-10-17',
+    location: 'Bucharest, Romania',
+    url: 'https://www.dota2.com/esports/ti10/schedule'
+  },
+  20208: {
+    startDate: '2026-11-20',
+    endDate: '2026-11-29',
+    location: 'Online',
+    url: 'https://blast.tv/dota/tournaments/blast-slam-ix/series'
+  }
+};
+
+function safeURL(value) {
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
+function blank(id, state = 'unavailable') {
+  return {
+    id,
+    state,
+    name: id ? `League ${id}` : 'Unknown league',
+    description: '',
+    url: '',
+    sourceUrl: '',
+    tier: '',
+    startTime: null,
+    endTime: null,
+    startDate: '',
+    endDate: '',
+    location: '',
+    prizePool: null,
+    asOf: null,
+    source: '',
+    note: 'The league record is unavailable.',
+    stages: [],
+    teams: [],
+    series: [],
+    streams: []
+  };
+}
+
+function teamEntry(id, team, leagueId) {
+  const period = [13256, 13503].includes(leagueId) ? ti10Names[id] : leagueId === 10725 &&
+    ({ 15: ['PSG.LGD', 'LGD'], 39: ['Evil Geniuses', 'EG'], 6214538: ['Forward Gaming', 'FWD'] })[id];
+  return {
+    id,
+    name: period?.[0] || team?.team_name?.trim() || team?.name?.trim() || `Team ${id}`,
+    tag: period?.[1] || team?.team_tag?.trim() || team?.tag?.trim() || '',
+    logo: period ? '' : safeURL(team?.team_logo_url || team?.logo_url)
+  };
+}
+
+function makeSeries(node, stage) {
+  const id = positive(node.node_id);
+  const teamA = positive(node.team_id_1),
+    teamB = positive(node.team_id_2);
+  const records = (node.matches || []).map((m) => positive(m.match_id)).filter(Boolean);
+  const extraGameIds = records.filter(id => additionalLobbyRecords.get(id)?.seriesId === Number(node.series_id));
+  const gameIds = records.filter(id => !extraGameIds.includes(id));
+  const started = node.has_started || node.is_completed || gameIds.length > 0;
+  const scoreA = started && Number.isInteger(node.team_1_wins) ? node.team_1_wins : null;
+  const scoreB = started && Number.isInteger(node.team_2_wins) ? node.team_2_wins : null;
+  const scheduledTime = positive(node.scheduled_time);
+  let status = 'unassigned';
+  if (node.is_completed) status = 'finished';
+  else if (started) status = 'started';
+  else if (scheduledTime || teamA || teamB || node.name) status = 'upcoming';
+  const winnerId =
+    node.is_completed && scoreA !== null && scoreB !== null && scoreA !== scoreB
+      ? scoreA > scoreB
+        ? teamA
+        : teamB
+      : null;
+  return {
+    id,
+    stageId: stage.id,
+    label: node.name?.trim() || '',
+    roundLabel: stage.name,
+    teamA,
+    teamB,
+    scoreA,
+    scoreB,
+    scoreType: 'series',
+    winnerId,
+    status,
+    scheduledTime,
+    scheduleSource: scheduledTime ? 'Valve' : '',
+    startTime: positive(node.actual_time),
+    bestOf: bestOf[node.node_type] || null,
+    gameIds,
+    ...(extraGameIds.length ? { extraGameIds } : {}),
+    seriesId: positive(node.series_id),
+    nextWinner: positive(node.winning_node_id),
+    nextLoser: positive(node.losing_node_id),
+    incoming: [positive(node.incoming_node_id_1), positive(node.incoming_node_id_2)].filter(Boolean)
+  };
+}
+
+function roundLabels(nodes, type) {
+  const double = [5, 6].includes(type);
+  if (!double && (type !== 4 || nodes.length < 2)) return;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const deepest = {};
+  const branch = (n) =>
+    !n.nextWinner && !n.nextLoser ? 'Final' : double && !n.nextLoser ? 'Lower' : 'Upper';
+  for (const node of nodes) {
+    node.bracket = branch(node);
+    if (node.bracket === 'Final') {
+      node.roundLabel = double ? 'Grand final' : 'Final';
+      continue;
+    }
+    let next = byId.get(node.nextWinner),
+      depth = 1;
+    const seen = new Set([node.id]);
+    while (next && !seen.has(next.id) && branch(next) === node.bracket) {
+      seen.add(next.id);
+      depth++;
+      next = byId.get(next.nextWinner);
+    }
+    node.distanceToFinal = depth;
+    deepest[node.bracket] = Math.max(deepest[node.bracket] || 0, depth);
+  }
+  for (const node of nodes) {
+    if (!node.distanceToFinal) continue;
+    const depth = node.distanceToFinal;
+    const max = deepest[node.bracket];
+    const part =
+      depth === 1
+        ? 'final'
+        : depth === 2
+          ? 'semifinals'
+          : depth === 3 && max <= 4
+            ? 'quarterfinals'
+            : `round ${max - depth + 1}`;
+    if (double) node.roundLabel = `${node.bracket} bracket ${part}`;
+    else
+      node.roundLabel =
+        depth === 1 ? 'Semifinals' : depth === 2 ? 'Quarterfinals' : `Round ${max - depth + 1}`;
+  }
+}
+
+function applyFixtureTimes(league, fixtures) {
+  for (const fixture of fixtures) {
+    if (fixture.leagueId !== league.id || !fixture.leagueNodeId || !positive(fixture.time)) continue;
+    const node = league.series.find((n) => n.id === fixture.leagueNodeId);
+    if (!node || (node.scheduledTime && node.scheduleSource !== 'Spectate Esports')) continue;
+    node.scheduledTime = fixture.time;
+    node.scheduleSource = 'Spectate Esports';
+  }
+}
+
+// A completed Valve node can omit a map that OpenDota already assigns to the series.
+export function reconcileSeriesGames(league, games) {
+  const series = new Map(league.series.filter((s) => s.seriesId && s.scoreType === 'series').map((s) => [s.seriesId, s]));
+  for (const game of games) {
+    const node = series.get(game.seriesId);
+    if (game.leagueId !== league.id || !node || !game.teamAId || !game.teamBId || game.teamAId === game.teamBId) continue;
+    if (![node.teamA, node.teamB].every((id) => id === game.teamAId || id === game.teamBId)) continue;
+    if (!node.gameIds.includes(game.matchId) && !additionalLobbyRecords.has(game.matchId)) {
+      node.gameIds = [...node.gameIds, game.matchId].sort((a, b) => a - b);
+    }
+  }
+}
+
+export function normalizeLeague(data, id, asOf, fixtures = []) {
+  const info = data?.info;
+  if (positive(info?.league_id) !== id) throw Error('Valve league ID mismatch');
+  const league = blank(id, 'current');
+  const isoDay = (t) => (t ? new Date(t * 1000).toISOString().slice(0, 10) : '');
+  const tierNames = [
+    '',
+    'Amateur',
+    'Professional',
+    'Minor',
+    'Major',
+    'The International',
+    'DPC qualifier',
+    'DPC league qualifier',
+    'DPC league',
+    'DPC league finals'
+  ];
+  Object.assign(league, {
+    name: info.name?.trim() || league.name,
+    description: info.description || '',
+    url: safeURL(info.url),
+    sourceUrl: `https://www.dota2.com/webapi/IDOTA2League/GetLeagueData/v001?league_id=${id}`,
+    tier: tierNames[info.tier] || '',
+    startTime: positive(info.start_timestamp),
+    endTime: positive(info.end_timestamp),
+    startDate: isoDay(info.start_timestamp),
+    endDate: isoDay(info.end_timestamp),
+    prizePool: positive(data.prize_pool?.total_prize_pool),
+    asOf,
+    source: 'Valve',
+    note:
+      id === 13256
+        ? 'Group stage and playoffs in Bucharest.'
+        : 'Series scores and advancement from the Valve tournament record.',
+    ...eventDetails[id]
+  });
+  const teams = new Map();
+  function visit(groups, parentId, inheritedPhase) {
+    for (const raw of groups || []) {
+      const phase = phaseNames[raw.phase] || inheritedPhase;
+      if (id === 13256 && (phase === 'Regional qualifier' || raw.node_group_type === 7)) continue;
+      const type = formats[raw.node_group_type] || 'Stage';
+      const stage = {
+        id: positive(raw.node_group_id),
+        parentId,
+        phase,
+        type,
+        round: positive(raw.round),
+        name: raw.name?.trim() || (raw.node_group_type === 1 && phase) || type
+      };
+      league.stages.push(stage);
+      for (const t of raw.team_standings || []) {
+        if (positive(t.team_id) && t.team_name) teams.set(t.team_id, teamEntry(t.team_id, t, id));
+      }
+      const nodes = (raw.nodes || []).filter((n) => positive(n.node_id)).map((n) => makeSeries(n, stage));
+      roundLabels(nodes, raw.node_group_type);
+      for (const [index, node] of nodes.entries()) {
+        if (!node.label) node.label = node.bracket ? node.roundLabel : `${stage.name} · match ${index + 1}`;
+        league.series.push(node);
+      }
+      visit(raw.node_groups, stage.id, phase);
+    }
+  }
+  visit(data.node_groups, null, '');
+  // Some organizers record completed games without assigning them to bracket slots.
+  // TI10's league ticket also contains regional qualifiers, outside the event view.
+  if (id !== 13256) {
+    const assigned = new Set(league.series.map((n) => n.seriesId));
+    const games = new Set(league.series.flatMap((n) => n.gameIds));
+    for (const record of data.series_infos || []) {
+      const sid = positive(record.series_id);
+      const gameIds = (record.match_ids || []).map(positive).filter(Boolean);
+      if (!sid || !gameIds.length || assigned.has(sid) || gameIds.some((game) => games.has(game))) continue;
+      assigned.add(sid);
+      gameIds.forEach((game) => games.add(game));
+      league.series.push({
+        id: 'series-' + sid,
+        stageId: null,
+        label: 'Series ' + sid,
+        roundLabel: 'Recorded series',
+        teamA: positive(record.team_id_1),
+        teamB: positive(record.team_id_2),
+        scoreA: null,
+        scoreB: null,
+        scoreType: 'series',
+        winnerId: null,
+        status: 'recorded',
+        scheduledTime: null,
+        scheduleSource: '',
+        startTime: positive(record.start_time),
+        bestOf: null,
+        gameIds,
+        seriesId: sid,
+        nextWinner: null,
+        nextLoser: null,
+        incoming: []
+      });
+    }
+  }
+  for (const node of league.series) {
+    for (const t of [node.teamA, node.teamB]) if (t && !teams.has(t)) teams.set(t, teamEntry(t, null, id));
+  }
+  // The TI10 parent group also registers three exhibition sides.
+  const entrants = new Set(league.series.flatMap((n) => [n.teamA, n.teamB]));
+  league.teams = [...teams.values()]
+    .filter((t) => id !== 13256 || entrants.has(t.id))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  league.streams = (data.streams || [])
+    .map((s) => ({ name: s.name || 'Broadcast', url: safeURL(s.stream_url) }))
+    .filter((s) => s.url);
+  if (!league.series.some((n) => n.stageId !== null)) {
+    league.state = 'results-only';
+    league.note = 'Valve has not published bracket positions for this league.';
+  }
+  applyFixtureTimes(league, fixtures);
+  return league;
+}
+
+// The portable edition can read public records from the installed local service.
+export { readRelay };
+
+async function openDotaResults(id, league, recent = [], enrich) {
+  // Background discovery already has Valve's record and the two cross-league result windows.
+  const [info, games, teams] = enrich ? await Promise.allSettled(
+    ['', '/matches', '/teams'].map(path => read(od + id + path, path === '/matches' ? 300 : 21600))
+  ) : [];
+  const details = info?.status === 'fulfilled' ? info.value.data : null;
+  const queried = games?.status === 'fulfilled' && Array.isArray(games.value.data);
+  const listed = recent.filter(g => g.leagueId === id);
+  const records = new Map(listed.map(g => [g.matchId, {
+      match_id: g.matchId, series_id: g.seriesId, start_time: g.time, radiant_win: g.winner === 'A',
+      radiant_team_id: g.teamAId, dire_team_id: g.teamBId, radiant_team_name: g.teamA, dire_team_name: g.teamB
+    }]));
+  const fetched = queried ? games.value.data.filter(g => positive(g?.match_id) && typeof g.radiant_win === 'boolean' &&
+    (!g.leagueid || positive(g.leagueid) === id)) : [];
+  for (const game of fetched) records.set(positive(game.match_id), game);
+  const gameList = [...records.values()];
+  if (!queried && !gameList.length && league) return league;
+  if (!league && positive(details?.leagueid) !== id && !gameList.length) return blank(id);
+  const result = league || blank(id, 'results-only');
+  result.state = 'results-only';
+  result.name = details?.name || listed[0]?.league || result.name;
+  const sources = new Set([...(league ? ['Valve'] : []), ...(fetched.length ? ['OpenDota'] : []),
+    ...listed.map(r => r.provider)]);
+  result.source = [...sources].join(' / ') || 'OpenDota';
+  result.sourceUrl ||= fetched.length || !listed.length ? od + id + '/matches' : listed[0].url;
+  result.asOf = Math.max(result.asOf || 0, fetched.length ? games.value.asOf : 0, ...listed.map(r => r.observedAt));
+  if (!fetched.length && listed.length && listed.every(r => r.savedAsOf) && !league) result.state = 'snapshot';
+  result.note = league
+    ? 'Recorded series and games. Valve has not published bracket positions.'
+    : 'Completed games. Bracket positions are unavailable.';
+  if (!queried && gameList.length) result.note = 'Games from the dated results feed. League coverage is partial.';
+  const known = new Map(result.teams.map((t) => [t.id, t]));
+  if (teams?.status === 'fulfilled' && Array.isArray(teams.value.data)) {
+    for (const t of teams.value.data)
+      if (positive(t.team_id)) known.set(t.team_id, teamEntry(t.team_id, t, id));
+  }
+  const byGameId = new Map(gameList.map((g) => [positive(g.match_id), g]));
+  const recorded = new Set(result.series.flatMap((n) => n.gameIds));
+  for (const series of result.series) {
+    const games = series.gameIds.map((g) => byGameId.get(g));
+    if (!games.length || !series.teamA || !series.teamB || !games.every((g) => g && typeof g.radiant_win === 'boolean'))
+      continue;
+    const winners = games.map((g) => positive(g.radiant_win ? g.radiant_team_id : g.dire_team_id));
+    if (winners.every((team) => team === series.teamA || team === series.teamB)) {
+      series.scoreA = winners.filter((t) => t === series.teamA).length;
+      series.scoreB = winners.length - series.scoreA;
+    }
+  }
+  for (const game of gameList) {
+    const gameId = positive(game.match_id);
+    if (!gameId || typeof game.radiant_win !== 'boolean') continue;
+    const teamA = positive(game.radiant_team_id),
+      teamB = positive(game.dire_team_id);
+    for (const [t, name] of [
+      [teamA, game.radiant_team_name],
+      [teamB, game.dire_team_name]
+    ]) {
+      if (t && name && (!known.has(t) || known.get(t).name === `Team ${t}`)) known.set(t, teamEntry(t, { name }, id));
+    }
+    if (recorded.has(gameId)) continue;
+    result.series.push({
+      id: 'game-' + gameId,
+      stageId: null,
+      label: 'Game ' + gameId,
+      roundLabel: 'Completed game',
+      teamA,
+      teamB,
+      scoreA: Number(game.radiant_win),
+      scoreB: Number(!game.radiant_win),
+      scoreType: 'game result',
+      winnerId: game.radiant_win ? teamA : teamB,
+      status: 'finished',
+      scheduledTime: null,
+      scheduleSource: '',
+      startTime: positive(game.start_time),
+      bestOf: null,
+      gameIds: [gameId],
+      seriesId: positive(game.series_id),
+      nextWinner: null,
+      nextLoser: null,
+      incoming: []
+    });
+  }
+  result.teams = [...known.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return result;
+}
+
+async function retrieve(id, fixtures, recent, enrich) {
+  let league;
+  if (globalThis.navigator?.onLine !== false && !historyLeagueIds.includes(id)) {
+    try {
+      const { data, asOf } = await readRelay('/api/league/' + id);
+      league = normalizeLeague(data, id, asOf, fixtures);
+      if (league.state === 'current') {
+        const unknown = league.teams.filter((t) => t.name === `Team ${t.id}`);
+        if (enrich && unknown.length) {
+          try {
+            const { data: squads } = await read(od + id + '/teams', 21600);
+            const names = new Map(squads.map((t) => [positive(t.team_id), t]));
+            for (const team of unknown)
+              if (names.has(team.id)) Object.assign(team, teamEntry(team.id, names.get(team.id), id));
+          } catch {
+            // Keep Valve's verified team IDs if OpenDota lacks the associated names.
+          }
+        }
+        if (timestamp() - asOf > 7200) {
+          league.state = 'snapshot';
+          league.note = 'Saved Valve tournament record.';
+        }
+        return league;
+      }
+    } catch {
+      // Static hosting may omit the same-origin Valve relay.
+    }
+  }
+  if (bundled.has(id)) {
+    try {
+      const data = await bundledData('league-' + id);
+      if (data.id !== id || !Array.isArray(data.series)) throw Error('Invalid league snapshot');
+      const saved = {
+        ...data,
+        state: 'snapshot',
+        series: data.series.map((n) => ({ ...n })),
+        note: 'Saved tournament record.'
+      };
+      applyFixtureTimes(saved, fixtures);
+      return saved;
+    } catch {
+      // A league without a bundled bracket can still have OpenDota results.
+    }
+  }
+  return openDotaResults(id, league, recent, enrich);
+}
+
+export async function loadLeague(value, fixtures = [], recent, enrich = true) {
+  if (typeof value === 'string' && !/^[1-9]\d{0,9}$/.test(value)) return blank(null);
+  const id = positive(value);
+  if (!id || id > 4294967295) return blank(null);
+  const old = pending.get(id);
+  const online = globalThis.navigator?.onLine !== false;
+  if (old?.expires > timestamp() && old.online === online && (!enrich || old.enrich)) {
+    const league = await old.promise;
+    applyFixtureTimes(league, fixtures);
+    return league;
+  }
+  const entry = { expires: timestamp() + 60, online, enrich };
+  const promise = retrieve(id, fixtures, recent, enrich).catch(() => blank(id)).then(league => {
+    const previous = lastVerified.get(id) || savedObservation('league/' + id);
+    if (previous && (league.state === 'unavailable' || previous.asOf > league.asOf || (league.state === 'snapshot' && previous.asOf === league.asOf) ||
+        (previous.stages?.length && !league.stages?.length && league.state === 'results-only'))) {
+      const saved = { ...previous, state: 'snapshot', note: 'Saved tournament record.',
+        series: previous.series.map(s => ({ ...s })) };
+      applyFixtureTimes(saved, fixtures);
+      return saved;
+    }
+    if (['current', 'results-only'].includes(league.state) && league.series.length) {
+      lastVerified.set(id, league);
+      if (!historyLeagueIds.includes(id) && !bundled.has(id)) saveObservation('league/' + id, league, 6);
+    }
+    if (league.state === 'current' && league.endDate && league.endDate < new Date().toISOString().slice(0, 10))
+      entry.expires = timestamp() + 1800;
+    return league;
+  });
+  pending.set(id, Object.assign(entry, { promise }));
+  return promise;
+}
