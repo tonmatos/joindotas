@@ -1,10 +1,12 @@
 import { now, positiveId, read, readRelay, spectate } from './providers.js';
+import { validSeriesScore } from './core.js';
 
 const source = 'Spectate Esports';
 const tournaments = spectate + 'tournaments?mode=';
 const epoch = value => positiveId(Math.floor(Date.parse(value) / 1000));
 const seriesURL = id => 'https://spectateesports.live/series/' + id;
 const name = value => typeof value === 'string' ? value.trim() : '';
+export const blastFinals = { 1816501: [38, 'Lower bracket final', 'Bo3'], 1816502: [32, 'Grand final', 'Bo5'] };
 
 function issued(feed, key) {
   const time = epoch(feed?.fetchedAt);
@@ -50,8 +52,20 @@ export async function reportedResults() {
   return { source, state, matches: rows, asOf, note: 'Completed maps in the published tournament selection.' };
 }
 
+function seriesWins(s) {
+  const bestOf = Number(/^bo\s*(\d+)$/i.exec(name(s.seriesLabel))?.[1]);
+  const score = /^(\d{1,2})\s*[-:×x]\s*(\d{1,2})$/.exec(name(s.seriesScore));
+  if (score && validSeriesScore(+score[1], +score[2], bestOf)) return [+score[1], +score[2]];
+  const games = s.games;
+  if (!Array.isArray(games) || !games.length || !games.every((g, i) => g?.position === i + 1 &&
+      (g.status === 'finished' ? [s.teamA, s.teamB].includes(g.winnerName) :
+        ['running', 'live', 'in_progress', 'not_started'].includes(g.status)))) return [null, null];
+  const wins = [s.teamA, s.teamB].map(team => games.filter(g => g.status === 'finished' && g.winnerName === team).length);
+  return validSeriesScore(...wins, bestOf) ? wins : [null, null];
+}
+
 export async function reportedLive() {
-  const { data } = await read(spectate + 'live-matches', 150);
+  const { data } = await read(spectate + 'live-matches', 60);
   const asOf = issued(data, 'matches');
   if (now() - asOf > 300) throw Error('Expired live series observation');
   const matches = data.matches.flatMap(s => {
@@ -59,8 +73,12 @@ export async function reportedLive() {
     if (s?.status && !['running', 'live', 'in_progress'].includes(s.status)) return [];
     if (s?.game && !['dota', 'dota2', 'Dota 2'].includes(s.game)) return [];
     if (!id || !name(s.teamA) || !name(s.teamB) || !name(s.tournament)) return [];
-    return [{ id: 'live-series-' + id, reportSeries: id, teamA: s.teamA, teamB: s.teamB,
-      league: s.tournament, status: 'ongoing', format: name(s.seriesLabel) || 'Series',
+    const [scoreA, scoreB] = seriesWins(s);
+    const slot = blastFinals[id];
+    return [{ id: 'live-series-' + id, reportSeries: id, teamA: name(s.teamA), teamB: name(s.teamB),
+      league: name(s.tournament), leagueId: slot ? 20208 : null, leagueNodeId: slot?.[0] || null,
+      scoreType: 'series', scoreA, scoreB, scoreSource: source,
+      status: 'ongoing', format: name(s.seriesLabel) || 'Series',
       stage: name(s.bracketRound), time: epoch(s.startedAt), lastUpdate: asOf, url: seriesURL(id) }];
   });
   if (data.matches.length && !matches.length) throw Error('Unrecognized live series');

@@ -187,6 +187,10 @@ export const crumb = (pairs) =>
   '</nav>';
 export const empty = (text) => '<p class="empty">' + e(text) + '</p>';
 export const score = (a, b) => (state.scores && a != null && b != null ? e(a) + ' : ' + e(b) : 'vs.');
+export function validSeriesScore(a, b, bestOf) {
+  return [a, b].every(n => Number.isInteger(n) && n >= 0) &&
+    (!bestOf || a + b <= bestOf && (bestOf % 2 === 0 || Math.max(a, b) <= Math.ceil(bestOf / 2)));
+}
 export const toggleScores = () =>
   '<button class="subtle score-toggle" type="button" data-scores aria-pressed="' +
   state.scores +

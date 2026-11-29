@@ -194,20 +194,13 @@ function fillOpenGrid(el) {
     );
 }
 let epoch = 0;
+let lastLeagueHTML;
 async function render({ navigate = false } = {}) {
   const [page, a, b, c] = parts(),
     token = ++epoch,
     main = $('#content');
   const route = '#' + currentRoute(),
     sameView = !navigate && main.dataset.route === route;
-  const disclosures = sameView ? Array.from(main.querySelectorAll('details'), el => el.open) : [];
-  const viewportY = window.scrollY;
-  const boards = sameView
-    ? Array.from(main.querySelectorAll('.bracket-scroll'), (el) => ({
-        x: el.scrollLeft,
-        zoom: el.firstElementChild.style.zoom
-      }))
-    : null;
   const nav = $('#top-nav');
   if (navigate) {
     nav?.classList.remove('open');
@@ -321,6 +314,17 @@ async function render({ navigate = false } = {}) {
       '<button data-retry class="btn">Retry</button>';
   }
   if (token !== epoch) return;
+  if (sameView && page === 'league' && html === lastLeagueHTML) return;
+  lastLeagueHTML = page === 'league' ? html : null;
+  const disclosures = sameView ? Array.from(main.querySelectorAll('details'), el => el.open) : [];
+  const viewportY = window.scrollY;
+  const boards = sameView ? Array.from(main.querySelectorAll('.bracket-scroll'), el => ({
+    x: el.scrollLeft, zoom: el.firstElementChild.style.zoom,
+    fit: el.closest('.bracket-shell').querySelector('[data-bracket-fit]').getAttribute('aria-pressed') === 'true'
+  })) : [];
+  const focused = document.activeElement;
+  const focusKey = sameView && main.contains(focused) &&
+    ['data-node', 'data-row-score', 'data-bracket-fit', 'data-zoom'].find(key => focused.hasAttribute(key));
   main.innerHTML = html;
   main.dataset.route = route;
   if (sameView) {
@@ -334,8 +338,14 @@ async function render({ navigate = false } = {}) {
       if (boards[i]) {
         board.firstElementChild.style.zoom = boards[i].zoom;
         board.scrollLeft = boards[i].x;
+        if (boards[i].fit) {
+          const fit = board.closest('.bracket-shell').querySelector('[data-bracket-fit]');
+          fit.setAttribute('aria-pressed', 'true');
+          fit.setAttribute('aria-label', 'Actual size');
+        }
       }
     });
+    if (focusKey) main.querySelector('[' + focusKey + '="' + CSS.escape(focused.getAttribute(focusKey)) + '"]')?.focus({preventScroll: true});
     window.scrollTo(0, viewportY);
   }
   nav
@@ -547,8 +557,10 @@ async function refresh(connectionChanged = false) {
     const discovery = navigator.onLine ? readRelay('/api/recent-leagues', 1800).then(r => Array.isArray(r.data) ? r.data : []).catch(() => []) : [];
     const [feeds] = await Promise.all([loadFeeds(state.feeds, (key, section) => {
       if (run === refreshId) {
+        const hadLiveSeries = state.feeds.series?.matches.length;
         state.feeds = { ...state.feeds, [key]: section };
         updateMatchLists();
+        if (key === 'series' && (hadLiveSeries || section.matches.length) && parts()[0] === 'league') render();
       }
     }), refreshCatalogViews(run)]);
     const discovered = await discovery;
@@ -561,7 +573,7 @@ async function refresh(connectionChanged = false) {
       .map((event) => event.leagueId);
     const maps = resultMaps(feeds);
     const active = [
-      ...state.feeds.upcoming.matches, ...state.feeds.live.matches,
+      ...feeds.upcoming.matches, ...feeds.live.matches, ...feeds.series.matches,
       ...maps.filter((r) => [1, 2, 3].includes(tierFor({ leagueId: r.leagueId, name: r.league })?.tier))
     ];
     const leagueIds = new Set([...discovered, ...covered, ...active.map((r) => r.leagueId).filter(Boolean)]);
@@ -569,17 +581,16 @@ async function refresh(connectionChanged = false) {
     await Promise.allSettled([
       refreshFeedMarks(state.feeds),
       ...Array.from(leagueIds, async (id) => {
-        const league = await loadLeague(id, feeds.upcoming.matches, maps, false);
+        const record = await loadLeague(id, feeds.upcoming.matches, maps, false);
         if (run !== refreshId) return;
-        reconcileSeriesGames(league, maps);
+        const league = reconcileSeriesGames(record, maps, feeds.series.matches);
         rememberLeague(league);
         indexMatchSeries(league);
       })
     ]);
     if (run !== refreshId) return;
     updateMatchLists();
-    const [p, a] = parts();
-    if (['fixture', 'calendar', 'rankings', 'game', 'proplayer'].includes(p) || (p === 'league' && leagueIds.has(Number(a)))) await render();
+    if (['fixture', 'calendar', 'rankings', 'game', 'proplayer', 'league'].includes(parts()[0])) await render();
   } finally {
     if (run === refreshId) refresh.running = false;
   }
@@ -589,8 +600,8 @@ function tick() {
   if (lobbies && Date.now() / 1000 - Number(lobbies.dataset.lobbyAsOf) > 300) updateMatchLists();
   for (const el of document.querySelectorAll('[data-heartbeat]')) {
     if (Date.now() / 1000 - Number(el.dataset.heartbeat) > 300) {
-      el.classList.remove('live');
-      el.textContent = 'Updating';
+      el.classList.remove('live', 'is-live');
+      el.textContent = el.dataset.expired || 'Updating';
     }
   }
   if ($('#header-clock')) $('#header-clock').textContent = stamp(Date.now() / 1000, 'zoned');
@@ -731,13 +742,11 @@ function bindInteractions() {
       for (const copy of document.querySelectorAll(
         '[data-row-score="' + CSS.escape(hit.dataset.rowScore) + '"]'
       )) {
-        copy.textContent = show ? copy.dataset.value : 'Show';
+        copy.textContent = show ? copy.dataset.value : 'Show result';
         copy.setAttribute('aria-pressed', String(show));
-        copy.setAttribute(
-          'aria-label',
-          copy.getAttribute('aria-label').replace(/^(Hide|Show)/, show ? 'Hide' : 'Show')
-        );
       }
+      for (const card of document.querySelectorAll('[data-bracket-result="' + CSS.escape(hit.dataset.rowScore) + '"]'))
+        card.dataset.revealed = String(show);
       return;
     }
     if (hit.hasAttribute('data-filter-toggle')) {
@@ -928,7 +937,7 @@ async function start() {
       loadTeamMarks(), data('rankings').catch(() => null)
     ]);
     state.teamCoverage = teamCoverage;
-    for (const league of [...history, featuredLeague]) rememberLeague(league);
+    for (const league of history) rememberLeague(league);
     state.extras = extras;
     loadTiers(tiers);
     state.rosters = rosters;
@@ -936,8 +945,9 @@ async function start() {
     state.featured = featured;
     $('#release-version').textContent = 'v' + release.version + ' · ' + release.date;
     indexArchive(tour, heroes);
-    reconcileSeriesGames(featuredLeague, resultMaps(feeds));
-    indexMatchSeries({ ...featuredLeague, state: 'snapshot' });
+    const featuredResults = reconcileSeriesGames({ ...featuredLeague, state: 'snapshot' }, resultMaps(feeds));
+    rememberLeague(featuredResults);
+    indexMatchSeries(featuredResults);
     state.feeds = feeds;
     bindInteractions();
     await render();

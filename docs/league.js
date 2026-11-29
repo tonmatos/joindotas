@@ -1,12 +1,14 @@
-import { data as bundledData } from './core.js';
+import { data as bundledData, validSeriesScore } from './core.js';
 import { dota, read, readRelay, savedObservation, saveObservation } from './providers.js';
 import { organizer } from './catalogs.js';
+import { tierFor } from './tiers.js';
 
 const od = dota + 'leagues/';
 export const historyLeagueIds = [10725, 13503, 19102, 20395];
 const bundled = new Set([13256, 20208, ...historyLeagueIds]);
 const pending = new Map();
 const lastVerified = new Map();
+const lastLiveScores = new Map();
 const timestamp = () => Math.floor(Date.now() / 1000);
 const positive = (value) => (Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : null);
 // Valve attaches this overlapping lobby to the quarterfinal. OpenDota's league results
@@ -117,8 +119,13 @@ function makeSeries(node, stage) {
   const extraGameIds = records.filter(id => additionalLobbyRecords.get(id)?.seriesId === Number(node.series_id));
   const gameIds = records.filter(id => !extraGameIds.includes(id));
   const started = node.has_started || node.is_completed || gameIds.length > 0;
-  const scoreA = started && Number.isInteger(node.team_1_wins) ? node.team_1_wins : null;
-  const scoreB = started && Number.isInteger(node.team_2_wins) ? node.team_2_wins : null;
+  const maps = (node.matches || []).filter(m => gameIds.includes(positive(m.match_id)));
+  const counters = [node.team_1_wins, node.team_2_wins];
+  const counted = [teamA, teamB].map(team => maps.filter(m => positive(m.winning_team_id) === team).length);
+  const known = n => Number.isInteger(n) && n >= 0;
+  const canCount = teamA && teamB && (maps.length || !node.is_completed) && counted[0] + counted[1] === maps.length &&
+    counters.every((n, i) => !known(n) || n === counted[i]);
+  const [scoreA, scoreB] = counters.map((n, i) => !started ? null : known(n) ? n : canCount ? counted[i] : null);
   const scheduledTime = positive(node.scheduled_time);
   let status = 'unassigned';
   if (node.is_completed) status = 'finished';
@@ -208,17 +215,85 @@ function applyFixtureTimes(league, fixtures) {
   }
 }
 
-// A completed Valve node can omit a map that OpenDota already assigns to the series.
-export function reconcileSeriesGames(league, games) {
-  const series = new Map(league.series.filter((s) => s.seriesId && s.scoreType === 'series').map((s) => [s.seriesId, s]));
+function applyScore(node, a, b, asOf, source) {
+  if (!validSeriesScore(a, b, node.bestOf) || a < (node.scoreA ?? 0) || b < (node.scoreB ?? 0)) return;
+  const wins = Math.floor(node.bestOf / 2) + 1;
+  Object.assign(node, { scoreA: a, scoreB: b, scoreAsOf: asOf, scoreSource: source, status: 'started' });
+  if (node.bestOf && (a + b === node.bestOf || (node.bestOf % 2 && Math.max(a, b) === wins))) {
+    node.status = 'finished';
+    node.winnerId = a === b ? null : a > b ? node.teamA : node.teamB;
+  }
+}
+
+// Keep the published bracket intact so each refresh starts with the provider's own counters.
+export function reconcileSeriesGames(league, games, live = []) {
+  const series = league.series.map(s => ({ ...s }));
+  const byId = new Map(series.filter(s => s.seriesId && s.scoreType === 'series').map(s => [s.seriesId, s]));
+  const byNode = new Map();
   for (const game of games) {
-    const node = series.get(game.seriesId);
-    if (game.leagueId !== league.id || !node || !game.teamAId || !game.teamBId || game.teamAId === game.teamBId) continue;
-    if (![node.teamA, node.teamB].every((id) => id === game.teamAId || id === game.teamBId)) continue;
-    if (!node.gameIds.includes(game.matchId) && !additionalLobbyRecords.has(game.matchId)) {
-      node.gameIds = [...node.gameIds, game.matchId].sort((a, b) => a - b);
+    const node = byId.get(game.seriesId);
+    if (game.leagueId !== league.id || !node || !game.teamAId || !game.teamBId || game.teamAId === game.teamBId ||
+        ![node.teamA, node.teamB].every(id => id === game.teamAId || id === game.teamBId) ||
+        !positive(game.matchId) || additionalLobbyRecords.has(game.matchId)) continue;
+    if (!byNode.has(node)) byNode.set(node, new Map());
+    byNode.get(node).set(game.matchId, game);
+  }
+  for (const [node, maps] of byNode) {
+    const known = new Set(node.gameIds);
+    const added = [...maps.values()].filter(g => !known.has(g.matchId));
+    if (added.length) node.gameIds = [...known, ...added.map(g => g.matchId)].sort((a, b) => a - b);
+    if (!['started', 'upcoming'].includes(node.status)) continue;
+    // Add only new wins when Valve's counters already account for every listed map.
+    const counted = node.scoreA != null && node.scoreB != null && node.scoreA + node.scoreB === known.size;
+    const missing = counted ? added : node.gameIds.map(id => maps.get(id));
+    if (!missing.length || !missing.every(g => g && !g.disagreement && ['A', 'B'].includes(g.winner))) continue;
+    const winsA = missing.filter(g => g['team' + g.winner + 'Id'] === node.teamA).length;
+    const latest = missing.reduce((a, b) => a.observedAt > b.observedAt ? a : b);
+    applyScore(node, (counted ? node.scoreA : 0) + winsA, (counted ? node.scoreB : 0) + missing.length - winsA,
+      latest.observedAt, latest.provider);
+  }
+
+  const now = timestamp();
+  for (const [key, report] of lastLiveScores) if (now - report.lastUpdate > 86400) lastLiveScores.delete(key);
+  const keyFor = s => [league.id, s.id, s.teamA, s.teamB].join('/');
+  const fresh = new Map();
+  for (const report of live) {
+    if (!(report.lastUpdate >= now - 300 && report.lastUpdate <= now + 60)) continue;
+    if (report.leagueId && report.leagueId !== league.id) continue;
+    if (!report.leagueId && report.league !== league.name) {
+      const event = tierFor({ name: report.league });
+      if (!event || event !== tierFor({ leagueId: league.id })) continue;
+    }
+    const matchesName = (id, name) => league.teams.some(t => t.id === id &&
+      [t.name, t.tag].some(n => n && n.toLowerCase() === name.toLowerCase()));
+    const candidates = series.filter(s => ['started', 'upcoming'].includes(s.status) &&
+      (report.leagueNodeId ? s.id === report.leagueNodeId : s.status === 'started' ||
+        s.scheduledTime && Math.abs(now - s.scheduledTime) < 3 * 3600) &&
+      (matchesName(s.teamA, report.teamA) && matchesName(s.teamB, report.teamB) ||
+       matchesName(s.teamA, report.teamB) && matchesName(s.teamB, report.teamA)));
+    if (candidates.length !== 1) continue;
+    const node = candidates[0], key = keyFor(node);
+    const forward = matchesName(node.teamA, report.teamA);
+    const a = forward ? report.scoreA : report.scoreB, b = forward ? report.scoreB : report.scoreA;
+    fresh.set(key, report.lastUpdate);
+    const prior = lastLiveScores.get(key);
+    if (validSeriesScore(a, b, node.bestOf) && (!prior ||
+        report.lastUpdate >= prior.lastUpdate && a >= prior.a && b >= prior.b))
+      lastLiveScores.set(key, { a, b, lastUpdate: report.lastUpdate });
+  }
+  for (const node of series) {
+    if (!['started', 'upcoming'].includes(node.status)) continue;
+    const key = keyFor(node), saved = lastLiveScores.get(key);
+    if (saved && (fresh.has(key) || saved.lastUpdate >= league.asOf))
+      applyScore(node, saved.a, saved.b, saved.lastUpdate, 'Spectate Esports');
+    if (fresh.has(key) && node.status === 'upcoming') node.status = 'started';
+    if (node.status === 'started') {
+      node.lastUpdate = fresh.get(key) || (league.state === 'current' ? league.asOf : null);
+      node.scoreAsOf ||= league.asOf;
+      node.scoreSource ||= league.source;
     }
   }
+  return { ...league, series };
 }
 
 export function normalizeLeague(data, id, asOf, fixtures = []) {

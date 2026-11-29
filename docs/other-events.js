@@ -19,7 +19,7 @@ import { compactGame, hasStats, knownStat, sameScoreboard, stats } from './score
 import { feedRows, feedHref, feedNote, leagueHref } from './ticker.js';
 import { remoteGameContent, seriesView } from './coverage.js';
 import { bracket, eventExtra, eventLayout, eventTeamMark, tournamentPage, coverageHead, qualifierView } from './event-page.js';
-import { crest, matchTable, scoreSwitch } from './match-list.js';
+import { crest, inPlay, matchStatus, matchTable, scoreSwitch } from './match-list.js';
 import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, mapPlayer, lineupPair, accountIdentity } from './rosters.js';
 import { leagueRow, seriesForMap, rememberLeague, recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
 import { tierFor } from './tiers.js';
@@ -172,10 +172,12 @@ async function leagueSeries(d, s) {
     ? '<p class="section-source">' + external('https://spectateesports.live/calendar', 'Fixture calendar') + ' · ' +
       e(fixture ? feedNote(calendar) : 'Start time from the saved schedule. Current start unverified.') + '</p>' : '';
   const hasScore = s.scoreA != null && s.scoreB != null;
-  const status = s.status === 'upcoming' ? (s.scheduledTime && s.scheduledTime < Date.now()/1000 ? 'Awaiting result' : 'Upcoming') :
-    s.status === 'started' ? (d.state === 'snapshot' ? 'Started in saved record' : 'Started · result pending') : 'Result unavailable';
+  const status = s.status === 'upcoming' ? (s.scheduledTime && s.scheduledTime < Date.now()/1000 ? 'Awaiting result' : 'Upcoming') : 'Result unavailable';
   const format = s.bestOf ? 'best of ' + s.bestOf : 'Series';
-  const result = hasScore
+  const row = leagueRow(d, s);
+  const result = inPlay(s) || s.status === 'finished'
+    ? '<div class="series-score">' + matchStatus(row, row.href) + '<small>' + e(format) + '</small></div>'
+    : hasScore
     ? '<button class="series-score concealed" data-scores><strong>' + (state.scores ? score(s.scoreA,s.scoreB) : 'Show Results') +
       '</strong><small>' + e(format) + '</small></button>'
     : '<div class="series-score"><strong>' + status + '</strong><small>' + e(format) + '</small></div>';
@@ -208,7 +210,8 @@ function leagueSource(d) {
 }
 export async function leagueView(id, mode = 'overview', sid) {
   const maps = resultMaps(state.feeds);
-  const d = await loadLeague(Number(id), state.feeds?.upcoming?.matches || [], maps);
+  const league = await loadLeague(Number(id), state.feeds?.upcoming?.matches || [], maps);
+  const d = reconcileSeriesGames(league, maps, state.feeds?.series?.matches);
   if (!d || d.state === 'unavailable')
     return (
       '<h1>' +
@@ -219,7 +222,6 @@ export async function leagueView(id, mode = 'overview', sid) {
     );
   rememberLeague(d);
   if (mode === 'series') {
-    reconcileSeriesGames(d, maps);
     const s = d.series.find((x) => String(x.id) === String(sid));
     return s ? leagueSeries(d, s) : empty('This series is absent from the tournament record.');
   }

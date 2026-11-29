@@ -23,7 +23,8 @@ export function leagueRow(d, s) {
     time: s.startTime || s.scheduledTime, league: d.name, leagueId: d.id,
     teamAId: s.teamA, teamBId: s.teamB, teamA: a?.name || 'TBD', teamB: b?.name || 'TBD',
     teamALogo: a?.logo, teamBLogo: b?.logo, scoreA: s.scoreA, scoreB: s.scoreB,
-    status: s.status, label: { started: 'Started', unassigned: 'Unassigned' }[s.status] || '',
+    status: s.status, label: s.status === 'unassigned' ? 'Unassigned' : '',
+    lastUpdate: s.lastUpdate, scoreAsOf: s.scoreAsOf, scoreSource: s.scoreSource,
     scoreType: s.scoreType, stage: s.roundLabel, bracket: s.bracket, gameIds: s.gameIds, seriesId: s.seriesId
   };
 }

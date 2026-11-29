@@ -26,7 +26,7 @@ import {
   listedTime
 } from './core.js';
 
-import { crest, entryTeam, matchPane, modeButtons, scoreSwitch } from './match-list.js';
+import { crest, entryTeam, inPlay, inPlayScore, matchPane, modeButtons, scoreSwitch } from './match-list.js';
 import { rowTier, tierControl, matchesTier } from './tiers.js';
 
 const stories = [
@@ -276,11 +276,9 @@ export function recentRows() {
 function feedTime(row) {
   if (row.status === 'listed') return '<strong data-heartbeat="' + Number(row.lastUpdate) + '">' +
     (row.advanced ? 'Clock advanced' : 'Lobby listed') + '</strong>';
-  if (row.status === 'ongoing') return '<strong data-heartbeat="' + Number(row.lastUpdate) + '">In progress</strong>';
+  if (inPlay(row)) return inPlayScore(row);
   if (row.status === 'finished' && row.scoreA == null)
     return '<strong>' + (state.scores && row.winner ? e(row['team' + row.winner]) + ' won' : 'Finished') + '</strong>';
-  if (row.status === 'live')
-    return '<strong class="live" data-heartbeat="' + Number(row.lastUpdate) + '">LIVE</strong>';
   if (row.status === 'upcoming')
     return (
       '<strong class="upcoming" data-due="' +
@@ -794,12 +792,12 @@ export function fixtureView(id) {
     (r.status === 'live' || r.status === 'listed'
       ? '<p>Game clock ' +
         (r.gameTime < 0 ? 'Pregame' : duration(r.gameTime)) +
-        (r.scoreA != null && r.scoreB != null ? ' · Kills ' + score(r.scoreA, r.scoreB) : '') +
+        (r.status === 'listed' && r.scoreA != null && r.scoreB != null ? ' · Kills ' + score(r.scoreA, r.scoreB) : '') +
         '</p><p class="meta">' + (r.status === 'listed' ? 'Lobby listing checked ' : 'Last spectator update ') +
         e(stamp(r.lastUpdate)) +
         '</p>'
       : '') +
-    (['finished','listed','live'].includes(r.status) ? toggleScores() : '') + lineup + recentMeetings({ team: r.teamAId, leagueId: r.leagueId, opponent: r.teamBId || null, before: r.time || r.lastUpdate, games: [r.matchId] }) + picks +
+    (['finished','listed'].includes(r.status) ? toggleScores() : '') + lineup + recentMeetings({ team: r.teamAId, leagueId: r.leagueId, opponent: r.teamBId || null, before: r.time || r.lastUpdate, games: [r.matchId] }) + picks +
     (r.leagueId && r.leagueNodeId
       ? '<p><a href="#league/' +
         Number(r.leagueId) +

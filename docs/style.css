@@ -1004,7 +1004,7 @@ td {
 .bracket-card > span + span {
   border-top: 1px solid var(--black);
 }
-.bracket-card .won {
+.bracket-card[data-revealed='true'] .won {
   color: #fff;
   background: #303237;
 }
@@ -1813,8 +1813,7 @@ dialog input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.table-status,
-.row-score {
+.table-status {
   height: 38px;
   display: inline-flex;
   align-items: center;
@@ -1824,9 +1823,67 @@ dialog input {
   color: inherit;
   font: inherit;
 }
+.row-score {
+  max-width: 100%;
+  min-height: 24px;
+  padding: 2px 7px;
+  border: 1px solid #656970;
+  border-radius: 4px;
+  color: #d0d3d8;
+  font: 600 11px/15px var(--heading);
+}
+.row-score[aria-pressed='true'] {
+  color: white;
+  font-variant-numeric: tabular-nums;
+}
 .row-score:hover {
   color: white;
-  text-decoration: underline;
+  border-color: white;
+}
+.in-play-score {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.in-play-score b {
+  color: white;
+  font: 700 15px/17px var(--heading);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.in-play-score .play-badge,
+.bracket-card .play-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: #34383d;
+  color: #e1e3e5;
+  font: 700 9px/12px var(--heading);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.play-badge.is-live {
+  background: #174637;
+  color: #91f0be;
+}
+.play-badge.is-live::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.archive-match-table .match-row:has(.is-live) {
+  background: #192b25;
+  box-shadow: inset 3px 0 #79dda4;
+}
+.series-score .in-play-score b {
+  font-size: clamp(18px, 2.2vw, 30px);
+  line-height: 1.2;
 }
 .archive-match-table .live {
   color: var(--red);
@@ -2233,11 +2290,33 @@ dialog input {
   background: var(--red);
   font-weight: bold;
 }
-.bracket-card .won {
-  color: white;
+.bracket-card[data-revealed='false'] i span {
+  display: none;
+}
+.bracket-card[data-revealed='false'] i::after {
+  content: '–';
+}
+.bracket-card.in-play {
+  border-left: 3px solid #879096;
+}
+.bracket-card.in-play:has(.is-live) {
+  border-left-color: #79dda4;
+}
+.bracket-card.in-play i {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.bracket-card .play-badge {
+  margin-left: auto;
+}
+.bracket-card .play-badge + i {
+  margin-left: 0;
 }
 .bracket-card b {
   font: 14px/20px var(--body);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .grid-commands {
   position: absolute;
