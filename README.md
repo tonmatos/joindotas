@@ -1,12 +1,12 @@
 # joindotas
 
-[Open the full site](https://tonmatos.github.io/joindotas/). Version 0.4.14, published edition for 2026-11-29 (America/Bogota).
+[Open the full site](https://tonmatos.github.io/joindotas/). Version 0.4.15, published edition for 2026-11-29 (America/Bogota).
 
 An independent, noncommercial reconstruction of joinDOTA’s 2019–2022 website. The original application powers the home page, matchticker, search, filters, tournament brackets, draft and scoreboard views, player and team profiles, hero directory and rankings. The [Archive](https://tonmatos.github.io/joindotas/archive/) holds the dated historical editions, separate from current news, matches and events. Completed match results stay behind score-reveal controls. It uses licensed editorial images and open fonts. [Credits](https://tonmatos.github.io/joindotas/credits/)
 
 OpenDota and Spectate supply current matches from the browser. Valve publishes the regional player boards, brackets and additional map records. GitHub Pages publishes checked copies of those records on an hourly schedule, with their observation times. OpenDota supplies team ratings. The team ranking view also links to E-Rankings’ monthly standings. The additional datdota lobby listing opens on its publisher’s website.
 
-Brackets show the published map wins beside each team, including zero at the start of a series. The match list shows a live series once and keeps completed results behind its “Show result” controls. Open Match details to compare both teams, then inspect each recorded map’s picks, bans, draft order and scoreboard where published. The live indicator changes to “Last score” when an observation expires.
+Brackets show the published map wins beside each team, including zero at the start of a series. The match list shows a live series once and keeps completed results behind its “Show result” controls. Open Match details to compare both teams, then inspect each recorded map’s picks, bans, draft order and scoreboard where published. Saved fixture links also resolve to the completed series or map once a source identifies it. The live indicator changes to “Last score” when an observation expires.
 
 The match list, bracket and map detail use results matched by game and team identity. Each of Valve, OpenDota and Spectate contributes one report per map. Agreement resolves the winner, an identified Valve result breaks a tie, and an unresolved conflict leaves the winner pending. BLAST’s official series results also match playoff rounds by organizer team IDs. A brief feed outage can retain the last live heartbeat for up to five minutes. The homepage prioritizes named, scored series within each day.
 
