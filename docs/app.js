@@ -22,7 +22,7 @@ import {
   matchWidget,
   matchColumns,
   matchFeedNotes,
-  fixtureView,
+  fixtureView, completedFixture,
   tickerFilter,
   tickerClick,
   indexMatchSeries, expireLeagueChecks, feedHref,
@@ -36,9 +36,9 @@ import {
   currentTeamView, historicalProfile,
   heroView, refreshHeroes
 } from './profiles.js';
-import { leagueView, remoteGameView, calendarView, currentPlayerView, checkedSeriesView, checkedQualifierView } from './other-events.js';
+import { leagueView, remoteGameView, fillSeriesGames, calendarView, currentPlayerView, checkedSeriesView, checkedQualifierView } from './other-events.js';
 
-import { coveragesView, coverageResults, coverageFilter, loadMarchArchive, historyView } from './listings.js';
+import { archiveView, coveragesView, coverageResults, coverageFilter, loadMarchArchive, historyView } from './listings.js';
 import { openQualifierGrid } from './event-page.js';
 import { relativeTime, setRevealed, resetRevealed } from './match-list.js';
 import { rememberLeague } from './team-history.js';
@@ -91,38 +91,21 @@ const sources = [
   ['Spectate Esports · Tier-one tournament calendar', 'https://spectateesports.live/calendar']
 ];
 const topNav = [
+  ['News', '#news', []],
   ['Matches', '#matches', []],
-  [
-    'Events',
-    '#coverages',
-    [
-      ['Coverages', '#coverages'],
-      ['The International 2019', '#event/overview'],
-      ['The International 2021', '#league/13256'],
-      ['TI9 play-off', '#event/bracket'],
-      ['Streams', 'https://web.archive.org/web/20211014085358/https://www.joindota.com/livestreams']
-    ]
-  ],
-  [
-    'Content',
-    '#home',
-    [
-      ['News', '#home'],
-      ['Heroes', '#heroes'],
-      ['Videos', 'https://web.archive.org/web/20211014081221/https://www.joindota.com/vods']
-    ]
-  ],
+  ['Events', '#coverages', []],
   [
     'Rankings',
     '#rankings/players',
     [
       ['Player rankings', '#rankings/players'],
       ['Team rankings', '#rankings/teams'],
-      ['Tournament players', '#players'],
-      ['Tournament teams', '#teams']
+      ['Players', '#players'],
+      ['Teams', '#teams']
     ]
   ],
-  ['Forums', historyBase + 'forums', [['Forum archive', historyBase + 'forums']]]
+  ['Heroes', '#heroes', []],
+  ['Archive', '#archive', []]
 ];
 function shell() {
   const social = [
@@ -130,11 +113,10 @@ function shell() {
     ['twitter', 'https://twitter.com/joinDOTA'],
     ['instagram', 'https://www.instagram.com/joindota/'],
     ['youtube', 'https://www.youtube.com/user/joinDOTA'],
-    ['twitch', 'https://www.twitch.tv/joindota'],
-    ['discord', 'https://web.archive.org/web/20211014083221/https://www.joindota.com/forums']
+    ['twitch', 'https://www.twitch.tv/joindota']
   ];
   $('#masthead').innerHTML =
-    '<div class="head-inner"><button class="mobile-menu" data-menu aria-expanded="false" aria-controls="top-nav" aria-label="Open navigation">' +
+    '<div class="head-inner"><button class="mobile-menu" data-menu aria-expanded="false" aria-controls="top-nav" aria-label="Main menu">' +
     icon('menu') +
     '</button><a class="brand" href="#home" aria-label="joindotas home"><span class="wordmark">join<b>DOTA</b><small>s</small></span></a><nav id="top-nav" class="top-nav" aria-label="Main navigation">' +
     topNav
@@ -158,7 +140,7 @@ function shell() {
           '<a href="' +
           e(u) +
           '" target="_blank" rel="noopener noreferrer" aria-label="' +
-          (n === 'discord' ? 'Archived joinDOTA community' : 'joinDOTA on ' + e(n)) +
+          'joinDOTA on ' + e(n) +
           '">' +
           icon(n) +
           '</a>'
@@ -166,7 +148,7 @@ function shell() {
       .join('') +
     '</div></div>';
   $('#footer').innerHTML =
-    '<div class="foot-inner"><a href="#home" aria-label="joindotas home"><span class="wordmark">join<b>DOTA</b><small>s</small></span></a><nav aria-label="Footer"><a href="#matches">Matches</a><a href="#coverages">Coverages</a><a href="#rankings/teams">Team rankings</a><a href="#rankings/players">Player rankings</a><a href="#heroes">Heroes</a><a href="#sources">Sources & credits</a><a href="directory/">Page index</a><button class="subtle" data-settings>Time settings</button></nav><p>Independent public edition of the joinDOTA reconstruction. Dota 2 is a trademark of Valve. <span id="release-version"></span></p></div>';
+    '<div class="foot-inner"><a href="#home" aria-label="joindotas home"><span class="wordmark">join<b>DOTA</b><small>s</small></span></a><nav aria-label="Footer"><a href="#news">News</a><a href="#archive">Archive</a><a href="#matches">Matches</a><a href="#coverages">Coverages</a><a href="#rankings/teams">Team rankings</a><a href="#rankings/players">Player rankings</a><a href="#heroes">Heroes</a><a href="#sources">Sources & credits</a><a href="directory/">Page index</a><button class="subtle" data-settings>Time settings</button></nav><p>Independent public edition of the joinDOTA reconstruction. Dota 2 is a trademark of Valve. <span id="release-version"></span></p></div>';
   tick();
 }
 function parts() {
@@ -211,10 +193,14 @@ async function render({ navigate = false } = {}) {
   let html;
   try {
     switch (page) {
+      case 'archive':
+        html = archiveView();
+        break;
       case 'home':
       case 'news':
         await catalog('news');
-        html = homeView();
+        html = page === 'home' ? homeView() : '<h1>Dota 2 news</h1><div class="news-page"><div id="features">' +
+          feature() + '</div><section id="official-news">' + officialNews(true) + '</section></div>';
         break;
       case 'story':
         html = storyView();
@@ -222,9 +208,13 @@ async function render({ navigate = false } = {}) {
       case 'matches':
         html = matchesView(a);
         break;
-      case 'fixture':
-        html = fixtureView(a);
+      case 'fixture': {
+        const finished = completedFixture(a);
+        if (finished?.matchId) html = await remoteGameView(finished.matchId, finished.leagueId);
+        else if (finished?.leagueNodeId) html = await leagueView(finished.leagueId, 'series', finished.leagueNodeId);
+        else html = fixtureView(a);
         break;
+      }
       case 'event':
         html = eventView(a || 'overview', b);
         break;
@@ -271,7 +261,7 @@ async function render({ navigate = false } = {}) {
         html = calendarView(a, b);
         break;
       case 'league':
-        if (Number(a) === state.tour.leagueId) {
+        if (Number(a) === state.tour.leagueId && b !== 'series') {
           if (b === 'team') html = await historicalProfile('team',c);
           else if (b === 'player') html = await historicalProfile('player',c);
           else html = eventView(b || 'overview', c);
@@ -316,7 +306,9 @@ async function render({ navigate = false } = {}) {
   if (token !== epoch) return;
   if (sameView && page === 'league' && html === lastLeagueHTML) return;
   lastLeagueHTML = page === 'league' ? html : null;
-  const disclosures = sameView ? Array.from(main.querySelectorAll('details'), el => el.open) : [];
+  const disclosures = sameView ? Array.from(main.querySelectorAll('details:not([data-series-game] details)'), el => el.open) : [];
+  const mapDisclosures = new Map(sameView ? Array.from(main.querySelectorAll('[data-series-game] details'), el =>
+    [el.closest('[data-series-game]').dataset.seriesGame + '/' + el.className, el.open]) : []);
   const viewportY = window.scrollY;
   const boards = sameView ? Array.from(main.querySelectorAll('.bracket-scroll'), el => ({
     x: el.scrollLeft, zoom: el.firstElementChild.style.zoom,
@@ -327,6 +319,7 @@ async function render({ navigate = false } = {}) {
     ['data-node', 'data-row-score', 'data-bracket-fit', 'data-zoom'].find(key => focused.hasAttribute(key));
   main.innerHTML = html;
   main.dataset.route = route;
+  fillSeriesGames(main, mapDisclosures);
   if (sameView) {
     const details = main.querySelectorAll('details');
     disclosures.forEach((open, i) => {
@@ -348,16 +341,23 @@ async function render({ navigate = false } = {}) {
     if (focusKey) main.querySelector('[' + focusKey + '="' + CSS.escape(focused.getAttribute(focusKey)) + '"]')?.focus({preventScroll: true});
     window.scrollTo(0, viewportY);
   }
-  nav
-    ?.querySelectorAll(':scope > div > a')
-    .forEach((a) =>
-      a.classList.toggle(
-        'nav-current',
-        (a.dataset.appRoute === 'matches' && page === 'matches') ||
-        (a.dataset.appRoute === 'rankings/players' && page === 'rankings') ||
-        (a.dataset.appRoute === 'coverages' && ['coverages', 'event', 'league', 'qualifier', 'history'].includes(page))
-      )
-    );
+  const archiveId = page === 'game' ? Number(b) : Number(a);
+  const pastLeague = archiveId === 10749 || state.archiveLeagues.some(league =>
+    league.id === archiveId && league.endTime && league.endTime * 1000 < Date.now());
+  const archived = ['archive', 'event', 'series', 'history', 'story', 'team', 'player'].includes(page) ||
+    (['matches', 'coverages'].includes(page) && a) ||
+    (['league','qualifier','teams','players','game'].includes(page) && pastLeague) ||
+    (['teams', 'players'].includes(page) && a?.startsWith('march-')) ||
+    (page === 'game' && state.games.has(Number(a)));
+  const section = archived ? 'archive' : ['league', 'calendar', 'qualifier'].includes(page) ? 'coverages' :
+    ['fixture', 'game'].includes(page) ? 'matches' : ['rankings','teams','players','proteam','proplayer'].includes(page) ?
+      'rankings/players' : page === 'hero' ? 'heroes' : page;
+  for (const link of nav.querySelectorAll(':scope > div > a')) {
+    const selected = link.dataset.appRoute === section;
+    link.classList.toggle('nav-current', selected);
+    if (selected) link.setAttribute('aria-current', link.dataset.appRoute === currentRoute() ? 'page' : 'location');
+    else link.removeAttribute('aria-current');
+  }
   setPageMetadata(currentRoute(), main.querySelector('h1')?.textContent);
   if (navigate) main.focus({ preventScroll: true });
   if (!sameView && page === 'series' && b)
@@ -413,6 +413,8 @@ function settingsPanel() {
 function searchResults(q) {
   const items = [
     ['Matchticker', 'Matches', '#matches'],
+    ['News', 'Valve announcements', '#news'],
+    ['Archive', 'Historical editions', '#archive'],
     ['Play-off bracket', 'TI9', '#event/bracket'],
     ['The International 2019', 'Coverage', '#event/overview'],
     ['The International 2021', 'Coverage', '#league/13256'],
@@ -553,11 +555,9 @@ async function refreshCatalogViews(run) {
     if (page === 'hero') return render();
     const container = key === 'news' ? $('#official-news') : $('#directory-list');
     if (!container) return;
-    replaceCatalogLinks(container, key === 'news' ? officialNews() : directoryContent(page), $('#directory-search'));
+    replaceCatalogLinks(container, key === 'news' ? officialNews(page === 'news') : directoryContent(page), $('#directory-search'));
     if (key === 'news' && $('#features')) {
-      const focused = $('#features').contains(document.activeElement);
-      $('#features').innerHTML = feature();
-      if (focused) $('#features [aria-pressed="true"]')?.focus({preventScroll:true});
+      replaceCatalogLinks($('#features'), feature(), $('#content'));
     }
     marker.dataset.digest = digest;
   }
@@ -723,7 +723,7 @@ function bindInteractions() {
       return;
     }
     if (hit.tagName === 'A') {
-      if (hit.hash && hit.href === location.href) {
+      if (hit.dataset.appRoute && hit.href === location.href) {
         panel.close();
         $('#top-nav').classList.remove('open');
         $('[data-menu]').setAttribute('aria-expanded', 'false');
@@ -888,6 +888,13 @@ function bindInteractions() {
         edge.classList.add('selected');
   };
   for (const event of ['pointerover', 'focusin']) document.addEventListener(event, highlight);
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || ev.isComposing || panel.open || !$('#top-nav').classList.contains('open')) return;
+    $('#top-nav').classList.remove('open');
+    const menu = $('[data-menu]');
+    menu.setAttribute('aria-expanded', 'false');
+    menu.focus();
+  });
   panel.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape' && !ev.isComposing) {
       ev.preventDefault();
@@ -943,7 +950,7 @@ async function start() {
       data('march-2022').catch(() => ({ matches: [], coverages: [] })),
       data('featured-games').catch(() => ({ games: {} })),
       data('release'),
-      data('league-20208'),
+      loadLeague(20208, [], [], false),
       data('tiers'),
       data('rosters').catch(() => ({ leagues: {} })),
       data('march-rosters'),
@@ -952,6 +959,7 @@ async function start() {
       loadTeamMarks(), data('rankings').catch(() => null), organizer('blast')
     ]);
     state.teamCoverage = teamCoverage;
+    state.archiveLeagues = [...history, featuredLeague];
     for (const league of history) rememberLeague(league);
     state.extras = extras;
     loadTiers(tiers);
@@ -960,7 +968,7 @@ async function start() {
     state.featured = featured;
     $('#release-version').textContent = 'v' + release.version + ' · ' + release.date;
     indexArchive(tour, heroes);
-    const featuredResults = reconcileSeriesGames({ ...featuredLeague, state: 'snapshot' }, resultMaps(feeds));
+    const featuredResults = reconcileSeriesGames(featuredLeague, resultMaps(feeds));
     rememberLeague(featuredResults);
     indexMatchSeries(featuredResults);
     state.feeds = feeds;
@@ -969,10 +977,12 @@ async function start() {
     refresh();
   } catch (failure) {
     console.error('Startup failed', failure);
+    const headlines = $('#news-snapshot');
     $('#content').innerHTML =
       '<h1>Unable to load tournament data</h1>' +
       empty('The site could not download the tournament records.') +
       '<button class="btn" type="button" id="retry-startup">Retry loading this page</button>';
+    if (headlines) $('#content').append(headlines);
     $('#retry-startup').addEventListener('click', () => location.reload());
   }
 }

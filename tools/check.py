@@ -4,12 +4,14 @@ import json
 import re
 from html.parser import HTMLParser
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
-from refresh import complete_lineup, opendota_scoreboard
-from catalogs import BLAST_ID, latest_patch, merge_news, news, steam_logo
+from urllib.parse import urljoin
+from pages import ORIGIN as BASE
+from refresh import complete_lineup, has_saved_draft, opendota_scoreboard, verified_draft
+from catalogs import BLAST_ID, latest_patch, merge_news, news, rss_news, steam_logo
 
 SITE=Path(__file__).resolve().parents[1]/'docs'
-BASE='https://tonmatos.github.io/joindotas/'
 
 
 class Head(HTMLParser):
@@ -33,6 +35,14 @@ def check_scoreboard_fallback():
                   scoreB=raw['dire_score'], winner='A' if raw['radiant_win'] else 'B')
     valid = opendota_scoreboard(raw,result,raw['start_time']+raw['duration'])
     assert len(valid['players']) == 10 and len(valid['picks_bans']) == len(raw['picks_bans'])
+    wrong_side = [dict(p,team=1-p['team']) if p['is_pick'] else p for p in raw['picks_bans']]
+    assert not verified_draft(wrong_side, raw['players'])
+    with TemporaryDirectory() as folder:
+        path = Path(folder)/'board.json'
+        routes = {'/api/opendota-game/'+str(raw['match_id']): {'file':path.name}}
+        for draft, expected in ((None,False), (wrong_side,False), (valid['picks_bans'],True)):
+            path.write_text(json.dumps(dict(valid,picks_bans=draft)),encoding='utf-8')
+            assert has_saved_draft(raw['match_id'],raw['leagueid'],routes,path.parent) is expected
     for bad in (None, dict(raw,players=raw['players'][:-1]), dict(raw,leagueid=1), dict(raw,dire_score=raw['dire_score']+1)):
         try:
             opendota_scoreboard(bad,result,valid['statsChecked'])
@@ -46,6 +56,16 @@ def main():
     event = {'gid':'40','appid':570,'announcement_body':{'gid':'41','clanid':'3703047','headline':'Update','posttime':10}}
     # Steam's /view/ route takes the event ID. The announcement body has a separate ID.
     assert news({'events':[event]}, 11)[0]['url'].endswith('/view/40')
+    rss = '''<rss><channel><item><title>Update</title><link>https://store.steampowered.com/news/app/570/view/40</link>
+        <pubDate>Thu, 01 Jan 1970 00:00:10 GMT</pubDate><description>&lt;p&gt;First sentence. More text.&lt;/p&gt;</description>
+        </item></channel></rss>'''
+    assert rss_news(rss, 11) == [dict(news({'events':[event]}, 11)[0], excerpt='First sentence.')]
+    for invalid in [rss.replace('/570/', '/571/'), rss.replace('00:00:10','00:01:10')]:
+        try:
+            rss_news(invalid, 11)
+        except ValueError:
+            continue
+        raise AssertionError('Accepted the wrong app or a future announcement')
     patch = latest_patch({'success':True,'patches':[{'patch_number':'7.42a','patch_timestamp':10},
                         {'patch_number':'7.42b','patch_timestamp':20}]}, 11)
     assert patch['patch'] == '7.42a'
@@ -63,6 +83,11 @@ def main():
             assert str(value['info']['league_id'])==route.rsplit('/',1)[1]
         if route.startswith('/api/valve-game/'):
             assert str(value['match_id'])==route.rsplit('/',1)[1] and len(value['players'])==10
+            if value.get('picks_bans'):
+                assert value['picks_bans'] == verified_draft(value['picks_bans'],value['players'])
+                assert any(s.get('fields')=='draft' and s.get('checked',0)>0 and s.get('url')==
+                           'https://spectateesports.live/api/tournaments?mode=match-stats&id='+str(value['match_id'])
+                           for s in value.get('supplements',[]))
         if route.startswith('/api/opendota-game/'):
             gid = route.rsplit('/',1)[1]
             assert str(value['match_id']) == gid and value['statsChecked'] == entry['asOf']
@@ -123,7 +148,7 @@ def main():
     for url in urls:
         assert url.startswith(BASE)
         path=SITE/url.removeprefix(BASE)/'index.html';head=Head();head.feed(path.read_text(encoding='utf-8'))
-        assert head.canonical==url and head.heading and not head.noindex,path
+        assert head.canonical and urljoin(url,head.canonical)==url and head.heading and not head.noindex,path
     assert not any(p.suffix.lower() in ('.zip','.sqlite','.env','.pyw','.toml') or p.name=='.git' for p in SITE.rglob('*'))
     print(f'{len(urls)} crawlable pages, {len(manifest)} validated source records, 5 boards, complete archive counts passed.')
 

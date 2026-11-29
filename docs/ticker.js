@@ -2,6 +2,7 @@ import { additionalLobbyRecords, roundKey } from './league.js';
 import { knownCatalog, newsImage, officialNews } from './catalogs.js';
 import { resultMaps } from './feeds.js';
 import { recentMeetings } from './team-history.js';
+import { draftSide, seriesGameCards } from './coverage.js';
 import { mapPlayer, eventRoster, lineupPair, playerImage } from './rosters.js';
 import { eventDates, eventExtra, tournamentBanner } from './event-page.js';
 import {
@@ -29,54 +30,6 @@ import {
 import { crest, entryTeam, inPlay, inPlayScore, matchPane, matchResult, matchTable, modeButtons, playBadge, scoreSwitch } from './match-list.js';
 import { rowTier, sameTournament, tierControl, tierFor, matchesTier } from './tiers.js';
 
-const stories = [
-  {
-    title: 'Team Spirit’s championship in Bucharest',
-    text: 'From the Eastern Europe qualifier to a five-game grand final against PSG.LGD, Team Spirit went all the way in Bucharest and claimed their first Aegis.',
-    image: 'spirit.webp',
-    alt: 'Team Spirit’s Miposhka, pictured in 2024',
-    action: 'Read more',
-    href: '#story/ti10',
-    date: '17 Oct 2021'
-  },
-  {
-    title: 'OG lift the Aegis again in Shanghai',
-    text: 'Four games against Team Liquid decided The International 2019. Revisit the grand final, from the opening bans to the last picks.',
-    image: 'celebration.webp',
-    alt: 'The arena during The International 2019 in Shanghai',
-    action: 'Match details',
-    href: '#series/gf-1',
-    date: '25 Aug 2019'
-  },
-  {
-    title: 'The International 2019',
-    text: 'Eighteen teams met in Shanghai. Follow the field from the two groups to the last series at Mercedes-Benz Arena.',
-    image: 'champions.webp',
-    alt: 'The arena floor and audience at the TI9 grand final',
-    action: 'Event coverage',
-    href: '#event/overview',
-    date: '15–25 Aug 2019'
-  },
-  {
-    title: 'The road through the play-offs',
-    text: 'Follow the upper and lower brackets. Select a series to see where the teams came from and which side advanced.',
-    image: 'aegis.webp',
-    alt: 'The Aegis of Champions on display at The International 2018',
-    action: 'View bracket',
-    href: '#event/bracket',
-    date: '20–25 Aug 2019'
-  },
-  {
-    title: 'The players of TI9',
-    text: 'Explore the lineups in Shanghai, each player’s most-picked heroes and the games they played.',
-    image: 'arena.webp',
-    alt: 'The main event arena in Shanghai',
-    action: 'View players',
-    href: '#players',
-    date: 'August 2019'
-  }
-];
-let slide = 0;
 export const tickerFilter = {
   from: '',
   to: '',
@@ -149,6 +102,7 @@ function liveRows(completed = completedMaps(), individualMaps = false) {
       parent['team'+first+'Id'] ||= game.teamAId;
       parent['team'+second+'Id'] ||= game.teamBId;
       parent.players = game.players;
+      parent.currentMapId ||= game.matchId;
       parent.lineups = { [first]:game.players.filter(p => p.side === 'A'),
         [second]:game.players.filter(p => p.side === 'B') };
     }
@@ -353,17 +307,18 @@ function feedTime(row) {
   return '<strong>' + e(state.scores ? matchResult(row) || 'Finished' : 'vs.') + '</strong>';
 }
 function liveScorecard(row) {
-  const series = row.scoreType === 'series';
   const stage = [row.stage, row.format && row.format.toUpperCase(), row.currentGame && 'Game ' + row.currentGame].filter(Boolean).join(' · ');
+  const score = row.scoreType === 'series' && row.scoreA != null && row.scoreB != null
+    ? '<span class="sr-only">Series score </span>' + e(row.scoreA) + ' : ' + e(row.scoreB) : 'vs.';
   return '<a class="live-scorecard" href="' + e(feedHref(row)) + '"><div class="scorecard-event">' +
-    playBadge(row) + '<span>' + e(row.league) + '</span></div>' +
+    playBadge(row) + '<span>' + e(row.league) + '</span></div><div class="scorecard-versus">' +
     ['A','B'].map(side => {
       const team = entryTeam(row, side);
       const lineup = row.lineups?.[side] || (row.status === 'live' && row.players?.filter(p => p.side === side)) || [];
       return '<div class="scorecard-team">' + crest(team, 'mark', true) + '<strong>' + e(team.name) +
-        '</strong><span class="scorecard-lineup"' + (lineup.length ? ' role="img" aria-label="' + e(lineup.map(p=>p.name).join(', ')) + '"' : '') + '>' + lineup.slice(0,5).map(p => playerImage(p, true)).join('') +
-        '</span>' + (series ? '<b>' + e(row['score'+side] ?? '–') + '</b>' : '') + '</div>';
-    }).join('') + (stage ? '<small>' + icon('bracket') + e(stage) + '</small>' : '') + '</a>';
+        '</strong>' + (lineup.length ? '<span class="scorecard-lineup" role="img" aria-label="' + e(lineup.map(p=>p.name).join(', ')) + '">' +
+          lineup.slice(0,5).map(p => playerImage(p, true)).join('') + '</span>' : '') + '</div>';
+    }).join('<b class="scorecard-score">' + score + '</b>') + '</div>' + (stage ? '<small>' + icon('bracket') + e(stage) + '</small>' : '') + '</a>';
 }
 export function matchWidget() {
   const feeds = state.feeds || {};
@@ -415,91 +370,20 @@ export function matchWidget() {
   );
 }
 export function feature() {
-  const news = knownCatalog('news')?.data.rows[0];
-  const slides = news ? [news, ...stories] : stories;
-  const item = slides[slide] || slides[0];
-  const current = item === news;
-  const controls = '<div class="slider-bars" aria-label="Choose featured story">' + slides.map((s,i) =>
-    '<button type="button" aria-label="' + e(s.title) + '" aria-pressed="' + (s === item) + '" data-slide="' + i + '"></button>').join('') + '</div>';
-  if (current) {
-    const url = item.patch ? 'https://www.dota2.com/patches/' + encodeURIComponent(item.patch) : item.url;
-    const heroes = item.changes?.heroes || [];
-    const details = item.changes ? [heroes.length + ' heroes', item.changes.items + ' items'].join(' · ') : '';
-    return '<article class="current-feature"><a class="current-feature-art" href="' + e(url) + '" aria-label="' + e(item.title) + '">' +
-      newsImage(item,true) + '</a>' +
-      '<div class="current-feature-copy"><small>' + icon(item.patch ? 'patch' : 'content') + 'Valve · ' +
-      e(stamp(item.posted,'date')) + '</small><h2><a href="' + e(url) + '">' + e(item.title) + '</a></h2>' +
-      (details ? '<div class="patch-changes"><span class="patch-heroes">' + heroes.slice(0,4).map(id =>
-        heroPic(id, state.hero.get(id)?.name || '')).join('') + '</span>' + e(details) + '</div>' : '') +
-      '<a class="feature-action" href="' + e(url) + '">' + (item.patch ? 'Read patch notes' : 'Read announcement') +
-      icon('next') + '</a></div></article>' + controls;
-  }
-  return (
-    '<div class="feature" aria-roledescription="carousel" aria-label="Featured coverage"><a class="feature-art" href="' +
-    item.href +
-    '"><img src="' +
-    art(item.image) +
-    '" alt="' +
-    e(item.alt) +
-    '"></a><div class="feature-copy"><div class="meta">From the archive · ' +
-    e(item.date) +
-    '</div><h2><a href="' +
-    item.href +
-    '">' +
-    e(item.title) +
-    '</a></h2><p>' +
-    e(item.text) +
-    '</p><a class="btn" href="' +
-    item.href +
-    '">' +
-    e(item.action) +
-    '</a></div></div>' + controls
-  );
+  const item = knownCatalog('news')?.data.rows[0];
+  if (!item) return '';
+  const heroes = item.changes?.heroes || [];
+  const details = item.changes ? [heroes.length + ' heroes', item.changes.items + ' items'].join(' · ') : '';
+  const url = item.patch ? 'https://www.dota2.com/patches/' + encodeURIComponent(item.patch) : item.url;
+  return '<article class="current-feature"><div class="current-feature-art">' + newsImage(item,true) + '</div>' +
+    '<div class="current-feature-copy"><small>' + icon(item.patch ? 'patch' : 'content') + 'Valve · ' +
+    e(stamp(item.posted,'date')) + '</small><h2><a href="' + e(item.url) + '">' + e(item.title) + '</a></h2>' +
+    (details ? '<div class="patch-changes"><span class="patch-heroes">' + heroes.slice(0,4).map(id =>
+      heroPic(id, state.hero.get(id)?.name || '')).join('') + '</span>' + e(details) + '</div>' :
+      item.excerpt ? '<p>' + e(item.excerpt) + '</p>' : '') +
+    '<a class="feature-action" href="' + e(url) + '">' + (item.patch ? 'Read patch notes' : 'Read announcement') +
+    icon('next') + '</a></div></article>';
 }
-const tiles = [
-  {
-    title: 'The post-TI roster shuffle begins',
-    img: 'shuffle.webp',
-    desc: 'The joinDOTA newsroom tracked the roster changes ahead of the next DPC season.',
-    cta: 'Read archived article',
-    url: 'https://web.archive.org/web/20211022002950/https://www.joindota.com/news/134906-post-ti-roster-shuffle-teams-prepare-for-next-dpc-season'
-  },
-  {
-    title: 'Team Spirit celebrate their TI10 victory',
-    img: 'spirit-post.webp',
-    desc: 'Revisit the teams and series from the Bucharest championship.',
-    cta: 'TI10 coverage',
-    url: '#league/13256'
-  },
-  {
-    title: 'The International 2019',
-    img: 'champions.webp',
-    desc: 'Teams, standings and match times from Shanghai.',
-    cta: 'Event coverage',
-    url: '#event/overview'
-  },
-  {
-    title: 'Play-off bracket',
-    img: 'aegis.webp',
-    desc: 'Upper bracket, lower bracket and grand final.',
-    cta: 'View bracket',
-    url: '#event/bracket'
-  },
-  {
-    title: 'Teams and players',
-    img: 'arena.webp',
-    desc: 'The tournament rosters and their signature heroes.',
-    cta: 'Team profiles',
-    url: '#teams'
-  },
-  {
-    title: 'Hero picks and bans',
-    img: 'ti9.webp',
-    desc: 'Drafts, portraits and appearances across the event.',
-    cta: 'Hero profiles',
-    url: '#heroes'
-  }
-];
 export function homeEvents() {
   const today = dateKey(Date.now() / 1000);
   const scheduled = new Map((state.feeds?.upcoming?.events || []).map(ev => [ev.leagueId || ev.name, ev]));
@@ -515,8 +399,8 @@ export function homeEvents() {
       return [name, eventDates(ev.startDate, ev.endDate), tournamentBanner(name, item?.banner),
         ev.leagueId ? '#league/' + Number(ev.leagueId) : '#calendar/' + encodeURIComponent(ev.name)];
     });
-  if (!cards.length) cards.push(['The International 2019','TI9 · Shanghai',art('event-banner.webp'),'#event/overview'],
-    ['The International 2021','TI10 · Bucharest',art('ti10-venue.webp'),'#league/13256']);
+  if (!cards.length) return sect('Events') + empty('No upcoming tournaments in the published schedule.') +
+    '<a class="outline-link" href="#coverages">Go to events</a>';
   return sect('Events') + '<div class="split">' + cards.map(([name,dates,img,url]) =>
     '<a class="event-card home-event" href="' + e(url) + '">' + (img ? '<img data-event-art src="' + e(img) +
     '" alt="" loading="lazy">' : '') + '<div class="box"><h3>' + e(name) + '</h3><small>' + icon('start') + ' ' +
@@ -545,84 +429,28 @@ export function homeRosters() {
   return '';
 }
 export function homeView() {
-  const watch =
-    sect('Livestreams & VoDs') +
-    '<div class="split"><div class="box"><h3>Livestreams</h3><p>' +
-    external('https://www.twitch.tv/dota2ti', 'The International · Dota 2') +
-    '</p>' +
-    external('https://www.twitch.tv/blastdota', 'BLAST Dota') +
-    '</div><div class="box"><h3>VoDs</h3><p>' +
-    external('https://www.youtube.com/watch?v=ceQ2XFS1tUo', 'True Sight · The International 2019 Finals') +
-    '</p>' +
-    external(
-      'https://web.archive.org/web/20211014081221/https://www.joindota.com/vods',
-      'The joinDOTA video archive'
-    ) +
-    '</div></div>';
-  const community =
-    sect('Forums') +
-    '<div class="split"><div class="box"><h3>Teams and players</h3>' +
-    external(
-      'https://web.archive.org/web/20211024165734/https://www.joindota.com/forums/701-competitive-dota/705-teams-and-players/221545-navi-discussion-thread',
-      'Na’Vi discussion thread'
-    ) +
-    '</div><div class="box"><h3>Forum archive</h3>' +
-    external(
-      'https://web.archive.org/web/20211014083221/https://www.joindota.com/forums',
-      'Browse the October 2021 forums'
-    ) +
-    '</div></div>' +
-    sect('Rankings') +
-    '<div class="split"><a class="box" href="#rankings/players">' +
-    icon('player') +
-    ' Player rankings</a><a class="box" href="#rankings/teams">' +
-    icon('team') +
-    ' Team rankings</a></div>';
   return (
-    '<h1 class="sr-only">joinDOTA Home Page</h1>' +
+    '<h1 class="sr-only">joindotas · Dota 2 news and matches</h1>' +
     '<div class="home-grid home-lead"><div id="features">' +
     feature() +
     '</div><div id="home-ticker">' +
     matchWidget() +
     '</div><section id="official-news">' + officialNews() + '</section><div class="home-coverage-more"><section id="home-rosters">' +
-    homeRosters() + '</section><details class="archive-features"><summary>From the archive</summary><div class="tiles">' +
-    tiles
-      .map(
-        (t) =>
-          '<article class="news-tile"><a href="' +
-          t.url +
-          '"><img src="' +
-          art(t.img) +
-          '" alt="" loading="lazy"><h3>' +
-          e(t.title) +
-          '</h3></a><p>' +
-          e(t.desc) +
-          '</p><a class="tile-link" href="' +
-          t.url +
-          '">' +
-          e(t.cta) +
-          '</a></article>'
-      )
-      .join('') +
-    '</div></details></div></div>' +
+    homeRosters() + '</section></div></div>' +
     '<section id="home-events">' + homeEvents() + '</section>' +
-    watch +
-    community
+    sect('Livestreams') + '<div class="split"><div class="box">' +
+    external('https://www.twitch.tv/dota2ti', 'The International · Dota 2') + '</div><div class="box">' +
+    external('https://www.twitch.tv/blastdota', 'BLAST Dota') + '</div></div>'
   );
 }
 export function storyView() {
-  const s = stories[0],
-    original =
+  const original =
       'https://web.archive.org/web/20211022011936/https://www.joindota.com/news/134758-team-spirit-are-the-winners-of-the-international-2021';
   return (
-    crumb([['News', '#home'], ['The International 2021']]) +
-    '<h1>' +
-    e(s.title) +
-    '</h1><div class="detail-columns"><article class="event-card"><img src="' +
-    art(s.image) +
-    '" alt="' +
-    e(s.alt) +
-    '"><div class="box"><p class="meta">17 October 2021 · Bucharest</p><p>Team Spirit beat PSG.LGD 3–2 in the grand final. Spirit took the first two games, PSG.LGD levelled the series, and the deciding game gave Spirit the Aegis of Champions.</p><p><a class="btn" href="#league/13256">Explore the tournament</a></p><p class="source-line">' +
+    crumb([['Archive', '#archive'], ['The International 2021']]) +
+    '<h1>Team Spirit’s championship in Bucharest</h1><div class="detail-columns"><article class="event-card"><img src="' +
+    art('spirit.webp') +
+    '" alt="Team Spirit’s Miposhka, pictured in 2024"><div class="box"><p class="meta">17 October 2021 · Bucharest</p><p>Team Spirit beat PSG.LGD 3–2 in the grand final. Spirit took the first two games, PSG.LGD levelled the series, and the deciding game gave Spirit the Aegis of Champions.</p><p><a class="btn" href="#league/13256">Explore the tournament</a></p><p class="source-line">' +
     external(original, 'Read the original joinDOTA report') +
     '</p></div></article><div>' +
     matchWidget() +
@@ -760,12 +588,15 @@ export function matchColumns(source = '') {
   const noFixtures = feeds.upcoming.state === 'current' ? 'No published fixtures match this selection.' : 'No verified fixtures to display.';
   const upcomingEmpty = source ? 'No matching fixtures in the ' + archive + '.' : noFixtures;
   const recentEmpty = source ? 'No matching results in the ' + archive + '.' : 'No verified results match this selection in the 30-day window.';
-  const tabs = [['upcoming', 'Live & upcoming'], ['recent', 'Recent results']];
+  if (source === 'archive') return matchPane('TI9 results', recent, rowHref, f, 'recent', notice || (!recent.length && recentEmpty), false);
+  const upcomingTitle = source === '2022' ? 'Live & upcoming at capture' : 'Live & upcoming';
+  const recentTitle = source === '2022' ? 'Results at capture' : 'Recent results';
+  const tabs = [['upcoming', upcomingTitle], ['recent', recentTitle]];
   return `<div class="matches-pair" data-mobile-pane="${pane}">
     <nav class="mobile-panes" aria-label="Match lists">${tabs.map(([key, label]) =>
       `<button type="button" data-mobile-pane-button="${key}" aria-pressed="${key === pane}">${label}</button>`).join('')}</nav>
-    ${matchPane('Live & upcoming', current, rowHref, f, 'upcoming', notice || (!current.length && upcomingEmpty), !source, scheduleStatus.join(' '))}
-    ${matchPane('Recent results', recent, rowHref, f, 'recent', notice || (!recent.length && recentEmpty), !source, resultStatus)}</div>${source ? '' : lobbyList()}`;
+    ${matchPane(upcomingTitle, current, rowHref, f, 'upcoming', notice || (!current.length && upcomingEmpty), !source, scheduleStatus.join(' '))}
+    ${matchPane(recentTitle, recent, rowHref, f, 'recent', notice || (!recent.length && recentEmpty), !source, resultStatus)}</div>${source ? '' : lobbyList()}`;
 }
 export function matchesView(source = '') {
   const f = tickerFilter,
@@ -801,17 +632,11 @@ export function matchesView(source = '') {
       }</label>`;
     })
     .join('');
-  const editions = [
-    ['', 'Current'],
-    ['2022', 'March 2022'],
-    ['archive', 'TI9']
-  ];
   return `<div class="match-lobby"><header class="match-controls">
-    <div class="listing-heading"><h1 class="listing-title">Matches</h1>${source ? '<a href="#matches">Current matches →</a>' : ''}</div>
+    <div class="listing-heading"><h1 class="listing-title">Matches</h1>${source ? '<a href="#archive">Archive</a>' : ''}</div>
     ${source ? '<p class="edition-date">' + (source === '2022' ? 'Archive · 20 March 2022' : 'Archive · The International 2019') + '</p>' : ''}
     <div class="match-options">${tierControl()}${scoreSwitch()}</div>
-    <details class="match-secondary" ${f.advanced ? 'open' : ''}><summary>Filters &amp; archives</summary>
-      <nav class="match-editions" aria-label="Match source">${editions.map(([id, label]) => `<a href="#matches${id ? '/' + id : ''}" ${id === source ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
+    <details class="match-secondary" ${f.advanced ? 'open' : ''}><summary>Filters &amp; display</summary>
       <div class="original-filters">${controls}</div>
       <div class="listing-tools">${modeButtons(f.layout, 'matches')}<button data-settings>${icon('clock')} ${e(state.zone)}</button>${source ? '' : '<button data-refresh>Refresh feeds</button>'}</div>
       ${source ? '' : '<p class="feed-note">' + matchFeedNotes() + '</p>'}
@@ -824,11 +649,28 @@ export function matchFeedNotes() {
       '<br>' + e(l.rows[0].league + ' · ' + (l.state === 'snapshot' ? 'Saved bracket' : 'League record') + ' · ' + stamp(l.asOf)) +
       ' · ' + external('https://www.dota2.com/webapi/IDOTA2League/GetLeagueData/v001?league_id=' + id, 'Valve')).join('');
 }
-export function fixtureView(id) {
+const observedPlayers = (row, side) => row.lineups?.[side] ||
+  (row.status === 'live' ? row.players?.filter(p => p.side === side) : null) || [];
+
+export function liveDraft(row) {
+  if (!row || !['A','B'].some(side => observedPlayers(row, side).some(p => p.heroId))) return '';
+  return sect(row.currentGame ? 'Game ' + row.currentGame + ' · Live picks' : 'Live picks') +
+    '<div class="box game-detail"><div class="draft-pair">' + ['A','B'].map(side => {
+      const team = entryTeam(row, side);
+      const heroes = observedPlayers(row, side).filter(p => p.heroId).map(p => ({ id:p.heroId, player:p.name }));
+      return draftSide(team, team.name, heroes, [], false);
+    }).join('') + '</div></div>';
+}
+export function completedFixture(id) {
   const game = /^(?:od|lobby)-(\d+)$/.exec(id);
-  const finished = game && completedMaps().find(row => row.matchId === Number(game[1]));
-  if (finished) return '<h1>' + e(finished.teamA + ' vs. ' + finished.teamB) + '</h1><a class="btn" href="' +
-    e(feedHref(finished)) + '">Open completed game ' + finished.matchId + '</a>';
+  if (game) return completedMaps().find(row => row.matchId === Number(game[1]));
+  const reported = /^(?:schedule|live-series)-(\d+)$/.exec(id);
+  if (!reported) return;
+  const fixture = state.feeds?.upcoming?.matches.find(row => row.id === 'schedule-' + reported[1]);
+  return [...leagueResults.values()].flatMap(l => l.rows).find(row => row.status === 'finished' &&
+    (row.reportSeries === Number(reported[1]) || fixture?.leagueNodeId && fixture.leagueId === row.leagueId && fixture.leagueNodeId === row.leagueNodeId));
+}
+export function fixtureView(id) {
   const r = feedRows(true).find(x => x.id === id) || leagueLobbies().find(x => x.id === id);
   if (!r)
     return (
@@ -836,53 +678,33 @@ export function fixtureView(id) {
       empty('This fixture has left the current feed. Its tournament may have posted a result.') +
       '<a class="btn" href="#matches">Open matchticker</a>'
     );
-  const live = r.status === 'live';
+  const live = r.status === 'live' || Boolean(r.lineups);
   const sides = ['A','B'].map(side => {
     const tid = r['team' + side + 'Id'];
-    const players = live ? (r.players || []).filter(p => p.side === side)
-      .map(p => mapPlayer(r.leagueId, tid, p.accountId, p.name, r.matchId)) : eventRoster(r.leagueId, tid)?.starters;
+    const players = live ? observedPlayers(r, side)
+      .map(p => mapPlayer(r.leagueId, tid, p.accountId, p.name, r.currentMapId || r.matchId)) : eventRoster(r.leagueId, tid)?.starters;
     return { name: r['team' + side], players };
   });
   const lineup = lineupPair(live ? 'Observed lobby players' : 'Registered tournament starters', sides, r.leagueId,
     '<p class="section-source">' + (live ? 'OpenDota spectator lobby.' : 'Match lineup unconfirmed.') + '</p>');
-  const picks = live && r.players?.length
-    ? '<div class="game-sides">' +
-      ['A', 'B']
-        .map(
-          (side, i) =>
-            '<section><h3>' +
-            e(i ? r.teamB : r.teamA) +
-            '</h3><div class="picks">' +
-            r.players
-              .filter((p) => p.side === side && p.heroId)
-              .map(
-                (p) =>
-                  '<a class="hero-cell" href="#hero/' +
-                  Number(p.heroId) +
-                  '">' +
-                  heroPic(p.heroId, state.hero.get(p.heroId)?.name) +
-                  '<span>' +
-                  e(p.name) +
-                  '</span></a>'
-              )
-              .join('') +
-            '</div></section>'
-        )
-        .join('') +
-      '</div>'
-    : '';
+  const picks = liveDraft(r);
+  const played = r.gameIds?.filter(gid => gid !== r.currentMapId);
+  const maps = played?.length ? seriesGameCards(played, r.leagueId, [r.teamAId,r.teamBId]) : picks ? '' :
+    empty(r.status === 'upcoming' ? 'Picks and bans will appear after the draft is published.' :
+      'No draft or scoreboard has been published for this fixture yet.');
   return (
     '<h1>' +
     e(r.status === 'listed' && r.teamA === 'Unknown' && r.teamB === 'Unknown' ?
       r.league + ' · Game ' + r.matchId : r.teamA + ' vs. ' + r.teamB) +
-    '</h1><div class="box fixture-detail"><div class="fixture-crests">' +
+    '</h1><div class="box fixture-detail"><div class="score-head">' +
     [entryTeam(r, 'A'), entryTeam(r, 'B')]
        .map((t,i) => {
         const id = i ? r.teamBId : r.teamAId;
         const label = crest(t) + '<strong>' + e(t.tag || t.name) + '</strong>';
-        return id && r.leagueId ? '<a href="#league/' + r.leagueId + '/team/' + id + '">' + label + '</a>' : '<div>' + label + '</div>';
+        const cls = ' class="side-head' + (i ? ' right' : '') + '"';
+        return id && r.leagueId ? '<a' + cls + ' href="#league/' + r.leagueId + '/team/' + id + '">' + label + '</a>' : '<div' + cls + '>' + label + '</div>';
       })
-      .join('') +
+      .join('<div class="series-score">' + feedTime(r) + (r.status === 'upcoming' ? '<small>until start</small>' : '') + '</div>') +
     '</div><p><a href="' +
     e(leagueHref(r)) +
     '">' +
@@ -890,10 +712,6 @@ export function fixtureView(id) {
     '</a></p><strong>' +
     e(r.time ? stamp(r.time) : 'Start time unpublished') +
     '</strong><p>' +
-    feedTime(r) +
-    ' ' +
-    (r.status === 'upcoming' ? 'until scheduled start' : '') +
-    '</p><p>' +
     e([r.stage, r.format].filter(Boolean).join(' · ')) +
     '</p>' +
     (r.status === 'live' || r.status === 'listed'
@@ -903,7 +721,7 @@ export function fixtureView(id) {
         e(stamp(r.lastUpdate)) +
         '</p>'
       : '') +
-    (r.status === 'finished' ? toggleScores() : '') + lineup + recentMeetings({ team: r.teamAId, leagueId: r.leagueId, opponent: r.teamBId || null, before: r.time || r.lastUpdate, games: [r.matchId] }) + picks +
+    (r.status === 'finished' ? toggleScores() : '') + picks + maps + lineup + recentMeetings({ team: r.teamAId, leagueId: r.leagueId, opponent: r.teamBId || null, before: r.time || r.lastUpdate, games: [r.matchId] }) +
     (r.leagueId && r.leagueNodeId
       ? '<p><a href="#league/' +
         Number(r.leagueId) +
@@ -912,18 +730,12 @@ export function fixtureView(id) {
         '">View tournament bracket series</a></p>'
       : '') +
     '<p>' +
-    e(feedNote(state.feeds[live ? 'live' : r.status === 'listed' ? 'lobbies' : r.status === 'ongoing' ? 'series' : r.reportSeries ? 'reports' : r.status === 'finished' ? 'recent' : 'upcoming'])) + ' · ' +
+    e(feedNote(state.feeds[r.status === 'live' ? 'live' : r.status === 'listed' ? 'lobbies' : r.status === 'ongoing' ? 'series' : r.status === 'upcoming' ? 'upcoming' : r.reportSeries ? 'reports' : 'recent'])) + ' · ' +
     external(r.url, r.status === 'live' ? 'Valve league record' : 'View source match') +
     '</p><a class="tile-link" href="#matches">All matches</a></div>'
   );
 }
 export function tickerClick(target) {
-  if (target.hasAttribute('data-slide')) {
-    slide = Number(target.dataset.slide);
-    $('#features').innerHTML = feature();
-    $('#features [data-slide="' + slide + '"]').focus({ preventScroll: true });
-    return true;
-  }
   if (target.hasAttribute('data-group')) {
     grouped = !grouped;
     $('#home-ticker').innerHTML = matchWidget();

@@ -1,5 +1,8 @@
 """Check responsive page geometry and navigation in a real browser, using the built site."""
 import argparse
+import os
+import json
+import re
 from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -10,9 +13,10 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 SITE = Path(__file__).resolve().parents[1] / 'docs'
+PROJECT_PATH = urlsplit(os.environ.get('PAGES_URL', '/joindotas/')).path.rstrip('/') + '/'
 WIDTHS = (320, 390, 739, 740, 768, 990, 991, 1440)
 PAGES = (
-    ('', '#features [data-slide]'), ('events/', '.coverage-tile'), ('?view=coverages/2022', '.coverage-tile'),
+    ('', '#features .current-feature'), ('news/', '#official-news'), ('events/', '#coverages-body'), ('?view=coverages/2022', '.coverage-tile'),
     ('events/20208/', '.participants'), ('events/13256/', '.participants'),
     ('?view=calendar/DreamLeague%20Season%2030', '.event-summary'),
     ('?view=league/20208/matches', '.coverage-section .match-row'),
@@ -27,6 +31,7 @@ PAGES = (
     ('teams/', '.team-directory'), ('teams/2163/', '.profile-head'), ('?view=proteam/2163', '.team-title'),
     ('players/', '#directory-list'), ('players/111620041/', '.profile-head'), ('heroes/', '.hero-grid'),
     ('heroes/1/', 'h1'), ('rankings/teams/', '.ranking-table'), ('rankings/players/europe/', '.ranking-table'),
+    ('archive/', '.archive-edition'), ('archive/ti9/matches/', '.match-row'),
     ('news/team-spirit-bucharest/', 'h1'), ('sources/', '.sources-list'), ('directory/', 'details'), ('credits/', '.box'),
 )
 
@@ -34,7 +39,7 @@ PAGES = (
 class Handler(SimpleHTTPRequestHandler):
     def translate_path(self, path):
         path = urlsplit(path).path
-        return super().translate_path(path.removeprefix('/joindotas') if path.startswith('/joindotas/') else '/__missing__')
+        return super().translate_path('/' + path.removeprefix(PROJECT_PATH) if path.startswith(PROJECT_PATH) else '/__missing__')
 
     def log_message(self, *args):
         pass
@@ -48,7 +53,7 @@ def local_site():
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            yield f'http://127.0.0.1:{server.server_port}/joindotas/'
+            yield f'http://127.0.0.1:{server.server_port}{PROJECT_PATH}'
         finally:
             server.shutdown()
             worker.join()
@@ -85,15 +90,32 @@ def check(engine, base, channel, local_only):
 
     for path, selector in PAGES:
         visit(path, selector)
+        if path in ('', 'events/'):
+            assert not page.locator('main a[data-app-route^="history/"], main a[data-app-route="event/overview"], main a[href*="web.archive.org"]').count()
+        if path == 'archive/':
+            expect(page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Archive')).to_have_attribute('aria-current','page')
+            expect(page.get_by_role('link', name='Browse tournaments')).to_have_attribute('href', base + 'archive/march-2022/events/')
+        if path in ('series/gf-1/', 'matches/archive/498035/', 'partidas/4986133311/'):
+            draft = page.locator('.draft-pair').first
+            expect(draft.locator('.draft-side h4')).to_have_text(['Picks', 'Bans', 'Picks', 'Bans'])
+            expect(draft.locator('.picks .hero-cell b')).to_have_count(10)
         if path == '':
             expect(page.locator('.current-feature h2')).to_be_visible()
-            page.locator('#features [data-slide="1"]').click()
-            expect(page.locator('.feature-copy .meta')).to_contain_text('From the archive')
-            page.locator('#features [data-slide="0"]').click()
             expect(page.locator('.current-feature .feature-action')).to_be_visible()
+            page.get_by_role('link', name='All Dota 2 news').click()
+            expect(page.locator('main')).to_have_attribute('data-route','#news')
+            page.go_back()
+            expect(page.locator('main')).to_have_attribute('data-route','#home')
             if page.locator('#home-rosters .roster-club').count():
                 expect(page.locator('#home-rosters .roster-club').first).to_be_visible()
                 assert page.locator('#home-rosters a[data-app-route^="proplayer/"]').count() >= 2
+        if path == 'news/':
+            published = context.request.get(base + 'data/published/news.json').json()['rows']
+            expect(page.locator('.current-feature h2 a')).to_have_text(published[0]['title'])
+            expect(page.locator('.current-feature h2 a')).to_have_attribute('href', published[0]['url'])
+            cards = page.locator('#official-news .bulletin')
+            assert cards.locator('strong').all_inner_texts() == [r['title'] for r in published[1:]]
+            assert cards.evaluate_all("links => links.map(a => a.href)") == [r['url'] for r in published[1:]]
         for width in WIDTHS:
             page.set_viewport_size({'width': width, 'height': 900})
             metrics = page.evaluate("""() => {
@@ -103,6 +125,13 @@ def check(engine, base, channel, local_only):
                 return [root.scrollWidth - root.clientWidth, header ? Math.abs(left(header) - left(main)) : 0];
             }""")
             assert max(metrics) <= 1, (path, width, 'page overflow or unequal gutters', metrics)
+            misplaced = page.locator('.score-head, .scorecard-versus, .current-clubs, .draft-pair, .lineup-pair').evaluate_all("""pairs =>
+                pairs.filter(pair => {
+                    if (!pair.getBoundingClientRect().height || !pair.lastElementChild) return false;
+                    const a = pair.firstElementChild.getBoundingClientRect(), b = pair.lastElementChild.getBoundingClientRect();
+                    return a.right > b.left + 1 || a.left < 0 || b.right > innerWidth + 1 || Math.abs(a.top - b.top) > 1;
+                }).map(pair => pair.className)""")
+            assert not misplaced, (path, width, 'opponents not visible side by side', misplaced)
         print('Layout', path or '/', flush=True)
 
     if not local_only:
@@ -187,8 +216,39 @@ def check(engine, base, channel, local_only):
     visit('partidas/4986133311/', '.scoreboard')
     page.locator('.game-stats summary').first.click()
     headers = page.locator('.scoreboard').first.locator('th').all_inner_texts()
-    assert headers == ['Player', 'Hero', 'Deaths', 'Assists'], headers
+    assert headers == ['Player', 'Hero', 'Kills', 'Deaths', 'Assists'], headers
     assert 'kills' not in page.locator('.game-meta').first.inner_text().lower()
+
+    # Follow an actual tournament match link and compare every map, including side swaps.
+    visit('?view=league/13256/matches', '.match-row')
+    page.locator('.match-row a[data-app-route="league/13256/series/576"]').first.click()
+    games = json.loads((SITE/'data/featured-games.json').read_bytes())['games']
+    panels = page.locator('[data-series-game]')
+    expect(panels).to_have_count(5)
+    for panel in panels.all():
+        record = games[panel.get_attribute('data-series-game')]
+        moves = sorted(record['picks_bans'], key=lambda p:p['order'])
+        log = panel.locator('.draft-log li')
+        expect(log).to_have_count(len(moves))
+        expect(log.locator('b')).to_have_text(['Pick' if move['is_pick'] else 'Ban' for move in moves])
+        expected_heroes = ['hero/'+str(move['hero_id']) for move in moves]
+        page.wait_for_function("""([id, expected]) => {
+            const links = [...document.querySelectorAll('[data-series-game="' + id + '"] .draft-log li a')];
+            return links.length === expected.length && links.every((link,i) => link.dataset.appRoute === expected[i]);
+        }""", arg=[str(record['match_id']),expected_heroes])
+        expect(log.locator('span')).to_have_text([
+            record['dire_team' if move['team'] else 'radiant_team']['name'] for move in moves])
+        expect(panel.locator('.picks .hero-cell')).to_have_count(10)
+        expect(panel.locator('.scoreboard tbody tr')).to_have_count(10)
+    panels.nth(2).locator('.game-stats summary').click()
+    page.locator('.listing-tools [data-scores]').click()
+    stats = panels.nth(2).locator('.scoreboard').first
+    expect(stats).to_be_visible()
+    expect(stats.locator('tbody tr').first.locator('td').nth(2)).to_have_text(re.compile(r'^\d+$'))
+    page.locator('.listing-tools [data-scores]').click()
+
+    visit('matches/archive/498459/', 'h1')
+    expect(page.locator('main')).to_contain_text('No map draft was preserved')
 
     visit('?view=coverages/2022', '.coverage-tile')
     field = page.locator('#coverage-search')
@@ -199,6 +259,18 @@ def check(engine, base, channel, local_only):
     page.locator('[data-mode="grid"]').click()
     field.fill('')
     page.set_viewport_size({'width':390,'height':844})
+    page.locator('[data-menu]').click()
+    page.locator('#top-nav a[data-app-route="archive"]').focus()
+    page.keyboard.press('Escape')
+    expect(page.locator('[data-menu]')).to_be_focused()
+    expect(page.locator('[data-menu]')).to_have_attribute('aria-expanded','false')
+    page.locator('[data-menu]').click()
+    page.locator('#top-nav a[data-app-route="archive"]').click()
+    expect(page.locator('main h1')).to_have_text('Archive')
+    page.get_by_role('link', name='Browse matches').click()
+    expect(page.locator('main')).to_have_attribute('data-route','#matches/2022')
+    page.go_back()
+    expect(page.locator('main h1')).to_have_text('Archive')
     page.locator('[data-menu]').click()
     page.locator('#top-nav a[data-app-route="matches"]').first.click()
     expect(page.locator('main')).to_have_attribute('data-route','#matches')

@@ -1,7 +1,10 @@
 """Public facts from the game, team registry and tournament organizers."""
 from datetime import date, datetime, timezone
+from email.utils import parsedate_to_datetime
+from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
+from xml.etree import ElementTree
 import json
 import re
 
@@ -9,7 +12,9 @@ VALVE_HEROES = 'https://www.dota2.com/datafeed/herolist?language=english'
 HERO_STATS = 'https://api.opendota.com/api/heroStats'
 PLAYERS = 'https://api.opendota.com/api/proPlayers'
 TEAMS = 'https://api.opendota.com/api/teams'
-NEWS = 'https://store.steampowered.com/events/ajaxgetpartnereventspageable/?appid=570&offset=0&count=6&l=english'
+NEWS_LIMIT = 10
+NEWS = f'https://store.steampowered.com/events/ajaxgetpartnereventspageable/?appid=570&offset=0&count={NEWS_LIMIT}&l=english'
+NEWS_RSS = 'https://store.steampowered.com/feeds/news/app/570/?l=english'
 PATCHES = 'https://www.dota2.com/datafeed/patchnoteslist?language=english'
 BLAST = 'https://blast.tv/dota/tournaments/blast-slam-ix/series'
 ESL = 'https://pro.eslgaming.com/dreamleague/'
@@ -112,10 +117,23 @@ def directory(records, kind):
     return sorted(rows.values(), key=lambda row:(-(row['lastMatch'] or 0), row['id']))
 
 
+def news_text(row, body):
+    patch = re.search(r'https://www\.dota2\.com/patches/(\d+\.\d+[a-z]?)\b', body)
+    if patch and patch[1] in row['title']:
+        row['patch'] = patch[1]
+    # Use only the opening of Valve's own text; never render publisher markup.
+    text = re.sub(r'\[img\b[^\]]*\].*?\[/img\]', '', body, flags=re.I | re.S)
+    text = unescape(re.sub(r'<[^>]+>|\[/?(?:[a-z][\w-]*|\*)[^\]]*\]', ' ', text, flags=re.I))
+    text = ' '.join(text.split()).replace(' .', '.').replace(' ,', ',')
+    words = re.split(r'(?<=[.!?])\s+', text, maxsplit=1)[0].split()
+    if words:
+        row['excerpt'] = ' '.join(words[:22]) + ('…' if len(words) > 22 else '')
+
+
 def news(value, now):
     rows = []
     for event in value['events']:
-        if not isinstance(event, dict):
+        if not isinstance(event, dict) or event.get('hidden') or event.get('unlisted') or event.get('published') is False:
             continue
         post = event.get('announcement_body') or {}
         gid = str(event.get('gid', ''))
@@ -132,13 +150,38 @@ def news(value, now):
         images = metadata.get('localized_capsule_image') if isinstance(metadata, dict) else None
         if isinstance(images, list) and images and isinstance(images[0], str) and re.fullmatch(r'[0-9a-f]{40}\.(?:png|jpe?g|webp)', images[0]):
             row['image'] = 'https://clan.fastly.steamstatic.com/images/3703047/' + images[0]
-        patch = re.search(r'https://www\.dota2\.com/patches/(\d+\.\d+[a-z]?)\b', str(post.get('body') or ''))
-        if patch and patch[1] in row['title']:
-            row['patch'] = patch[1]
+        news_text(row, str(post.get('body') or ''))
         rows.append(row)
     if not rows:
         raise ValueError('No dated official Steam announcements')
     return sorted(rows, key=lambda r:r['posted'], reverse=True)
+
+
+def rss_news(xml, now):
+    try:
+        items = ElementTree.fromstring(xml).findall('./channel/item')
+    except ElementTree.ParseError as exc:
+        raise ValueError('Invalid Steam RSS') from exc
+    rows = []
+    for item in items:
+        url = item.findtext('link', '')
+        gid = re.fullmatch(r'https://store\.steampowered\.com/news/app/570/view/(\d+)', url)
+        title = item.findtext('title', '').strip()
+        try:
+            posted = int(parsedate_to_datetime(item.findtext('pubDate', '')).timestamp())
+        except (ValueError, TypeError, OverflowError):
+            continue
+        if not gid or not title or not 0 < posted <= now:
+            continue
+        row = dict(id=gid[1], title=title, posted=posted, url=url)
+        image = item.find('enclosure')
+        if image is not None and re.fullmatch(r'https://clan\.fastly\.steamstatic\.com/images/3703047/[a-f0-9]{40}\.(?:png|jpe?g|webp)', image.get('url','')):
+            row['image'] = image.get('url')
+        news_text(row, item.findtext('description',''))
+        rows.append(row)
+    if not rows:
+        raise ValueError('No dated Dota 2 Steam RSS items')
+    return rows
 
 
 def latest_patch(feed, now):
@@ -166,7 +209,7 @@ def merge_news(steam, patch, previous):
         cover = rows.get(major, {}).get('image')
         if cover and not row.get('image'):
             row['image'] = cover
-    return sorted(rows.values(), key=lambda r:r['posted'], reverse=True)[:6]
+    return sorted(rows.values(), key=lambda r:r['posted'], reverse=True)[:NEWS_LIMIT]
 
 
 def patch_changes(raw, version):
