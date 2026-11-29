@@ -16,7 +16,7 @@ import {
 import { rankingsView } from './rankings.js';
 import { loadFeedSeed, loadFeeds, resultMaps } from './feeds.js';
 import {
-  homeView,
+  homeView, homeEvents, homeRosters, feature,
   storyView,
   matchesView,
   matchWidget,
@@ -47,7 +47,7 @@ import { loadTiers, toggleTier, tierFor } from './tiers.js';
 import { loadTeamMarks, refreshFeedMarks } from './marks.js';
 import { replaceMissingImage } from './public-media.js';
 import { bindRoutes, currentRoute, setPageMetadata } from './navigation.js';
-import { catalog, catalogLabel, knownCatalog, officialNews } from './catalogs.js';
+import { catalog, catalogLabel, knownCatalog, officialNews, organizer } from './catalogs.js';
 
 const historyBase = 'https://web.archive.org/web/20211020121332/https://www.joindota.com/';
 const sources = [
@@ -516,6 +516,7 @@ function updateMatchLists() {
 }
 
 let refreshId = 0;
+let rosterMarkup;
 function replaceCatalogLinks(container, html, fallbackFocus) {
   const active = container.contains(document.activeElement) ? document.activeElement : null;
   const href = active?.dataset.appRoute ? '#' + active.dataset.appRoute : active?.getAttribute('href');
@@ -533,17 +534,25 @@ async function refreshCatalogViews(run) {
   const key = marker?.dataset.catalog;
   const keys = new Set($('#panel')?.open && $('#global-search') ? ['teams','players','heroes'] : []);
   if (key) keys.add(key);
-  await Promise.all([...keys].map(k => k === 'heroes' ? refreshHeroes() : catalog(k)));
+  const withPortraits = key === 'players' || key === 'teams';
+  const priorMedia = knownCatalog('organizer/blast')?.digest;
+  await Promise.all([...Array.from(keys, k => k === 'heroes' ? refreshHeroes() : catalog(k)),
+    withPortraits && organizer('blast')]);
   if (run !== refreshId) return;
   updateSearchResults();
   if (!marker?.isConnected) return;
   const digest = knownCatalog(key)?.digest || '';
-  if (marker.dataset.digest !== digest) {
+  if (marker.dataset.digest !== digest || withPortraits && priorMedia !== knownCatalog('organizer/blast')?.digest) {
     const [page] = parts();
     if (page === 'hero') return render();
     const container = key === 'news' ? $('#official-news') : $('#directory-list');
     if (!container) return;
     replaceCatalogLinks(container, key === 'news' ? officialNews() : directoryContent(page), $('#directory-search'));
+    if (key === 'news' && $('#features')) {
+      const focused = $('#features').contains(document.activeElement);
+      $('#features').innerHTML = feature();
+      if (focused) $('#features [aria-pressed="true"]')?.focus({preventScroll:true});
+    }
     marker.dataset.digest = digest;
   }
   if (marker.isConnected) marker.textContent = catalogLabel(key);
@@ -560,6 +569,7 @@ async function refresh(connectionChanged = false) {
         const hadLiveSeries = state.feeds.series?.matches.length;
         state.feeds = { ...state.feeds, [key]: section };
         updateMatchLists();
+          if (key === 'upcoming' && $('#home-events')) replaceCatalogLinks($('#home-events'), homeEvents(), null);
         if (key === 'series' && (hadLiveSeries || section.matches.length) && parts()[0] === 'league') render();
       }
     }), refreshCatalogViews(run)]);
@@ -590,7 +600,13 @@ async function refresh(connectionChanged = false) {
     ]);
     if (run !== refreshId) return;
     updateMatchLists();
-    if (['fixture', 'calendar', 'rankings', 'game', 'proplayer', 'league'].includes(parts()[0])) await render();
+    const rosters = $('#home-rosters');
+    if (rosters) {
+      const html = homeRosters();
+      if (html !== rosterMarkup) replaceCatalogLinks(rosters, html, null);
+      rosterMarkup = html;
+    }
+    if (['fixture', 'calendar', 'rankings', 'game', 'proteam', 'proplayer', 'league'].includes(parts()[0])) await render();
   } finally {
     if (run === refreshId) refresh.running = false;
   }
@@ -932,7 +948,7 @@ async function start() {
       data('march-rosters'),
       data('team-coverage'),
       Promise.all([13256, ...historyLeagueIds].map(id => data('league-' + id))),
-      loadTeamMarks(), data('rankings').catch(() => null)
+      loadTeamMarks(), data('rankings').catch(() => null), organizer('blast')
     ]);
     state.teamCoverage = teamCoverage;
     for (const league of history) rememberLeague(league);

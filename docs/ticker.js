@@ -1,8 +1,11 @@
 import { additionalLobbyRecords } from './league.js';
-import { officialNews } from './catalogs.js';
+import { knownCatalog, officialNews } from './catalogs.js';
 import { resultMaps } from './feeds.js';
 import { recentMeetings } from './team-history.js';
-import { mapPlayer, eventRoster, lineupPair } from './rosters.js';
+import { mapPlayer, eventRoster, lineupPair, playerImage } from './rosters.js';
+import { gameArtwork } from './public-media.js';
+import { eventDates, eventExtra, tournamentBanner } from './event-page.js';
+import { resolveTeamMark } from './marks.js';
 import {
   $,
   state,
@@ -14,18 +17,15 @@ import {
   countdown,
   dateKey,
   toggleScores,
-  teamMark,
-  tag,
   empty,
   external,
-  shortText,
   heroPic,
   duration,
   crumb,
   listedTime
 } from './core.js';
 
-import { crest, entryTeam, inPlay, inPlayScore, matchPane, matchResult, modeButtons, scoreSwitch } from './match-list.js';
+import { crest, entryTeam, inPlay, inPlayScore, matchPane, matchResult, matchTable, modeButtons, playBadge, scoreSwitch } from './match-list.js';
 import { rowTier, tierControl, tierFor, matchesTier } from './tiers.js';
 
 const stories = [
@@ -114,9 +114,14 @@ function liveRows(completed = completedMaps(), individualMaps = false) {
     if (!node) return [{ ...r }];
     if (node.status === 'finished') return [];
     const result = r.scoreA == null || node.scoreAsOf >= r.lastUpdate ? node : r;
-    return [{ ...r, ...result, id: r.id, status: 'ongoing', lastUpdate: r.lastUpdate, reportSeries: r.reportSeries,
+    const merged = { ...r, ...result, id: r.id, status: 'ongoing', lastUpdate: r.lastUpdate, reportSeries: r.reportSeries,
       leagueId: node.leagueId, leagueNodeId: node.leagueNodeId, seriesId: node.seriesId,
-      gameIds: [...new Set([...node.gameIds, ...(r.gameIds || [])])], seriesHref: node.seriesHref }];
+      gameIds: [...new Set([...node.gameIds, ...(r.gameIds || [])])], seriesHref: node.seriesHref };
+    for (const side of ['A','B']) {
+      const from = ['A','B'].find(key => r['team'+key]?.toLowerCase() === merged['team'+side]?.toLowerCase());
+      if (from && !merged['team'+side+'Logo']) merged['team'+side+'Logo'] = r['team'+from+'Logo'];
+    }
+    return [merged];
   });
   for (const s of indexed) {
     if (s.status === 'started' && s.lastUpdate >= since &&
@@ -126,8 +131,14 @@ function liveRows(completed = completedMaps(), individualMaps = false) {
   for (const game of state.feeds?.live?.matches || []) {
     if (!(game.lastUpdate >= since) || finished.has(game.matchId)) continue;
     const parents = series.filter(s => sameLiveMatch(game, s));
-    if (parents.length === 1 && game.players?.length)
-      parents[0].players = [...(parents[0].players || []), ...game.players];
+    if (parents.length === 1 && game.players?.length) {
+      const parent = parents[0];
+      parent.players = [...(parent.players || []), ...game.players];
+      const first = ['A','B'].find(side => game.teamAId && parent['team'+side+'Id']
+        ? game.teamAId === parent['team'+side+'Id'] : game.teamA?.toLowerCase() === parent['team'+side]?.toLowerCase());
+      if (first) parent.lineups = { [first]: game.players.filter(p => p.side === 'A'),
+        [first === 'A' ? 'B' : 'A']: game.players.filter(p => p.side === 'B') };
+    }
     if (parents.length !== 1 || individualMaps) games.push(game);
   }
   return [...series, ...games];
@@ -337,10 +348,18 @@ function feedTime(row) {
     );
   return '<strong>' + e(state.scores ? matchResult(row) || 'Finished' : 'vs.') + '</strong>';
 }
-function compactRow(row) {
-  const a = entryTeam(row, 'A'),
-    b = entryTeam(row, 'B');
-  return `<a class="ticker-row" href="${e(feedHref(row))}" title="${e([a.name, 'vs.', b.name, row.league, stamp(row.time)].join(' '))}"><span>${crest(a)}${e(shortText(a.tag || a.name, 14))}</span>${feedTime(row)}<span>${e(shortText(b.tag || b.name, 14))}${crest(b)}</span></a>`;
+function liveScorecard(row) {
+  const series = row.scoreType === 'series';
+  const stage = [row.stage, row.format && row.format.toUpperCase(), row.currentGame && 'Game ' + row.currentGame].filter(Boolean).join(' · ');
+  return '<a class="live-scorecard" href="' + e(feedHref(row)) + '"><div class="scorecard-event">' +
+    playBadge(row) + '<span>' + e(row.league) + '</span></div>' +
+    ['A','B'].map(side => {
+      const team = entryTeam(row, side);
+      const lineup = row.lineups?.[side] || (row.status === 'live' && row.players?.filter(p => p.side === side)) || [];
+      return '<div class="scorecard-team">' + crest(team, 'mark', true) + '<strong>' + e(team.name) +
+        '</strong><span class="scorecard-lineup"' + (lineup.length ? ' role="img" aria-label="' + e(lineup.map(p=>p.name).join(', ')) + '"' : '') + '>' + lineup.slice(0,5).map(p => playerImage(p, true)).join('') +
+        '</span>' + (series ? '<b>' + e(row['score'+side] ?? '–') + '</b>' : '') + '</div>';
+    }).join('') + (stage ? '<small>' + icon('bracket') + e(stage) + '</small>' : '') + '</a>';
 }
 export function matchWidget() {
   const feeds = state.feeds || {};
@@ -352,12 +371,12 @@ export function matchWidget() {
     .slice(0, Math.max(4, 10 - current.length));
   function widgetRows(rows, title) {
     if (!rows.length) return '';
-    if (!grouped) return '<h4 class="ticker-sub">' + e(title) + '</h4>' + rows.map(compactRow).join('');
+    if (!grouped) return '<h4 class="ticker-sub">' + e(title) + '</h4>' + matchTable(rows, feedHref);
     const leagues = Map.groupBy
       ? Map.groupBy(rows, (r) => r.league)
       : rows.reduce((a, r) => a.set(r.league, [...(a.get(r.league) || []), r]), new Map());
     return [...leagues]
-      .map(([name, list]) => '<h4 class="ticker-sub">' + e(name) + '</h4>' + list.map(compactRow).join(''))
+      .map(([name, list]) => '<h4 class="ticker-sub">' + e(name) + '</h4>' + matchTable(list, feedHref))
       .join('');
   }
   return (
@@ -369,10 +388,12 @@ export function matchWidget() {
     scoreSwitch() +
     '</div>' +
     tierControl() +
-    widgetRows(current, 'Live & upcoming') +
+    current.filter(inPlay).map(liveScorecard).join('') +
+    widgetRows(current.filter(r => !inPlay(r)), 'Upcoming') +
     widgetRows(recent, 'Recent results') +
     (!current.length && !recent.length ? empty('No verified matches for the selected tiers.') : '') +
-    '<p class="ticker-footnote">' + e(seriesStatus(feeds.series)) + '</p>' +
+    '<details class="ticker-sources"' + (document.querySelector('.ticker-sources[open]') ? ' open' : '') +
+    '><summary>Match data sources</summary><p class="ticker-footnote">' + e(seriesStatus(feeds.series)) + '</p>' +
     (feeds.live?.state === 'unavailable' ? '<p class="ticker-footnote">OpenDota lobby status unavailable.</p>' : '') +
     (feeds.recent?.state === 'unavailable' ? '<p class="ticker-footnote">OpenDota results unavailable.</p>' : '') +
     (feeds.live?.state === 'partial' ? '<p class="ticker-footnote">Partial spectator coverage.</p>' : '') +
@@ -381,11 +402,29 @@ export function matchWidget() {
     (feeds.upcoming?.state === 'snapshot' ? '<p class="ticker-footnote">Saved schedule · ' + e(stamp(feeds.upcoming.asOf)) + '</p>' : '') +
     (feeds.upcoming?.state === 'unavailable' ? '<p class="ticker-footnote">Schedule feed unavailable.</p>' : '') +
     '<p class="ticker-footnote">' + e(resultsStatus(feeds)) + '</p>' + lobbyList() +
-    '<a class="show-all" href="#matches">Show all matches</a></aside>'
+    '</details><a class="show-all" href="#matches">Show all matches</a></aside>'
   );
 }
-function feature() {
-  const item = stories[slide];
+export function feature() {
+  const news = knownCatalog('news')?.data.rows[0];
+  const slides = news ? [news, ...stories] : stories;
+  const item = slides[slide] || slides[0];
+  const current = item === news;
+  const controls = '<div class="slider-bars" aria-label="Choose featured story">' + slides.map((s,i) =>
+    '<button type="button" aria-label="' + e(s.title) + '" aria-pressed="' + (s === item) + '" data-slide="' + i + '"></button>').join('') + '</div>';
+  if (current) {
+    const url = item.patch ? 'https://www.dota2.com/patches/' + encodeURIComponent(item.patch) : item.url;
+    const heroes = item.changes?.heroes || [];
+    const details = item.changes ? [heroes.length + ' heroes', item.changes.items + ' items'].join(' · ') : '';
+    return '<article class="current-feature"><a class="current-feature-art" href="' + e(url) + '" aria-label="' + e(item.title) + '">' +
+      '<img data-news-art fetchpriority="high" src="' + e(item.image || gameArtwork) + '" alt=""></a>' +
+      '<div class="current-feature-copy"><small>' + icon(item.patch ? 'patch' : 'content') + 'Valve · ' +
+      e(stamp(item.posted,'date')) + '</small><h2><a href="' + e(url) + '">' + e(item.title) + '</a></h2>' +
+      (details ? '<div class="patch-changes"><span class="patch-heroes">' + heroes.slice(0,4).map(id =>
+        heroPic(id, state.hero.get(id)?.name || '')).join('') + '</span>' + e(details) + '</div>' : '') +
+      '<a class="feature-action" href="' + e(url) + '">' + (item.patch ? 'Read patch notes' : 'Read announcement') +
+      icon('next') + '</a></div></article>' + controls;
+  }
   return (
     '<div class="feature" aria-roledescription="carousel" aria-label="Featured coverage"><a class="feature-art" href="' +
     item.href +
@@ -405,21 +444,7 @@ function feature() {
     item.href +
     '">' +
     e(item.action) +
-    '</a></div></div>' +
-    '<div class="slider-bars" aria-label="Choose featured story">' +
-    stories
-      .map(
-        (s, i) =>
-          '<button type="button" aria-label="' +
-          e(s.title) +
-          '" aria-pressed="' +
-          (slide === i) +
-          '" data-slide="' +
-          i +
-          '"></button>'
-      )
-      .join('') +
-    '</div>'
+    '</a></div></div>' + controls
   );
 }
 const tiles = [
@@ -466,29 +491,50 @@ const tiles = [
     url: '#heroes'
   }
 ];
+export function homeEvents() {
+  const today = dateKey(Date.now() / 1000);
+  const scheduled = new Map((state.feeds?.upcoming?.events || []).map(ev => [ev.leagueId || ev.name, ev]));
+  for (const item of Object.values(state.extras?.events || {})) {
+    const { startDate, endDate } = item.facts;
+    if (startDate <= today && endDate >= today)
+      scheduled.set(item.leagueId, { leagueId:item.leagueId, name:item.title, startDate, endDate });
+  }
+  const cards = [...scheduled.values()].filter(ev => ev.endDate >= today)
+    .sort((a,b) => a.startDate.localeCompare(b.startDate)).slice(0,2).map(ev => {
+      const item = ev.leagueId && eventExtra(ev.leagueId);
+      const name = item?.title || ev.name;
+      return [name, eventDates(ev.startDate, ev.endDate), tournamentBanner(name, item?.banner),
+        ev.leagueId ? '#league/' + Number(ev.leagueId) : '#calendar/' + encodeURIComponent(ev.name)];
+    });
+  if (!cards.length) cards.push(['The International 2019','TI9 · Shanghai',art('event-banner.webp'),'#event/overview'],
+    ['The International 2021','TI10 · Bucharest',art('ti10-venue.webp'),'#league/13256']);
+  return sect('Events') + '<div class="split">' + cards.map(([name,dates,img,url]) =>
+    '<a class="event-card home-event" href="' + e(url) + '">' + (img ? '<img data-event-art src="' + e(img) +
+    '" alt="" loading="lazy">' : '') + '<div class="box"><h3>' + e(name) + '</h3><small>' + icon('start') + ' ' +
+    e(dates) + '</small></div></a>').join('') + '</div><a class="outline-link" href="#coverages">Go to events</a>';
+}
+export function homeRosters() {
+  const event = knownCatalog('organizer/blast')?.data;
+  if (!event?.clubs) return '';
+  const clubs = event.clubs;
+  const [active, recent] = matchSets('');
+  const match = [...active,...recent].find(r => r.leagueId === event.leagueId &&
+    clubs[r.teamAId] && clubs[r.teamBId]);
+  const ids = match ? [match.teamAId, match.teamBId] : Object.keys(clubs).slice(0,2);
+  const cards = ids.flatMap(id => {
+    const club = clubs[id];
+    const players = Object.entries(club.players);
+    if (!players.length) return [];
+    const mark = resolveTeamMark({ id, name:club.name, leagueId:event.leagueId });
+    return ['<article><a class="roster-club" href="#proteam/' + Number(id) + '">' + crest(mark) +
+      '<h3>' + e(club.name) + '</h3>' + icon('next') + '</a><div class="roster-faces">' +
+      players.map(([account,p]) => '<a href="#proplayer/' + Number(account) + '">' +
+        playerImage({accountId:Number(account),name:p.name}, true) + '<span>' + e(p.name) + '</span></a>').join('') +
+      '</div></article>'];
+  });
+  return cards.length ? sect('Team rosters') + '<div class="current-clubs">' + cards.join('') + '</div>' : '';
+}
 export function homeView() {
-  const editions = [
-    ['TI9 · Shanghai', 'The International 2019', 'event-banner.webp', '#event/overview'],
-    ['TI10 · Bucharest', 'The International 2021', 'ti10-venue.webp', '#league/13256']
-  ];
-  const events =
-    sect('Events') +
-    '<div class="split">' +
-    editions
-      .map(
-        ([location, name, img, url]) =>
-          '<a class="event-card" href="' +
-          url +
-          '"><img src="' +
-          art(img) +
-          '" alt="" loading="lazy"><div class="box"><h3>' +
-          e(name) +
-          '</h3><small>' +
-          e(location) +
-          '</small></div></a>'
-      )
-      .join('') +
-    '</div><a class="outline-link" href="#coverages">Go to events</a>';
   const watch =
     sect('Livestreams & VoDs') +
     '<div class="split"><div class="box"><h3>Livestreams</h3><p>' +
@@ -528,7 +574,8 @@ export function homeView() {
     feature() +
     '</div><div id="home-ticker">' +
     matchWidget() +
-    '</div><section id="official-news">' + officialNews() + '</section><div class="tiles">' +
+    '</div><section id="official-news">' + officialNews() + '</section><div class="home-coverage-more"><section id="home-rosters">' +
+    homeRosters() + '</section><details class="archive-features"><summary>From the archive</summary><div class="tiles">' +
     tiles
       .map(
         (t) =>
@@ -547,8 +594,8 @@ export function homeView() {
           '</a></article>'
       )
       .join('') +
-    '</div></div>' +
-    events +
+    '</div></details></div></div>' +
+    '<section id="home-events">' + homeEvents() + '</section>' +
     watch +
     community
   );

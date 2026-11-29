@@ -77,6 +77,8 @@ export async function reportedLive() {
     const slot = blastFinals[id];
     const gameIds = Array.isArray(s.games) ? s.games.map(g => positiveId(g?.matchId)).filter(Boolean) : [];
     return [{ id: 'live-series-' + id, reportSeries: id, gameIds, teamA: name(s.teamA), teamB: name(s.teamB),
+      teamALogo: s.teamAImage, teamBLogo: s.teamBImage,
+      currentGame: Number.isSafeInteger(s.currentGame) && s.currentGame > 0 && s.currentGame <= 9 ? s.currentGame : null,
       league: name(s.tournament), leagueId: slot ? 20208 : null, leagueNodeId: slot?.[0] || null,
       scoreType: 'series', scoreA, scoreB, scoreSource: source,
       status: 'ongoing', format: name(s.seriesLabel) || 'Series',

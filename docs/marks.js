@@ -1,6 +1,6 @@
 import { read } from './providers.js';
 import { artworkUrl } from './public-media.js';
-import { catalog as loadCatalog, knownCatalog } from './catalogs.js';
+import { catalog as loadCatalog, knownCatalog, organizer } from './catalogs.js';
 
 let catalog = [];
 let loading;
@@ -43,7 +43,8 @@ function remoteImage(value) {
       ['steamusercontent.com', 'steamstatic.com', 'steampowered.com'].some(
         (domain) => host === domain || host.endsWith('.' + domain)
       );
-    return url.protocol === 'https:' && !url.username && !url.password && steam ? url.href : '';
+    const spectateTeam = host === 'cdn-api.pandascore.co' && url.pathname.startsWith('/images/team/image/');
+    return url.protocol === 'https:' && !url.username && !url.password && (steam || spectateTeam) ? url.href : '';
   } catch {
     return '';
   }
@@ -73,7 +74,8 @@ export function resolveTeamMark({ leagueId, id, name, tag, logo } = {}) {
       record = unique(candidates);
     }
   }
-  let src = artworkUrl(record?.asset) || artworkUrl(logo);
+  const club = (!scope || scope === 20208) && knownCatalog('organizer/blast')?.data.clubs?.[teamId];
+  let src = club ? 'https://assets.blast.tv/images/teams/' + club.id + '?width=80&format=webp' : artworkUrl(record?.asset) || artworkUrl(logo);
   if (!src && !historical && !tbd) {
     const fresh = teamUpdates.get(teamId);
     src = remoteImage(logo) || (fresh && (unknown || named(fresh, name)) ? fresh.logo : '');
@@ -101,7 +103,8 @@ function remember(team, expected) {
 // New league entrants can appear after the offline pack was created. Look up the
 // registered team for that league and require the game name to match its identity.
 export async function refreshFeedMarks(feeds) {
-  await Promise.all([loadTeamMarks(), loadCatalog('teams')]);
+  await Promise.all([loadTeamMarks(), loadCatalog('teams'), organizer('blast'),
+    feeds?.live?.matches.some(row => row.players?.length) && loadCatalog('players')]);
   const leagues = new Map(),
     liveTeams = new Map();
   for (const key of ['live', 'recent']) {

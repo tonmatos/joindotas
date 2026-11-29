@@ -1,6 +1,7 @@
 import { publicImages } from './public-images.js';
 
 const badges = new Map();
+export const gameArtwork = 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/570/capsule_616x353.jpg';
 const verifiedMarks = new Map(Object.values(publicImages).filter(record => record[2])
   .map(([, archived, url, background]) => [archived, {url, background}]));
 
@@ -46,6 +47,26 @@ export function artworkUrl(path) {
 export function replaceMissingImage(event) {
   const img = event.target;
   if (!(img instanceof HTMLImageElement) || img.src.startsWith('data:')) return;
+  if (img.hasAttribute('data-news-art')) {
+    if (img.src === gameArtwork) img.hidden = true;
+    else img.src = gameArtwork;
+    return;
+  }
+  if (img.hasAttribute('data-player-picture')) {
+    const credit = img.closest('.profile-head')?.querySelector('[data-photo-credit] a');
+    const next = img.dataset.tournamentPhoto || img.dataset.avatar;
+    if (next && img.src !== next) {
+      img.title = img.dataset.tournamentPhoto ? 'Tournament portrait' : 'Steam profile avatar';
+      delete img.dataset.tournamentPhoto;
+      img.src = next;
+      if (credit) { credit.href = next; credit.textContent = img.title; }
+    } else {
+      img.src = initialsImage(img.dataset.playerPicture);
+      img.title = img.dataset.playerPicture;
+      if (credit) credit.hidden = true;
+    }
+    return;
+  }
   if (img.dataset.archivedMark) {
     img.src = img.dataset.archivedMark;
     delete img.dataset.archivedMark;

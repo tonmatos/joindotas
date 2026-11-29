@@ -1,4 +1,6 @@
-import { state, e, art, icon, external, empty } from './core.js';
+import { state, e, icon, external, empty } from './core.js';
+import { knownCatalog } from './catalogs.js';
+import { artworkUrl } from './public-media.js';
 
 const positions = ['Carry', 'Mid', 'Offlane', 'Soft support', 'Hard support'];
 const countries = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -19,6 +21,29 @@ export function accountIdentity(id) {
 }
 function country(p) {
   return p.country || (/^[A-Z]{2}$/.test(p.countryCode || '') ? countries.of(p.countryCode) : '');
+}
+function blastPortrait(id) {
+  const club = Object.values(knownCatalog('organizer/blast')?.data.clubs || {}).find(c => c.players[id]);
+  return club?.players[id]?.id ? 'https://assets.blast.tv/images/players/' + club.players[id].id : '';
+}
+export function photoCredit(p, current = false) {
+  const id = p.accountId || p.id;
+  const blast = current && blastPortrait(id);
+  if (blast) return external(blast, 'Portrait by BLAST');
+  return p.portraitSource ? external(p.portraitSource, p.portraitCredit || 'Tournament photo source') : '';
+}
+export function playerImage(p, current = false, className = '') {
+  const id = p.accountId || p.id;
+  const blast = current && blastPortrait(id);
+  const avatar = current && (p.avatar || knownCatalog('players')?.data.rows.find(r => r.id === id)?.avatar);
+  const portrait = artworkUrl(p.portrait || (!current && id && accountIdentity(id).portrait));
+  const src = blast ? blast + '?width=256&format=webp' : portrait || avatar;
+  const type = blast ? 'BLAST player portrait' : portrait ? 'Tournament portrait' : 'Steam profile avatar';
+  return src ? '<img class="' + e(className) + '" data-player-picture="' + e(p.name) + '" ' +
+    (blast && portrait ? 'data-tournament-photo="' + e(portrait) + '" ' : '') +
+    (avatar && avatar !== src ? 'data-avatar="' + e(avatar) + '" ' : '') +
+    'src="' + e(src) + '" alt="" title="' + e(p.name + ' · ' + type) + '" loading="lazy">' :
+    '<span class="portrait-placeholder ' + e(className) + '" role="img" aria-label="' + e(p.name + ' · Photo unavailable') + '">' + icon('player') + '</span>';
 }
 export function eventRoster(leagueId, teamId) {
   if (Number(leagueId) !== 10749) return state.rosters?.leagues?.[leagueId]?.teams?.[teamId];
@@ -44,6 +69,8 @@ export function eventRoster(leagueId, teamId) {
   };
 }
 export function rosterList(players, leagueId, compact = false) {
+  const current = Boolean(leagueId) && (Number(leagueId) === knownCatalog('organizer/blast')?.data.leagueId ||
+    ['live','series'].some(key => state.feeds?.[key]?.matches.some(r => r.leagueId === Number(leagueId))));
   return `<ul class="event-lineup ${compact ? 'compact' : ''}">${players
     .map((p) => {
       const region = country(p),
@@ -51,10 +78,7 @@ export function rosterList(players, leagueId, compact = false) {
       const href =
         p.href ||
         (p.accountId && leagueId ? '#league/' + Number(leagueId) + '/player/' + Number(p.accountId) : '');
-      const photo = p.portrait || (p.accountId && accountIdentity(p.accountId).portrait);
-      const portrait = photo
-        ? `<img src="${e(art(photo.replace(/^assets\//, '')))}" alt="" loading="lazy">`
-        : `<span class="portrait-placeholder" role="img" aria-label="Photo unavailable" title="Photo unavailable">${icon('player')}</span>`;
+      const portrait = playerImage(p, current);
       const detail = [p.realName, region].filter(Boolean).join(' · ');
       const player = `${portrait}<span class="player-label"><strong>${e(p.name)}</strong>${detail ? '<small>' + e(detail) + '</small>' : ''}</span><span class="player-role">${e(role)}</span>`;
       return `<li>${href ? '<a href="' + e(href) + '">' + player + '</a>' : '<div>' + player + '</div>'}</li>`;
@@ -98,10 +122,8 @@ export function lineupPair(label, sides, league, note = '', open = true) {
       '<div><h4>' + e(s.name) + '</h4>' + (s.players?.length ? rosterList(s.players, league) :
         empty('Lineup unavailable.')) + '</div>').join('') + '</div>' + note + '</details>';
 }
-export function playerCard(p) {
+export function playerCard(p, current = false) {
   const photo = p.portrait || !p.accountId ? p : accountIdentity(p.accountId);
-  const portrait = photo.portrait
-    ? '<img class="portrait" src="' + e(art(photo.portrait.replace(/^assets\//, ''))) + '" alt="">'
-    : '<span class="portrait-placeholder profile-placeholder">Photo unavailable</span>';
-  return `<div class="profile-head box">${portrait}<div><h2>${e(p.realName || p.name)}</h2><p>${e([country(p), playerRole(p) || 'Position unverified'].filter(Boolean).join(' · '))}</p>${p.accountId ? external('https://www.opendota.com/players/' + Number(p.accountId), 'OpenDota player profile') : ''}${photo.portraitSource ? '<p>' + external(photo.portraitSource, photo.portraitCredit || 'Photo source') + '</p>' : ''}</div></div>`;
+  const credit = photoCredit({ ...photo, accountId:p.accountId }, current);
+  return `<div class="profile-head box">${playerImage(p,current,'portrait')}<div><h2>${e(p.realName || p.name)}</h2><p>${e([country(p), playerRole(p) || 'Position unverified'].filter(Boolean).join(' · '))}</p>${p.accountId ? external('https://www.opendota.com/players/' + Number(p.accountId), 'OpenDota player profile') : ''}${credit ? '<p data-photo-credit>' + credit + '</p>' : ''}</div></div>`;
 }

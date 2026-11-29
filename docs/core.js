@@ -80,7 +80,7 @@ const symbols = {
   search: 'f002', clock: 'f017', bracket: 'f0e8', match: 'f11b', start: 'f144', end: 'f11e',
   location: 'f3c5', prize: 'f51e', host: 'f0ac', type: 'f02b', team: 'f0c0', player: 'f007',
   trophy: 'f091', content: 'f15c', list: 'f03a', grid: 'f00a', close: 'f00d', previous: 'f053',
-  next: 'f054', settings: 'f013', spoiler: 'f070', link: 'f0c1'
+  next: 'f054', settings: 'f013', spoiler: 'f070', link: 'f0c1', patch: 'f1de'
 };
 const brands = {facebook: 'f09a', twitter: 'f099', instagram: 'f16d', youtube: 'f167', twitch: 'f1e8', discord: 'f392'};
 export const icon = (key) =>

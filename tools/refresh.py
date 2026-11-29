@@ -1,6 +1,7 @@
 """Refresh bounded public Valve records used by the static site; retain dated data on failure."""
 import json
 import hashlib
+import re
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -159,13 +160,41 @@ def main():
         previous = load(OUT/'news.json',{'rows':[]})['rows']
         if previous and max(r['posted'] for r in rows)<max(r['posted'] for r in previous):
             raise ValueError('Regressing Steam news feed')
+        lead = rows[0]
+        if lead.get('patch'):
+            try:
+                detail, _ = fetch('https://www.dota2.com/datafeed/patchnotes?language=english&version='+lead['patch'], budget)
+                lead['changes'] = catalogs.patch_changes(detail, lead['patch'])
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                prior = next((r for r in previous if r.get('patch') == lead['patch']), {})
+                if prior.get('changes'):
+                    lead['changes'] = prior['changes']
+                note('Valve patch notes', exc)
         publish_catalog('news',rows,at)
     except (OSError, ValueError, TypeError, KeyError) as exc:
         note('Steam news',exc)
     for key, url in [('blast',catalogs.BLAST),('esl',catalogs.ESL)]:
         try:
             html, at = fetch(url,budget,text=True)
-            publish('/api/organizer/'+key,'organizer-'+key+'.json',catalogs.organizer(url,html),at)
+            record = catalogs.organizer(url,html)
+            if key == 'blast':
+                previous = load(OUT/'organizer-blast.json', {}).get('clubs', {})
+                clubs = {}
+                teams = load(DATA/'rosters.json', {})['leagues'][str(record['leagueId'])]['teams']
+                for tid, team in teams.items():
+                    source = next((u for u in team['sourceUrls'] if re.fullmatch(
+                        r'https://data\.blast\.tv/teams/'+catalogs.BLAST_ID+r'/roster-history\.json', u)), None)
+                    if not source:
+                        continue
+                    try:
+                        history, checked = fetch(source, budget)
+                        clubs[tid] = dict(id=source.split('/')[-2], name=team['name'], checked=checked, players=catalogs.blast_players(history))
+                    except (OSError, ValueError, TypeError, KeyError) as exc:
+                        if tid in previous:
+                            clubs[tid] = previous[tid]
+                        note('BLAST roster '+tid, exc)
+                record['clubs'] = clubs
+            publish('/api/organizer/'+key,'organizer-'+key+'.json',record,at)
         except (OSError, ValueError, TypeError, KeyError) as exc:
             note(key,exc)
     try:

@@ -1,7 +1,6 @@
 import {
   state,
   e,
-  art,
   sect,
   crumb,
   stamp,
@@ -20,7 +19,7 @@ import { feedRows, feedHref, feedNote, leagueHref } from './ticker.js';
 import { remoteGameContent, seriesView } from './coverage.js';
 import { bracket, eventExtra, eventLayout, eventTeamMark, tournamentPage, coverageHead, qualifierView } from './event-page.js';
 import { crest, inPlay, matchStatus, matchTable, scoreSwitch } from './match-list.js';
-import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, mapPlayer, lineupPair, accountIdentity } from './rosters.js';
+import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, playerImage, photoCredit, mapPlayer, lineupPair, accountIdentity } from './rosters.js';
 import { leagueRow, seriesForMap, rememberLeague, recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
 import { tierFor } from './tiers.js';
 import { profileObservation } from './profiles.js';
@@ -238,7 +237,7 @@ export async function leagueView(id, mode = 'overview', sid) {
       '<h1>' +
       e(player.name) +
       '</h1>' +
-      playerCard(player) +
+      playerCard(player, d.id === 20208) +
       '<p class="section-source">Tournament roster and recorded appearances · ' + e(state.rosters.asOf) + '</p>' +
       sect('Tournament appearance') +
       `<div class="appearance box"><a class="team-link" href="${teamUrl}">${crest(lookupTeam(d, team.teamId))}${e(team.name)}</a><span>${e(d.name)}</span>${Number.isInteger(player.gamesPlayed) ? '<span>' + player.gamesPlayed + ' recorded games</span>' : ''}</div>` +
@@ -610,7 +609,8 @@ export async function currentPlayerView(value, originGame, leagueId) {
   const listed = directory?.data.rows.find(p => p.id === id);
   const name = profile?.name || listed?.name || row?.name || row?.personaname || profile?.personaname || identity.name || 'Player ' + id;
   const pick = row && state.hero.get(row.hero_id);
-  const pic = identity.portrait ? art(identity.portrait.replace(/^assets\//, '')) : '';
+  const person = { ...identity, ...listed, id, name };
+  const credit = photoCredit(person, true);
   const top = Array.isArray(heroes?.data)
     ? heroes.data
         .filter((h) => h.games > 0 && state.hero.has(Number(h.hero_id)))
@@ -659,11 +659,11 @@ export async function currentPlayerView(value, originGame, leagueId) {
     '<h1>' +
     e(name) +
     '</h1><div class="profile-head box">' +
-    (pic ? '<img class="portrait" src="' + e(pic) + '" alt="">' : '') +
+    playerImage(person, true, 'portrait') +
     '<div>' + (identity.realName ? '<h2>' + e(identity.realName) + '</h2>' : '') + '<p>Account ' +
     id +
     (profile?.loccountrycode || identity.country ? ' · ' + e(profile?.loccountrycode || identity.country) : '') +
-    '</p>' + (identity.portraitSource ? '<p>' + external(identity.portraitSource, identity.portraitCredit || 'Photo source') + '</p>' : '<p>Verified photo unavailable.</p>') +
+    '</p>' + (credit ? '<p data-photo-credit>' + credit + '</p>' : '') +
     external('https://www.opendota.com/players/' + id, 'OpenDota player profile') +
     (profile ? ' · ' + (info.saved ? 'Saved · ' : 'Checked · ') + e(stamp(info.asOf)) : '') +
     '</div></div>' +
