@@ -1,5 +1,6 @@
 import { dota, now, positiveId, read, readRelay, savedObservation, saveObservation, spectate } from './providers.js';
 import { reportedLive, reportedResults } from './spectate.js';
+import { organizer } from './catalogs.js';
 
 const calendar = spectate + 'tournaments?mode=calendar-all';
 const providers = { upcoming: 'Spectate Esports', live: 'OpenDota', recent: 'OpenDota',
@@ -244,7 +245,11 @@ function fieldValue(value) {
 }
 
 async function upcomingSeries() {
-  const { data } = await read(calendar, 1800, 'text');
+  const [response, esl, blast] = await Promise.all([read(calendar, 1800, 'text').catch(async () => {
+    const stored = await readRelay('/api/spectate/calendar');
+    return { data:stored.data.calendar, saved:true };
+  }), organizer('esl'), organizer('blast')]);
+  const { data } = response;
   const ics = data.replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '');
   if (!ics.startsWith('BEGIN:VCALENDAR') || !ics.includes('END:VCALENDAR')) throw Error('Invalid calendar');
   const matches = [], events = [], postings = [];
@@ -262,16 +267,17 @@ async function upcomingSeries() {
     if (tournamentId && fields.SUMMARY?.endsWith(' - Dota 2')) {
       const start = utcStamp(fields['DTSTART;VALUE=DATE'] + 'T000000Z');
       const end = utcStamp(fields['DTEND;VALUE=DATE'] + 'T000000Z');
-      if (start && end > Math.max(now(), start)) {
+      const name = fields.SUMMARY.slice(0, -9);
+      const official = name.toLowerCase() === esl?.data.name.toLowerCase() ? esl : tournamentId === '11187' ? blast : null;
+      const through = official ? Date.parse(official.data.endDate + 'T00:00:00Z') / 1000 + 86400 : end;
+      if (start && through > Math.max(now(), start)) {
         postings.push(posted);
-        // iCalendar DTEND is exclusive. ESL's season announcement gives its official event dates.
-        const dreamLeague = tournamentId === '11243';
         events.push({
-          name: fields.SUMMARY.slice(0, -9), leagueId: tournamentId === '11187' ? 20208 : null,
-          startDate: dreamLeague ? '2026-12-02' : new Date(start * 1000).toISOString().slice(0, 10),
-          endDate: dreamLeague ? '2026-12-13' : new Date((end - 1) * 1000).toISOString().slice(0, 10),
-          url: dreamLeague ? 'https://pro.eslgaming.com/tour/2026/09/introducing-dotas-ept-season-26-27/' :
-            'https://spectateesports.live/tournament/' + tournamentId
+          name, leagueId: tournamentId === '11187' ? 20208 : null,
+          startDate: official?.data.startDate || new Date(start * 1000).toISOString().slice(0, 10),
+          endDate: official?.data.endDate || new Date((end - 1) * 1000).toISOString().slice(0, 10),
+          url: official?.data.url || 'https://spectateesports.live/tournament/' + tournamentId,
+          datesChecked: official?.asOf || posted
         });
       }
       continue;
@@ -312,7 +318,7 @@ async function upcomingSeries() {
   matches.sort((a, b) => a.time - b.time);
   if (postings.length) issued = Math.min(...postings);
   if (!issued) throw Error('Undated calendar');
-  const fresh = issued > 0 && Math.abs(now() - issued) <= 3 * 3600;
+  const fresh = !response.saved && issued > 0 && Math.abs(now() - issued) <= 3 * 3600;
   const note = fresh
     ? 'Scheduled tier-one series from the public tournament calendar.'
     : 'Saved tier-one schedule. Start times can change.';

@@ -112,7 +112,7 @@ export const heroPic = (id, alt = '', cls = '') =>
     ? '<img class="' +
       e(cls) +
       '" src="' +
-      e(art('heroes/' + Number(id) + '.webp')) +
+      e('https://cdn.steamstatic.com/apps/dota2/images/dota_react/heroes/' + encodeURIComponent(state.hero.get(Number(id)).slug) + '.png') +
       '" alt="' +
       e(alt) +
       '" loading="lazy">'

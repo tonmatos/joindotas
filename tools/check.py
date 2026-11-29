@@ -34,6 +34,23 @@ def main():
         if route.startswith('/api/valve-game/'):
             assert str(value['match_id'])==route.rsplit('/',1)[1] and len(value['players'])==10
     boards=record('data/rankings.json')
+    for name in ('players','teams','heroes','news'):
+        entry=manifest['/api/catalog/'+name]
+        rows=record('data/published/'+entry['file'])['rows']
+        assert rows and len({r['id'] for r in rows})==len(rows),name
+        if name=='news':
+            assert all(0<r['posted']<=entry['asOf']+60 and r['url']=='https://store.steampowered.com/news/app/570/view/'+r['id'] for r in rows)
+        else:
+            assert all(r['name'] and type(r['id']) is int and r['id']>0 for r in rows)
+        if name=='players':
+            assert all(set(r)=={'id','name','lastMatch','teamId','team'} for r in rows)
+        if name=='teams':
+            assert all(set(r)=={'id','name','lastMatch','tag','rating'} for r in rows)
+    for name in ('esl','blast'):
+        entry=manifest['/api/organizer/'+name]
+        event=record('data/published/'+entry['file'])
+        assert event['startDate']<=event['endDate'] and event['url'].startswith('https://')
+    assert {'/api/spectate/calendar','/api/spectate/results'} <= manifest.keys()
     assert set(boards)=={'teams','europe','americas','se_asia','china'}
     assert all(len(board['rows'])>=25 for board in boards.values())
     assert not {'circuit','lobbies'} & record('data/feeds.json').keys()

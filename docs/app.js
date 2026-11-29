@@ -28,19 +28,18 @@ import {
   indexMatchSeries, expireLeagueChecks, recentRows, feedHref,
   feedRows
 } from './ticker.js';
-import { eventView, seriesView } from './coverage.js';
+import { eventView } from './coverage.js';
 import {
   directoryView,
   directoryContent,
   updateDirectory,
-  heroView,
-  teamView,
-  playerView
+  currentTeamView, historicalProfile,
+  heroView
 } from './profiles.js';
-import { leagueView, remoteGameView, calendarView, currentPlayerView } from './other-events.js';
+import { leagueView, remoteGameView, calendarView, currentPlayerView, checkedSeriesView, checkedQualifierView } from './other-events.js';
 
 import { coveragesView, coverageResults, coverageFilter, loadMarchArchive, historyView } from './listings.js';
-import { qualifierView, openQualifierGrid } from './event-page.js';
+import { openQualifierGrid } from './event-page.js';
 import { relativeTime, setRevealed, resetRevealed } from './match-list.js';
 import { rememberLeague } from './team-history.js';
 import { historyLeagueIds, loadLeague, readRelay, reconcileSeriesGames } from './league.js';
@@ -48,6 +47,7 @@ import { loadTiers, toggleTier, tierFor } from './tiers.js';
 import { loadTeamMarks, refreshFeedMarks } from './marks.js';
 import { replaceMissingImage } from './public-media.js';
 import { bindRoutes, currentRoute, setPageMetadata } from './navigation.js';
+import { catalog, knownCatalog, officialNews } from './catalogs.js';
 
 const historyBase = 'https://web.archive.org/web/20211020121332/https://www.joindota.com/';
 const sources = [
@@ -79,6 +79,9 @@ const sources = [
   ['Spectate Esports · Reported results and live series', 'https://spectateesports.live/about'],
   ['datdota · Additional league results on the publisher’s site', 'https://www.datdota.com/'],
   ['Valve · Regional player leaderboards', 'https://www.dota2.com/leaderboards'],
+  ['Valve · Official Dota 2 announcements', 'https://store.steampowered.com/news/app/570'],
+  ['OpenDota · Professional player registry', 'https://api.opendota.com/api/proPlayers'],
+  ['OpenDota · Team registry and ratings', 'https://api.opendota.com/api/teams'],
   ['E-Rankings · Monthly world team ranking', 'https://www.e-rankings.com/dota-2/ranking/teams/'],
   ['Valve · English hero roster', 'https://www.dota2.com/datafeed/herolist?language=english'],
   ['Valve · The International photo archive', 'https://www.flickr.com/photos/dota2ti/'],
@@ -217,6 +220,7 @@ async function render({ navigate = false } = {}) {
     switch (page) {
       case 'home':
       case 'news':
+        await catalog('news');
         html = homeView();
         break;
       case 'story':
@@ -232,7 +236,7 @@ async function render({ navigate = false } = {}) {
         html = eventView(a || 'overview', b);
         break;
       case 'series':
-        html = seriesView(a, b);
+        html = await checkedSeriesView(a, b);
         break;
       case 'rankings':
         if (!sameView) main.innerHTML = empty('Checking leaderboard…');
@@ -241,26 +245,30 @@ async function render({ navigate = false } = {}) {
       case 'heroes':
       case 'teams':
       case 'players':
-        html = directoryView(page, a);
+        html = await directoryView(page, a);
         break;
       case 'hero':
         html = heroView(a);
         break;
       case 'team':
-        html = teamView(a);
+        html = await historicalProfile('team',a);
         break;
       case 'player':
-        html = playerView(a);
+        html = await historicalProfile('player',a);
         break;
       case 'proplayer':
         if (!sameView) main.innerHTML = empty('Loading player profile…');
         html = await currentPlayerView(a, b, c);
         break;
+      case 'proteam':
+        if (!sameView) main.innerHTML = empty('Loading team profile…');
+        html = await currentTeamView(a);
+        break;
       case 'coverages':
         html = coveragesView(a);
         break;
       case 'qualifier':
-        html = qualifierView(a, b, c);
+        html = await checkedQualifierView(a, b, c);
         break;
       case 'history':
         html = historyView(a, b, c);
@@ -270,8 +278,8 @@ async function render({ navigate = false } = {}) {
         break;
       case 'league':
         if (Number(a) === state.tour.leagueId) {
-          if (b === 'team') html = teamView(c);
-          else if (b === 'player') html = playerView(c);
+          if (b === 'team') html = await historicalProfile('team',c);
+          else if (b === 'player') html = await historicalProfile('player',c);
           else html = eventView(b || 'overview', c);
           break;
         }
@@ -280,7 +288,7 @@ async function render({ navigate = false } = {}) {
         break;
       case 'game': {
         const series = [...state.series.values()].find((s) => s.gameIds.includes(Number(a)));
-        if (series) html = seriesView(series.id, a);
+        if (series) html = await checkedSeriesView(series.id, a);
         else {
           if (!sameView) main.innerHTML = empty('Loading game record…');
           html = await remoteGameView(a, b);
@@ -292,6 +300,17 @@ async function render({ navigate = false } = {}) {
         break;
       default:
         html = '<h1>Page unavailable</h1><a class="btn" href="#home">Home</a>';
+    }
+    if (page === 'event' || page === 'league' && Number(a) === state.tour.leagueId && !['player','team'].includes(b)) {
+      const official = await readRelay('/api/league/' + state.tour.leagueId).catch(() => null);
+      const matched = official?.data.info?.league_id === state.tour.leagueId;
+      html += '<p class="section-source">The International 2019 archive · ' + e(state.tour.startDate) + ' – ' +
+        e(state.tour.endDate) + ' · ' + external(state.tour.sources[0].url,'Valve tournament record') +
+        (matched ? ' · Source checked ' + e(stamp(official.asOf)) : ' · API record unavailable') + '</p>';
+    }
+    if (page === 'history') {
+      html += '<p class="section-source">March 2022 edition · ' + external(state.march.raw.sources?.matches,'Archived match listing') +
+        ' · ' + e(state.march.raw.capturedAt?.slice(0,10) || 'March 2022') + '</p>';
     }
   } catch (failure) {
     console.error('Page rendering failed', failure);
@@ -391,10 +410,18 @@ function searchResults(q) {
     ['Player rankings', 'Valve', '#rankings/players'],
     ['Team rankings', 'OpenDota', '#rankings/teams'],
     ['Monthly team standings', 'E-Rankings', 'https://www.e-rankings.com/dota-2/ranking/teams/'],
-    ['Tournament player directory', 'Archive', '#players'],
-    ['Tournament team directory', 'Archive', '#teams']
+    ['Player directory', 'OpenDota and tournament archives', '#players'],
+    ['Team directory', 'OpenDota and tournament archives', '#teams']
   ];
   if (q.trim()) {
+    const term = q.trim().toLocaleLowerCase();
+    for (const kind of ['teams','players']) {
+      const current = knownCatalog(kind)?.data.rows || [];
+      for (const row of current) {
+        if ([row.name,row.tag,row.team,row.id].join(' ').toLocaleLowerCase().includes(term))
+          items.push([row.name,kind === 'teams' ? 'Team · OpenDota' : 'Player · OpenDota', '#'+(kind === 'teams' ? 'proteam/' : 'proplayer/')+row.id, [row.tag,row.team,row.id].join(' ')]);
+      }
+    }
     const seen = new Set();
     for (const event of state.feeds?.upcoming.events || [])
       items.push([event.name, 'Scheduled tournament', event.leagueId ? '#league/' + event.leagueId : '#calendar/' + encodeURIComponent(event.name)]);
@@ -453,6 +480,10 @@ function searchPanel() {
       '</div>'
   );
   $('#global-search').focus();
+  Promise.all([catalog('teams'),catalog('players')]).then(() => {
+    const input = $('#global-search');
+    if (input && $('#panel').open) $('.dialog-results').innerHTML = searchResults(input.value);
+  });
 }
 function updateMatchLists() {
   const [p, a] = parts();
@@ -472,6 +503,10 @@ async function refresh(connectionChanged = false) {
   refresh.running = true;
   try {
     const discovery = navigator.onLine ? readRelay('/api/recent-leagues', 1800).then(r => Array.isArray(r.data) ? r.data : []).catch(() => []) : [];
+    if ($('#official-news')) catalog('news').then(() => {
+      const target = $('#official-news');
+      if (target && run === refreshId) target.innerHTML = officialNews();
+    });
     const feeds = await loadFeeds(state.feeds, (key, section) => {
       if (run === refreshId) {
         state.feeds = { ...state.feeds, [key]: section };
@@ -834,7 +869,10 @@ async function start() {
       history
     ] = await Promise.all([
       data('tournament'),
-      data('heroes'),
+      Promise.all([catalog('heroes'), data('heroes')]).then(([record, archive]) => {
+        state.heroObservation = record;
+        return record?.data.rows || archive;
+      }),
       loadFeedSeed(),
       data('event-extras'),
       data('march-2022').catch(() => ({ matches: [], coverages: [] })),

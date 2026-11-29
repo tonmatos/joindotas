@@ -18,8 +18,16 @@ import { crest, matchTable, scoreSwitch } from './match-list.js';
 import { tierFor, tierCredit } from './tiers.js';
 import { eventRoster, rosterBlock } from './rosters.js';
 
-export const eventExtra = (id) =>
-  Object.values(state.extras?.events || {}).find((x) => Number(x.leagueId) === Number(id));
+import { knownCatalog } from './catalogs.js';
+
+export function eventExtra(id) {
+  const item = Object.values(state.extras?.events || {}).find(x => Number(x.leagueId) === Number(id));
+  const record = knownCatalog('organizer/blast');
+  if (!item || record?.data.leagueId !== Number(id)) return item;
+  const event = record.data;
+  return { ...item, facts:{ ...item.facts, startDate:event.startDate, endDate:event.endDate,
+    location:event.location || item.facts.location, type:event.location ? null : item.facts.type }, sourceUrl:event.url };
+}
 export const mainEventLink = (id) => (Number(id) === 10749 ? '#event/overview' : '#league/' + Number(id));
 const seriesLink = (id, sid) =>
   Number(id) === 10749

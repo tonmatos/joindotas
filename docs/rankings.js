@@ -76,5 +76,5 @@ export async function rankingsView(kind = 'players', division = 'europe') {
       <tbody>${board.rows.map(r => `<tr><td>${e(r.rank)}</td><td dir="auto">${e(r.name)}</td>${team ? '<td>' + e(r.points.toLocaleString('en-US')) + '</td>' : ''}</tr>`).join('')}</tbody></table></div>`;
   }
   return crumb([['Home', '#home'], [title]]) + `<h1>${title}</h1>${nav}<section class="box ranking-board"><h2>${e(system)}</h2><p>${e(description)}</p>${regions}${content}
-    <p class="source-line">${external(url, source + ' leaderboard')}${team ? ' · ' + external('https://www.e-rankings.com/dota-2/ranking/teams/', 'E-Rankings monthly tournament standings') : ''} · <a href="#${team ? 'teams' : 'players'}">Tournament ${team ? 'team' : 'player'} directory</a></p></section>`;
+    <p class="source-line">${external(url, source + ' leaderboard')}${team ? ' · ' + external('https://www.e-rankings.com/dota-2/ranking/teams/', 'E-Rankings monthly tournament standings') : ''} · <a href="#${team ? 'teams' : 'players'}">${team ? 'Team' : 'Player'} directory</a></p></section>`;
 }
