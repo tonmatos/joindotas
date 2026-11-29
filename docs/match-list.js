@@ -8,7 +8,8 @@ export function crest(team, className = 'mark', eager = false) {
   if (team.tbd || !label || label === 'TBD') return `<span class="${e(className)} mark-space" aria-hidden="true"></span>`;
   const verified = verifiedMark(team.src);
   const archived = verified ? ` data-archived-mark="${e(team.src)}"` : '';
-  return `<img class="${e(className)}" data-team="${e(label)}"${archived} src="${e(verified || team.src || initialsImage(label))}" alt="" loading="${eager ? 'eager' : 'lazy'}">`;
+  const light = verified?.background === 'light' ? ' data-light-mark' : '';
+  return `<img class="${e(className)}" data-team="${e(label)}"${archived}${light} src="${e(verified?.url || team.src || initialsImage(label))}" alt="" loading="${eager ? 'eager' : 'lazy'}">`;
 }
 
 export function entryTeam(row, side) {

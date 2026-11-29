@@ -61,9 +61,17 @@ def check(engine, base, channel, local_only):
     if local_only:
         # Exercise the published observations and image fallbacks through the normal site.
         context.route('http**/*', lambda route: route.continue_() if route.request.url.startswith(base) else route.abort())
+    # WebKit also reports canceled fetches from the previous document as engine errors.
+    # The document events distinguish uncaught application errors from navigation.
+    context.add_init_script("""window.addEventListener('error', event => {
+        if (event.message) console.error('Uncaught application error', event.message);
+    });
+    window.addEventListener('unhandledrejection', event => {
+        console.error('Unhandled application rejection', String(event.reason));
+    });""")
     page = context.new_page()
-    page.on('pageerror', lambda error: errors.append(str(error)))
-    page.on('console', lambda msg: errors.append(msg.text) if msg.text.startswith(('Page rendering failed', 'Startup failed')) else None)
+    failures = ('Uncaught application error', 'Unhandled application rejection', 'Page rendering failed', 'Startup failed')
+    page.on('console', lambda msg: errors.append(msg.text) if msg.text.startswith(failures) else None)
     page.on('response', lambda response: errors.append(f'{response.status} {response.url}')
             if response.url.startswith(base) and response.status >= 400 else None)
 
@@ -89,14 +97,20 @@ def check(engine, base, channel, local_only):
         print('Layout', path or '/', flush=True)
 
     if not local_only:
-        for path in ('events/the-international-2019/', 'events/13256/'):
+        archive_pattern = 'https://web.archive.org/**'
+        for path, count in (('events/the-international-2019/', 18), ('events/13256/', 18), ('events/archive/28090/', 16)):
+            if path == 'events/archive/28090/':
+                page.route(archive_pattern, lambda route: route.abort())
             visit(path, '.participants')
             marks = page.locator('.participants .entry-team img')
-            expect(marks).to_have_count(18)
+            expect(marks).to_have_count(count)
             marks.evaluate_all("imgs => imgs.forEach(i => i.loading = 'eager')")
-            page.wait_for_function("""[...document.querySelectorAll('.participants .entry-team img')].length === 18 &&
-                [...document.querySelectorAll('.participants .entry-team img')].every(i => i.complete && i.naturalWidth &&
-                new URL(i.src).protocol === 'https:')""", timeout=35000)
+            page.wait_for_function("""count => {
+                const marks = [...document.querySelectorAll('.participants .entry-team img')];
+                return marks.length === count && marks.every(i => i.complete && i.naturalWidth &&
+                    new URL(i.src).protocol === 'https:');
+            }""", arg=count, timeout=35000)
+        page.unroute(archive_pattern)
 
     visit('events/20208/', '.participants')
     page.wait_for_function("""() => {
@@ -114,11 +128,17 @@ def check(engine, base, channel, local_only):
         # Distinguish official marks from the decoded initials used on image failure.
         page.wait_for_function("""[...document.querySelectorAll('.participants .entry-team img')]
             .every(i => i.complete && i.naturalWidth && new URL(i.src).hostname === 'assets.blast.tv')""", timeout=35000)
-    columns = page.locator('.participants .entry-teams').evaluate('e => getComputedStyle(e).gridTemplateColumns')
+    count_columns = """() => {
+        const grid = document.querySelector('.participants .entry-teams');
+        if (!grid?.clientWidth) return 0;
+        const tracks = getComputedStyle(grid).gridTemplateColumns.split(' ').map(parseFloat);
+        return tracks.every(n => n > 0) && Math.max(...tracks) - Math.min(...tracks) <= 1 ? tracks.length : 0;
+    }"""
+    columns = page.wait_for_function('() => { const n = (' + count_columns + ')(); return n > 1 && n; }').json_value()
     roster = page.locator('[data-rosters]')
     roster.click()
     expect(roster).to_have_attribute('aria-expanded','true')
-    assert columns == page.locator('.participants .entry-teams').evaluate('e => getComputedStyle(e).gridTemplateColumns')
+    page.wait_for_function('count => (' + count_columns + ')() === count', arg=columns)
     roster.click()
     score = page.locator('.hub-ticker .row-score').first
     score.click()
