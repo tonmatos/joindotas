@@ -1,10 +1,12 @@
 # joindotas
 
-[Open the full site](https://tonmatos.github.io/joindotas/). Version 0.4.9, published edition for 2026-11-29 (America/Bogota).
+[Open the full site](https://tonmatos.github.io/joindotas/). Version 0.4.10, published edition for 2026-11-29 (America/Bogota).
 
 An independent, noncommercial reconstruction of joinDOTA’s 2019–2022 website. The original application powers the home page, matchticker, search, filters, tournament brackets, draft and scoreboard views, player and team profiles, hero directory and rankings. The public edition preserves the dated historical listings and the score-reveal controls. It uses licensed editorial images and open fonts. [Credits](https://tonmatos.github.io/joindotas/credits/)
 
 OpenDota and Spectate supply current matches from the browser. Valve publishes the regional player boards, brackets and additional map records. GitHub Pages publishes checked copies of those records on an hourly schedule, with their observation times. OpenDota supplies team ratings. The team ranking view also links to E-Rankings’ monthly standings. The additional datdota lobby listing opens on its publisher’s website.
+
+Live series scores appear in the match list, bracket and series page as maps finish. The live badge changes to “Last score” when the observation expires. “Show result” reveals a finished match in both the list and its bracket card.
 
 The same workflow checks the official Steam news feed, Valve hero roster, OpenDota hero attributes and player and team directories. BLAST supplies its published dates and venue. ESL supplies its DreamLeague dates. The selected map is checked when a visitor opens a TI9 series or featured scoreboard. Historical lineups, names and articles retain their tournament identity and archive sources. When a provider is unavailable, the interface identifies saved observations by their original dates.
 

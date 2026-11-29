@@ -1,11 +1,10 @@
 import { dota, now, positiveId, read, readRelay, savedObservation, saveObservation, spectate } from './providers.js';
-import { reportedLive, reportedResults } from './spectate.js';
+import { blastFinals, reportedLive, reportedResults } from './spectate.js';
 import { organizer } from './catalogs.js';
 
 const calendar = spectate + 'tournaments?mode=calendar-all';
 const providers = { upcoming: 'Spectate Esports', live: 'OpenDota', recent: 'OpenDota',
   reports: 'Spectate Esports', series: 'Spectate Esports', circuit: 'Valve', lobbies: 'OpenDota' };
-const blastFinals = { 1816501: [38, 'Lower bracket final', 'Bo3'], 1816502: [32, 'Grand final', 'Bo5'] };
 const lastGood = {};
 
 function group(which, state, matches, asOf, note) {

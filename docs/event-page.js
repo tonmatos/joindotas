@@ -14,7 +14,7 @@ import {
 } from './core.js';
 import { recentMeetings, rosterMoves } from './team-history.js';
 import { resolveTeamMark } from './marks.js';
-import { crest, matchTable, scoreSwitch } from './match-list.js';
+import { crest, inPlay, matchTable, playBadge, scoreRevealed, scoreSwitch } from './match-list.js';
 import { tierFor, tierCredit } from './tiers.js';
 import { eventRoster, rosterBlock } from './rosters.js';
 
@@ -175,11 +175,14 @@ export function bracket(series, rounds, getTeam, getUrl, label = 'Play-off', sco
         `<path class="${kind}" data-edge="${e(scope + key)}" d="M ${from} ${p.y + h / 2} H ${mid} V ${end.y + h / 2} H ${end.x}"/>`
       );
     }
+    const url = getUrl(s), playing = inPlay(s);
+    const visibility = playing ? '' : ` data-bracket-result="${e(url)}" data-revealed="${scoreRevealed(url)}"`;
     cards.push(
-      `<a class="bracket-card" href="${e(getUrl(s))}" data-node="${e(scope + key)}" style="left:${p.x}px;top:${p.y}px" aria-label="${e(name)}">${s.teamIds
+      `<a class="bracket-card${playing ? ' in-play' : ''}" href="${e(url)}" data-node="${e(scope + key)}"${visibility} style="left:${p.x}px;top:${p.y}px" title="${e(name)}">${s.teamIds
         .map((tid, i) => {
           const t = getTeam(tid);
-          return `<span class="${state.scores && s.score?.[i] > s.score?.[1 - i] ? 'won' : ''}">${crest(t)}<b>${e(t.tag || t.name)}</b><i>${e(state.scores ? (s.score?.[i] ?? '–') : '–')}</i></span>`;
+          const won = !playing && s.score?.[i] != null && s.score?.[1 - i] != null && s.score[i] > s.score[1 - i];
+          return `<span class="${won ? 'won' : ''}">${crest(t)}<b>${e(t.tag || t.name)}</b>${playing && !i ? playBadge(s) : ''}<i><span>${e(s.score?.[i] ?? '–')}</span></i></span>`;
         })
         .join('')}</a>`
     );
@@ -452,6 +455,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
     });
   }
   const short = item.shortName || (Number(id) === 10749 ? 'TI9' : Number(id) === 13256 ? 'TI10' : item.title);
+  const tickerRows = [...matchRows.filter(inPlay), ...matchRows.filter(r => !inPlay(r))].slice(0, 10);
   return (
     crumb([
       ['Coverages', '#coverages'],
@@ -461,7 +465,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
     eventLayout({item, tier:tierFor({leagueId:id, name:item.title}), count:item.teams.length && item.teams.length + ' teams',
       base, selected, menu, progress,
       body:(selected === 'overview' ? teamTiles(id, [...item.teams].sort((a,b) => a.name.localeCompare(b.name))) : '') + sections.join(''),
-      aside:`<div class="widget hub-ticker"><div class="ticker-head"><h2>${e(short)} matches</h2>${scoreSwitch()}</div>${matchTable(matchRows.slice(0, 10), (s) => s.href)}${matchRows.length ? '<a class="show-all" href="' + e(base + '/matches') + '">Show all matches</a>' : ''}</div>${item.news?.length ? `<details class="widget news-ticker"><summary class="widget-title">News ticker</summary>${mediaList(item.news)}</details>` : ''}`,
+      aside:`<div class="widget hub-ticker"><div class="ticker-head"><h2>${e(short)} matches</h2>${scoreSwitch()}</div>${matchTable(tickerRows, (s) => s.href)}${matchRows.length ? '<a class="show-all" href="' + e(base + '/matches') + '">Show all matches</a>' : ''}</div>${item.news?.length ? `<details class="widget news-ticker"><summary class="widget-title">News ticker</summary>${mediaList(item.news)}</details>` : ''}`,
       source:sourceNote + `<p class="source-line">${external(item.sourceUrl, 'Tournament source')}${Number.isFinite(item.facts.archivePrizePool) && item.facts.archivePrizePool !== item.facts.prizePool && Number.isFinite(item.facts.prizePool) ? ' · Final published prize pool ' + e(money(item.facts.prizePool)) : ''}</p>`})
   );
 }

@@ -144,10 +144,24 @@ def check(engine, base, channel, local_only):
     score.click()
     expect(score).to_have_attribute('aria-pressed','true')
     score.click()
-    expect(score).to_have_text('Show')
+    expect(score).to_have_text('Show result')
 
     page.locator('.event-nav a', has_text='Bracket').click()
     expect(page.locator('.bracket-board').first).to_be_visible()
+    for button in page.locator('.hub-ticker .row-score').all():
+        key = button.get_attribute('data-row-score')
+        card = page.locator(f'.bracket-card[data-bracket-result="{key}"]')
+        if card.count():
+            numbers = card.locator('i span')
+            expect(numbers.first).to_be_hidden()
+            button.click()
+            expect(numbers.first).to_be_visible()
+            assert numbers.all_text_contents() == button.inner_text().split(' : ')
+            button.click()
+            expect(numbers.first).to_be_hidden()
+            break
+    else:
+        raise AssertionError('No linked finished series in the tournament ticker and bracket')
     fit = page.locator('[data-bracket-fit]').first
     fit.click()
     expect(fit).to_have_attribute('aria-pressed','true')

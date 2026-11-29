@@ -34,6 +34,20 @@ export const resetRevealed = () => revealed.clear();
 export function setRevealed(id, show) {
   revealed.set(String(id), show);
 }
+export const scoreRevealed = key => revealed.get(String(key)) ?? state.scores;
+export const inPlay = r => !r.historical && ['started', 'ongoing', 'live'].includes(r.status);
+
+export function playBadge(row) {
+  const live = row.lastUpdate && navigator.onLine && Date.now() / 1000 - row.lastUpdate <= 300;
+  const last = row.scoreA != null && row.scoreB != null ? 'Last score' : 'Started';
+  const title = [row.scoreSource || row.provider, (row.scoreAsOf || row.lastUpdate) && stamp(row.scoreAsOf || row.lastUpdate)]
+    .filter(Boolean).join(' · ');
+  return `<small class="play-badge${live ? ' is-live' : ''}" title="${e(title)}"${live ? ' data-heartbeat="' + Number(row.lastUpdate) + '" data-expired="' + last + '"' : ''}>${live ? 'Live' : last}</small>`;
+}
+export function inPlayScore(row) {
+  const hasScore = row.scoreA != null && row.scoreB != null;
+  return `<strong class="in-play-score">${playBadge(row)}<b>${hasScore ? e(row.scoreA) + ' × ' + e(row.scoreB) + (row.scoreType === 'kills' ? ' kills' : '') : 'Score pending'}</b></strong>`;
+}
 export function relativeTime(time, now = Date.now() / 1000) {
   if (!time) return 'TBA';
   if (state.timeDisplay === 'absolute') return stamp(time);
@@ -44,7 +58,8 @@ export function relativeTime(time, now = Date.now() / 1000) {
   if (mins < 14 * 1440) return Math.floor(mins / 1440) + 'd ' + Math.floor((mins % 1440) / 60) + 'h';
   return dateKey(time);
 }
-function status(row) {
+export function matchStatus(row, key) {
+  if (inPlay(row)) return inPlayScore(row);
   if (row.label && !['finished', 'defwin', 'live', 'upcoming'].includes(row.status)) return e(row.label);
   if (row.status === 'ongoing') return '<span data-heartbeat="' + Number(row.lastUpdate) + '">Series in progress</span>';
   if (row.status === 'live')
@@ -54,11 +69,11 @@ function status(row) {
       row.scoreText || (row.scoreA != null && row.scoreB != null ? row.scoreA + ' : ' + row.scoreB : '');
     const winner = !value && row.winner && row['team' + row.winner];
     if (!value && !winner) return 'Finished';
-    const show = revealed.get(String(row.id)) ?? state.scores;
+    const show = scoreRevealed(key);
     const kind =
       winner ? 'Game winner' : row.status === 'defwin' ? 'Walkover score' : row.scoreType === 'kills' ? 'Game kills' : 'Series score';
     const displayValue = winner ? winner + ' won' : row.scoreType === 'kills' ? value + ' kills' : value;
-    return `<button class="row-score" type="button" data-row-score="${e(row.id)}" data-value="${e(displayValue)}" aria-pressed="${show}" aria-label="${show ? 'Hide' : 'Show'} ${kind.toLowerCase()} for ${e(row.teamA)} vs. ${e(row.teamB)}" title="${kind}">${show ? e(displayValue) : 'Show'}</button>`;
+    return `<button class="row-score" type="button" data-row-score="${e(key)}" data-value="${e(displayValue)}" aria-pressed="${show}" aria-description="${kind} for ${e(row.teamA)} vs. ${e(row.teamB)}" title="${kind}">${show ? e(displayValue) : 'Show result'}</button>`;
   }
   if (row.historical && row.status === 'upcoming') {
     if (!row.time) return 'TBA';
@@ -98,7 +113,7 @@ export function matchTable(rows, hrefFor, layout = 'list', showEvent = false, da
       rows
         .map((r) => {
           const url = hrefFor(r);
-          return `<article class="match-tile">${teamCell(r, 'A', url)}<div>${showEvent ? tournamentLink(r) : '<a href="' + e(url) + '">' + e(r.league || '') + '</a>'}${status(r)}<small>${e(r.time ? stamp(r.time) : '')}</small></div>${teamCell(r, 'B', url)}</article>`;
+          return `<article class="match-tile">${teamCell(r, 'A', url)}<div>${showEvent ? tournamentLink(r) : '<a href="' + e(url) + '">' + e(r.league || '') + '</a>'}${matchStatus(r, url)}<small>${e(r.time ? stamp(r.time) : '')}</small></div>${teamCell(r, 'B', url)}</article>`;
         })
         .join('') +
       '</div>'
@@ -109,9 +124,9 @@ export function matchTable(rows, hrefFor, layout = 'list', showEvent = false, da
       const title = [r.time ? stamp(r.time) : '', r.league].filter(Boolean).join(' · ');
       const value = dated && r.status === 'upcoming' && r.time
         ? `<time datetime="${new Date(r.time * 1000).toISOString()}">${e(stamp(r.time, 'zoned'))}</time>`
-        : status(r);
+        : matchStatus(r, href);
       const detail = dated ? r.stage || (r.scoreType === 'kills' ? 'Game · kills' : r.format) : '';
-      return `<tr class="match-row" data-match-id="${e(r.id)}"><td>${teamCell(r, 'A', href, dated)}</td><td title="${e(title)}">${value.startsWith('<button') ? value : `<a class="table-status" href="${e(href)}" aria-label="${e([r.teamA, 'vs.', r.teamB, title].join(' '))}">${value}</a>`}${detail ? '<small>' + e(detail) + '</small>' : ''}${showEvent ? tournamentLink(r, true) : ''}</td><td>${teamCell(r, 'B', href, dated)}</td></tr>`;
+      return `<tr class="match-row" data-match-id="${e(r.id)}"><td>${teamCell(r, 'A', href, dated)}</td><td title="${e(title)}">${value.startsWith('<button') ? value : `<a class="table-status" href="${e(href)}">${value}<span class="sr-only"> · ${e(r.teamA)} vs. ${e(r.teamB)}</span></a>`}${detail ? '<small>' + e(detail) + '</small>' : ''}${showEvent ? tournamentLink(r, true) : ''}</td><td>${teamCell(r, 'B', href, dated)}</td></tr>`;
     })
     .join('')}</tbody></table>`;
 }
