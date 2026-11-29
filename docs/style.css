@@ -3256,6 +3256,7 @@ dialog input {
 .team-directory { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 10px; background: transparent; }
 .list-links.team-directory a { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 65px; border: 1px solid var(--rule); }
 .team-directory .mark { width: 36px; height: 36px; }
+[data-light-mark] { background: #e5e6e8; border-radius: 3px; padding: 2px; }
 .team-directory a > span, .team-title { overflow-wrap: anywhere; }
 .team-title { display: flex; align-items: center; gap: 15px; }
 .team-title .mark { width: 56px; height: 56px; }

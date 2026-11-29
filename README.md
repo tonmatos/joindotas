@@ -1,6 +1,6 @@
 # joindotas
 
-[Open the full site](https://tonmatos.github.io/joindotas/). Version 0.4.8, published edition for 2026-11-29 (America/Bogota).
+[Open the full site](https://tonmatos.github.io/joindotas/). Version 0.4.9, published edition for 2026-11-29 (America/Bogota).
 
 An independent, noncommercial reconstruction of joinDOTA’s 2019–2022 website. The original application powers the home page, matchticker, search, filters, tournament brackets, draft and scoreboard views, player and team profiles, hero directory and rankings. The public edition preserves the dated historical listings and the score-reveal controls. It uses licensed editorial images and open fonts. [Credits](https://tonmatos.github.io/joindotas/credits/)
 
@@ -14,4 +14,4 @@ Open directories, hero pages, news and search pick up new published observations
 
 Tournament overviews put dates, prize, organizer, location, matches and participants together. Current team marks come from tournament organizers or the team registry. Historical coverage uses event-specific artwork where available. The site displays the team's initials when its image cannot be loaded.
 
-After building the pages, run `python tools/check-layout.py --channel chrome --local-only` with Playwright 1.58.0 and Chrome installed. This exercises 35 page views at eight viewport widths with external publishers unavailable. Supply `--base-url` and omit `--local-only` to check the deployed site and the participant logos for BLAST Slam IX, TI9 and TI10 with live publishers.
+After building the pages, run `python tools/check-layout.py --channel chrome --local-only` with Playwright 1.58.0 and Chrome installed. This exercises 35 page views at eight viewport widths with external publishers unavailable. Supply `--base-url` and omit `--local-only` to verify all 68 participant logos across BLAST Slam IX, TI9, TI10 and the March 2022 North America DPC overview. The North America check simulates an Internet Archive outage.

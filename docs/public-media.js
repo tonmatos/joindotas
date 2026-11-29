@@ -1,10 +1,11 @@
 import { publicImages } from './public-images.js';
 
 const badges = new Map();
-const verifiedMarks = new Map(Object.values(publicImages).filter(record => record[2]).map(([, archived, verified]) => [archived, verified]));
+const verifiedMarks = new Map(Object.values(publicImages).filter(record => record[2])
+  .map(([, archived, url, background]) => [archived, {url, background}]));
 
 export function verifiedMark(archived) {
-  return verifiedMarks.get(archived) || '';
+  return verifiedMarks.get(archived);
 }
 
 export function initialsImage(label) {
@@ -48,6 +49,7 @@ export function replaceMissingImage(event) {
   if (img.dataset.archivedMark) {
     img.src = img.dataset.archivedMark;
     delete img.dataset.archivedMark;
+    delete img.dataset.lightMark;
     return;
   }
   if (img.dataset.team) {
