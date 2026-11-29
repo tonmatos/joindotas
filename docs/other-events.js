@@ -9,7 +9,6 @@ import {
   empty,
   external,
   toggleScores,
-  tabs,
   heroPic
 } from './core.js';
 import { additionalLobbyRecords, loadLeague, readRelay, reconcileSeriesGames } from './league.js';
@@ -19,11 +18,11 @@ import { publishedMap } from './spectate.js';
 import { compactGame, hasStats, knownStat, sameScoreboard, stats } from './scoreboard.js';
 import { feedRows, feedHref, feedNote, leagueHref } from './ticker.js';
 import { remoteGameContent, seriesView } from './coverage.js';
-import { bracket, eventExtra, eventTeamMark, tournamentPage, teamTiles, coverageHead, qualifierView } from './event-page.js';
-import { crest, matchTable } from './match-list.js';
+import { bracket, eventExtra, eventLayout, eventTeamMark, tournamentPage, coverageHead, qualifierView } from './event-page.js';
+import { crest, matchTable, scoreSwitch } from './match-list.js';
 import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, mapPlayer, lineupPair, accountIdentity } from './rosters.js';
 import { leagueRow, seriesForMap, rememberLeague, recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
-import { tierFor, tierCredit } from './tiers.js';
+import { tierFor } from './tiers.js';
 import { profileObservation } from './profiles.js';
 import { catalog, observed } from './catalogs.js';
 
@@ -33,23 +32,30 @@ const eventNames = new Map([
   [20208, 'BLAST SLAM IX']
 ]);
 const gameCache = new Map();
-export function calendarView(name) {
+export function calendarView(name, requested) {
   const calendar = state.feeds?.upcoming;
   const event = calendar?.events?.find(c => c.name === name);
   const matches = feedRows().filter(r => r.league === name || (event && r.league === name + ' ' + event.startDate.slice(0, 4)));
   const rows = matches.filter(r => r.status === 'upcoming');
   const other = matches.filter(r => r.status !== 'upcoming');
-  return (
-    crumb([['Coverages', '#coverages'], [name]]) +
-    `<h1>${e(name)}</h1><div class="event-byline">${tierCredit(tierFor({ name }))}</div>` +
-    (event ? '<p>' + e(event.startDate + ' – ' + event.endDate) + ' · ' + external(event.url, 'Tournament dates') +
-      (event.datesChecked ? ' · Checked ' + e(stamp(event.datesChecked)) : '') + '</p>' : '') +
-    '<p class="section-source">' + e(feedNote(calendar)) + '</p>' +
-    sect('Scheduled series') +
-    (rows.length ? matchTable(rows, feedHref) : empty('No upcoming series published in this calendar.')) +
-    (other.length ? sect('Reported matches') + matchTable(other, feedHref) + '<p class="section-source">' +
-      e(feedNote(state.feeds.reports)) + ' · ' + e(feedNote(state.feeds.series)) + '</p>' : '')
-  );
+  const base = '#calendar/' + encodeURIComponent(name);
+  const menu = [['overview', 'Overview']];
+  if (matches.length) menu.push(['matches', 'Matches']);
+  const item = {title:name, facts:event || {}};
+  const selected = requested === 'matches' && matches.length ? 'matches' : 'overview';
+  const scheduled = rows.length ? matchTable(rows, feedHref) : empty('No upcoming series published in this calendar.');
+  const reported = other.length ? sect('Reported matches') + matchTable(other, feedHref) + '<p class="section-source">' +
+    e(feedNote(state.feeds.reports)) + ' · ' + e(feedNote(state.feeds.series)) + '</p>' : '';
+  const source = (event ? external(event.url, 'Tournament dates') + (event.datesChecked ? ' · Checked ' + e(stamp(event.datesChecked)) : '') + ' · ' : '') +
+    e(feedNote(calendar));
+  const ticker = '<div class="widget hub-ticker"><div class="ticker-head"><h2>Scheduled series</h2>' +
+    (rows.length ? scoreSwitch() : '') + '</div>' + scheduled + (rows.length > 3 ? '<a class="show-all" href="' + e(base + '/matches') +
+    '">Show all matches</a>' : '') + '</div>';
+  return crumb([['Coverages', '#coverages'], [name]]) + eventLayout({
+    item, tier:tierFor({name}), base, selected, menu, progress:'',
+    body:selected === 'matches' ? sect('Scheduled series') + scheduled + reported : reported,
+    aside:selected === 'overview' ? ticker : coverageHead(item, false), source:'<p class="section-source">' + source + '</p>'
+  });
 }
 const eventTeam = (d, id) => d.teams.find((t) => t.id === id)?.name || (id ? 'Team ' + id : 'TBD');
 const nodeTitle = (d, s) => eventTeam(d, s.teamA) + ' vs. ' + eventTeam(d, s.teamB);
@@ -280,47 +286,8 @@ export async function leagueView(id, mode = 'overview', sid) {
       ) + await profileObservation('team', sid)
     );
   }
-  const head =
-    crumb([['Coverages', '#coverages'], [d.name]]) +
-    '<h1>' +
-    e(d.name) +
-    '</h1>' +
-    tabs(
-      ['overview', 'bracket', 'matches', 'teams'].map((k) => [
-        k,
-        k === 'bracket' ? 'Play-off' : k[0].toUpperCase() + k.slice(1),
-        '#league/' + d.id + '/' + k
-      ]),
-      mode
-    );
   const source = leagueSource(d);
-  if (mode === 'teams') return head + sect('Teams') + teamTiles(d.id, d.teams) + source;
-  if (mode === 'bracket') return head + sect('Playoffs') + leagueBracket(d) + source;
   const valid = d.series.filter((s) => s.status !== 'unassigned');
-  if (mode === 'matches') {
-    const stages = new Map();
-    for (const s of valid) {
-      const key = d.stages.find((g) => g.id === s.stageId)?.name || 'Recorded matches';
-      if (!stages.has(key)) stages.set(key, []);
-      stages.get(key).push(s);
-    }
-    return (
-      head +
-      [...stages]
-        .map(
-          ([key, rows]) =>
-            sect(key) +
-            leagueTable(
-              d,
-              rows.sort(
-                (a, b) => (b.scheduledTime || b.startTime || 0) - (a.scheduledTime || a.startTime || 0)
-              )
-            )
-        )
-        .join('') +
-      source
-    );
-  }
   const x = eventExtra(d.id);
   const mapped = valid.map((s) => leagueRow(d, s)).sort((a, b) => (b.time || 0) - (a.time || 0));
   const hasPlayoffs = valid.some((s) => s.bracket);
@@ -352,7 +319,8 @@ export async function leagueView(id, mode = 'overview', sid) {
     streams: d.streams,
     groups: []
   };
-  return tournamentPage(item, () => leagueBracket(d), mapped, null, sid, source);
+  const selected = mode === 'overview' ? sid : mode === 'bracket' ? 'playoffs' : mode;
+  return tournamentPage(item, () => leagueBracket(d), mapped, null, selected, source);
 }
 async function recordedLineup(d, teamId, rows) {
   const played = rows

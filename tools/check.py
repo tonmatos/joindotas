@@ -5,6 +5,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree
 from refresh import complete_lineup, opendota_scoreboard
+from catalogs import steam_logo
 
 SITE=Path(__file__).resolve().parents[1]/'docs'
 BASE='https://tonmatos.github.io/joindotas/'
@@ -71,7 +72,8 @@ def main():
         if name=='players':
             assert all(set(r)=={'id','name','lastMatch','teamId','team'} for r in rows)
         if name=='teams':
-            assert all(set(r)=={'id','name','lastMatch','tag','rating'} for r in rows)
+            assert all(set(r)-{'logo'}=={'id','name','lastMatch','tag','rating'} and
+                       ('logo' not in r or r['logo'] and r['logo']==steam_logo(r['logo'])) for r in rows)
     for name in ('esl','blast'):
         entry=manifest['/api/organizer/'+name]
         event=record('data/published/'+entry['file'])

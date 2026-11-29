@@ -105,7 +105,7 @@ export function teamMark(id, name = tName(id)) {
   const path = 'teams/' + Number(id) + '.webp';
   const src = team ? art(path) : '';
   return src
-    ? '<img class="mark" src="' + e(src) + '" alt="" loading="lazy">'
+    ? '<img class="mark" data-team="' + e(name) + '" src="' + e(src) + '" alt="" loading="lazy">'
     : '<span class="mark fallback-mark" aria-hidden="true">' +
         e((name || '?').slice(0, 2).toUpperCase()) +
         '</span>';

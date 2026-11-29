@@ -1,8 +1,8 @@
 import { read } from './providers.js';
-import { initialsImage, publicArt } from './public-media.js';
+import { artworkUrl } from './public-media.js';
+import { catalog as loadCatalog, knownCatalog } from './catalogs.js';
 
 let catalog = [];
-let placeholder = 'marks/default.jpg';
 let loading;
 const teamUpdates = new Map();
 
@@ -26,7 +26,6 @@ export async function loadTeamMarks() {
       }
       if (!Array.isArray(data.marks)) throw Error('Invalid team artwork catalogue');
       catalog = data.marks;
-      if (data.default?.asset) placeholder = data.default.asset;
     })().catch(() => {
       loading = null;
     });
@@ -44,7 +43,7 @@ function remoteImage(value) {
       ['steamusercontent.com', 'steamstatic.com', 'steampowered.com'].some(
         (domain) => host === domain || host.endsWith('.' + domain)
       );
-    return url.protocol === 'https:' && steam ? url.href : '';
+    return url.protocol === 'https:' && !url.username && !url.password && steam ? url.href : '';
   } catch {
     return '';
   }
@@ -57,8 +56,9 @@ function unique(rows) {
 export function resolveTeamMark({ leagueId, id, name, tag, logo } = {}) {
   const scope = numberId(leagueId),
     teamId = numberId(id);
-  const scoped = catalog.filter((row) => scope !== null && row.leagueId === scope);
-  const historical = scope === 10749 || scope === 13256;
+  const edition = ({10725: 10749, 13503: 13256})[scope] || scope;
+  const scoped = catalog.filter(row => row.leagueId === edition && (scope === edition || named(row, name)));
+  const historical = edition === 10749 || edition === 13256;
   const unknown = !name || /^(tbd|to be (decided|determined|announced)|unknown)$/i.test(String(name).trim());
   const tbd = !teamId && unknown;
   let record = null;
@@ -73,14 +73,19 @@ export function resolveTeamMark({ leagueId, id, name, tag, logo } = {}) {
       record = unique(candidates);
     }
   }
-  const asset = record?.asset;
-  let src = asset ? publicArt(asset) : '';
+  let src = artworkUrl(record?.asset) || artworkUrl(logo);
   if (!src && !historical && !tbd) {
     const fresh = teamUpdates.get(teamId);
     src = remoteImage(logo) || (fresh && (unknown || named(fresh, name)) ? fresh.logo : '');
+    if (!src) {
+      const rows = knownCatalog('teams')?.data.rows || [];
+      const registered = teamId
+        ? rows.find(row => row.id === teamId && (unknown || named(row, name)))
+        : unique(rows.filter(row => named(row, name)));
+      src = remoteImage(registered?.logo);
+    }
   }
-  const placeholderSrc = src ? '' : tbd ? publicArt(placeholder) : initialsImage(tag || name || 'Team');
-  return { src, placeholderSrc, name: record?.name || name || 'TBD', tag: record?.tag || tag || '', tbd };
+  return { src, name: record?.name || name || 'TBD', tag: record?.tag || tag || '', tbd };
 }
 
 function lookup(url) {
@@ -96,7 +101,7 @@ function remember(team, expected) {
 // New league entrants can appear after the offline pack was created. Look up the
 // registered team for that league and require the game name to match its identity.
 export async function refreshFeedMarks(feeds) {
-  await loadTeamMarks();
+  await Promise.all([loadTeamMarks(), loadCatalog('teams')]);
   const leagues = new Map(),
     liveTeams = new Map();
   for (const key of ['live', 'recent']) {

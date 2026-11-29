@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { catalog } from '../docs/catalogs.js';
+import { loadTeamMarks, resolveTeamMark } from '../docs/marks.js';
 
 test('an open catalog keeps its verified bytes and date through a publication change', async t => {
   let time = Math.floor(Date.now() / 1000);
@@ -48,4 +50,20 @@ test('an open catalog keeps its verified bytes and date through a publication ch
   const older = await catalog('teams');
   assert.equal(older.saved, true);
   assert.equal(older.asOf, recovered.asOf);
+});
+
+test('team marks honor the tournament edition and use a registered logo when its artwork is empty', async t => {
+  const marks = await readFile(new URL('../docs/data/team-marks.json', import.meta.url), 'utf8');
+  t.mock.method(globalThis, 'fetch', async () => new Response(marks));
+  await loadTeamMarks();
+  const logo = 'https://cdn.steamusercontent.com/ugc/15496490739818356237/6A117ECD33D95220324DB6122E3A0BAB805C8F6A/';
+  const team = { leagueId:20511, id:10251974, name:'Inner Circle x Insanity' };
+  assert.equal(resolveTeamMark({...team, logo}).src, logo);
+  assert.equal(resolveTeamMark({...team, logo:'https://cdn.steamusercontent.com.example.org/wrong.png'}).src, '');
+  assert.equal(resolveTeamMark({leagueId:10749, id:team.id, name:team.name, logo}).src, '');
+  const current = resolveTeamMark({leagueId:20208, id:15, name:'LGD Gaming'});
+  const historical = resolveTeamMark({leagueId:13256, id:15, name:'PSG.LGD'});
+  assert.equal(new URL(current.src).hostname, 'assets.blast.tv');
+  assert.ok(historical.src && historical.src !== current.src);
+  assert.equal(resolveTeamMark({leagueId:20208, name:'TBD', logo}).src, '');
 });

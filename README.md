@@ -1,6 +1,6 @@
 # joindotas
 
-[Open the full site](https://tonmatos.github.io/joindotas/). Version 0.4.7, published edition for 2026-11-29 (America/Bogota).
+[Open the full site](https://tonmatos.github.io/joindotas/). Version 0.4.8, published edition for 2026-11-29 (America/Bogota).
 
 An independent, noncommercial reconstruction of joinDOTA’s 2019–2022 website. The original application powers the home page, matchticker, search, filters, tournament brackets, draft and scoreboard views, player and team profiles, hero directory and rankings. The public edition preserves the dated historical listings and the score-reveal controls. It uses licensed editorial images and open fonts. [Credits](https://tonmatos.github.io/joindotas/credits/)
 
@@ -11,3 +11,7 @@ The same workflow checks the official Steam news feed, Valve hero roster, OpenDo
 Open directories, hero pages, news and search pick up new published observations while the visitor stays on the page. For recent maps listed by both Valve and OpenDota, the hourly job can publish a dated OpenDota scoreboard when Valve lacks one. A new visitor can then open the scoreboard during a provider outage. The job checks up to three such maps per run and keeps up to sixteen for thirty days.
 
 `docs` contains the public application. `python tools/refresh.py` updates its dated observations. `python tools/pages.py` builds the search entry pages and sitemap. `python tools/check.py` verifies the dataset, the individual page URLs and the recorded SHA-256 digests. The Pages workflow restores the last successful public observations before a refresh. A failed deployment leaves the last successful site available.
+
+Tournament overviews put dates, prize, organizer, location, matches and participants together. Current team marks come from tournament organizers or the team registry. Historical coverage uses event-specific artwork where available. The site displays the team's initials when its image cannot be loaded.
+
+After building the pages, run `python tools/check-layout.py --channel chrome --local-only` with Playwright 1.58.0 and Chrome installed. This exercises 35 page views at eight viewport widths with external publishers unavailable. Supply `--base-url` and omit `--local-only` to check the deployed site and the participant logos for BLAST Slam IX, TI9 and TI10 with live publishers.

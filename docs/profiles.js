@@ -6,6 +6,8 @@ import { teamTile, eventExtra } from './event-page.js';
 import { eventClubs, historicClubTile, archivePlayers } from './listings.js';
 import { catalog, catalogStamp, knownCatalog, observed } from './catalogs.js';
 import { dota, positiveId, read } from './providers.js';
+import { resolveTeamMark } from './marks.js';
+import { crest } from './match-list.js';
 
 const catalogs = {
   heroes: { text: '', category: '' },
@@ -147,10 +149,11 @@ export function directoryContent(kind) {
     const players = kind === 'players';
     const rows = feed.data.rows.filter(row => !q || [row.name, players ? row.team : row.tag, row.id].join(' ').toLowerCase().includes(q));
     const entries = rows.slice(0, 100).map(row => '<a href="#' + (players ? 'proplayer/' : 'proteam/') + row.id +
-      '"><strong>' + e(row.name) + '</strong><small>' + e(players ? row.team : row.tag) + '</small></a>');
+      '">' + (players ? '' : crest(resolveTeamMark(row))) + '<span><strong>' + e(row.name) + '</strong><small>' +
+      e(players ? row.team : row.tag) + '</small></span></a>');
     return '<p class="result-count" aria-live="polite">' + rows.length + ' ' + kind +
       (rows.length > 100 ? ' · Showing the first 100 by last recorded match. Search to narrow the list.' : '') +
-      '</p>' + (entries.length ? '<div class="list-links">' + entries.join('') + '</div>' : empty('No entries match this search.'));
+      '</p>' + (entries.length ? '<div class="list-links' + (players ? '' : ' team-directory') + '">' + entries.join('') + '</div>' : empty('No entries match this search.'));
   }
   if (kind !== 'heroes' && f.edition && f.edition !== '10749') return editionDirectory(kind, f);
   if (kind === 'heroes') {
@@ -329,7 +332,7 @@ export async function currentTeamView(value) {
     try {
       const direct = await read(dota + 'teams/' + id, 3600);
       if (positiveId(direct.data.team_id) === id && direct.data.name) {
-        team = { name: direct.data.name, tag: direct.data.tag };
+        team = { id, name: direct.data.name, tag: direct.data.tag, logo: direct.data.logo_url };
         checked = direct;
       }
     } catch { /* The team may be outside the published directory. */ }
@@ -337,7 +340,8 @@ export async function currentTeamView(value) {
   const members = players?.data.rows.filter(row => row.teamId === id) || [];
   const maps = Array.isArray(results?.data) ? results.data.filter(m => positiveId(m.match_id) && positiveId(m.start_time)).slice(0,20) : [];
   return crumb([['Teams','#teams'],[team?.name || 'Team ' + id]]) +
-    '<h1>' + e(team?.name || 'Team ' + id) + '</h1><p class="section-source">' +
+    '<h1 class="team-title">' + (team ? crest(resolveTeamMark(team), 'mark', true) : '') +
+    e(team?.name || 'Team ' + id) + '</h1><p class="section-source">' +
     external('https://www.opendota.com/teams/' + id, 'OpenDota team') + ' · ' + e(observed(team && checked)) + '</p>' +
     sect('Players listed by OpenDota') + (members.length ? '<div class="list-links">' + members.map(p =>
       '<a href="#proplayer/' + p.id + '">' + e(p.name) + '</a>').join('') + '</div>' : empty('No player associations available.')) +

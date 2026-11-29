@@ -1,6 +1,11 @@
 import { publicImages } from './public-images.js';
 
 const badges = new Map();
+const verifiedMarks = new Map(Object.values(publicImages).filter(record => record[2]).map(([, archived, verified]) => [archived, verified]));
+
+export function verifiedMark(archived) {
+  return verifiedMarks.get(archived) || '';
+}
 
 export function initialsImage(label) {
   const name = String(label || 'Dota 2');
@@ -33,9 +38,26 @@ export function publicArt(path) {
   return record[1] || initialsImage(record[0]);
 }
 
+export function artworkUrl(path) {
+  return publicImages[String(path).replace(/^assets\//, '')]?.[1] || '';
+}
+
 export function replaceMissingImage(event) {
   const img = event.target;
   if (!(img instanceof HTMLImageElement) || img.src.startsWith('data:')) return;
+  if (img.dataset.archivedMark) {
+    img.src = img.dataset.archivedMark;
+    delete img.dataset.archivedMark;
+    return;
+  }
+  if (img.dataset.team) {
+    img.src = initialsImage(img.dataset.team);
+    return;
+  }
+  if (img.hasAttribute('data-event-art')) {
+    img.hidden = true;
+    return;
+  }
   const source = img.getAttribute('src');
   const record = Object.values(publicImages).find(([, url]) => url && (url === source || url === img.src));
   img.src = initialsImage(record?.[0] || img.alt || 'Dota 2');

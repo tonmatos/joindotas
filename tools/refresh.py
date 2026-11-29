@@ -201,7 +201,7 @@ def main():
         if len(teams)!=25:
             raise ValueError('Incomplete OpenDota team table')
         if at >= boards.get('teams',{}).get('checked',0):
-            boards['teams']={'key':'teams','checked':at,'rows':[{'rank':i,'name':v['name'],'points':v['rating']} for i,v in enumerate(teams,1)]}
+            boards['teams']={'key':'teams','checked':at,'rows':[{'rank':i,'id':v['team_id'],'name':v['name'],'points':v['rating']} for i,v in enumerate(teams,1)]}
     except (OSError, ValueError, TypeError, KeyError) as exc:
         note('teams',exc)
     save(DATA/'rankings.json',boards)
