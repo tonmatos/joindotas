@@ -1,0 +1,128 @@
+import { read } from './providers.js';
+import { initialsImage, publicArt } from './public-media.js';
+
+let catalog = [];
+let placeholder = 'marks/default.jpg';
+let loading;
+const teamUpdates = new Map();
+
+const numberId = (value) => (Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : null);
+const normal = (value) =>
+  String(value || '')
+    .normalize('NFKC')
+    .trim()
+    .toLowerCase();
+const named = (row, value) =>
+  [row.name, row.tag, ...(row.aliases || [])].some((text) => text && normal(text) === normal(value));
+
+export async function loadTeamMarks() {
+  if (!loading) {
+    loading = (async () => {
+      let data = globalThis.JD_DATA?.['team-marks'];
+      if (!data) {
+        const response = await fetch('data/team-marks.json');
+        if (!response.ok) throw Error('Team artwork catalogue unavailable');
+        data = await response.json();
+      }
+      if (!Array.isArray(data.marks)) throw Error('Invalid team artwork catalogue');
+      catalog = data.marks;
+      if (data.default?.asset) placeholder = data.default.asset;
+    })().catch(() => {
+      loading = null;
+    });
+  }
+  await loading;
+}
+
+function remoteImage(value) {
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    const host = url.hostname;
+    const steam =
+      host === 'steamuserimages-a.akamaihd.net' ||
+      ['steamusercontent.com', 'steamstatic.com', 'steampowered.com'].some(
+        (domain) => host === domain || host.endsWith('.' + domain)
+      );
+    return url.protocol === 'https:' && steam ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
+function unique(rows) {
+  return new Set(rows.map((row) => row.id)).size === 1 ? rows[0] : null;
+}
+
+export function resolveTeamMark({ leagueId, id, name, tag, logo } = {}) {
+  const scope = numberId(leagueId),
+    teamId = numberId(id);
+  const scoped = catalog.filter((row) => scope !== null && row.leagueId === scope);
+  const historical = scope === 10749 || scope === 13256;
+  const unknown = !name || /^(tbd|to be (decided|determined|announced)|unknown)$/i.test(String(name).trim());
+  const tbd = !teamId && unknown;
+  let record = null;
+  if (!tbd) {
+    record = teamId
+      ? scoped.find((row) => row.id === teamId)
+      : unique(scoped.filter((row) => named(row, name)));
+    if (!record && !historical) {
+      const candidates = catalog.filter(
+        (row) => row.current && (!teamId || row.id === teamId) && (unknown || named(row, name))
+      );
+      record = unique(candidates);
+    }
+  }
+  const asset = record?.asset;
+  let src = asset ? publicArt(asset) : '';
+  if (!src && !historical && !tbd) {
+    const fresh = teamUpdates.get(teamId);
+    src = remoteImage(logo) || (fresh && (unknown || named(fresh, name)) ? fresh.logo : '');
+  }
+  const placeholderSrc = src ? '' : tbd ? publicArt(placeholder) : initialsImage(tag || name || 'Team');
+  return { src, placeholderSrc, name: record?.name || name || 'TBD', tag: record?.tag || tag || '', tbd };
+}
+
+function lookup(url) {
+  return read(url, 21600).then(response => response.data).catch(() => null);
+}
+
+function remember(team, expected) {
+  if (!team || !expected || !named(team, expected)) return;
+  const logo = remoteImage(team.logo_url);
+  if (logo) teamUpdates.set(Number(team.team_id), { name: team.name, tag: team.tag, logo });
+}
+
+// New league entrants can appear after the offline pack was created. Look up the
+// registered team for that league and require the game name to match its identity.
+export async function refreshFeedMarks(feeds) {
+  await loadTeamMarks();
+  const leagues = new Map(),
+    liveTeams = new Map();
+  for (const key of ['live', 'recent']) {
+    if (!['current', 'partial'].includes(feeds?.[key]?.state)) continue;
+    for (const row of feeds?.[key]?.matches || []) {
+      const leagueId = numberId(row.leagueId);
+      if (!leagueId || leagueId === 10749 || leagueId === 13256) continue;
+      for (const side of ['A', 'B']) {
+        const id = numberId(row['team' + side + 'Id']),
+          name = row['team' + side];
+        if (!id || !name || resolveTeamMark({ leagueId, id, name }).src) continue;
+        if (!leagues.has(leagueId)) leagues.set(leagueId, new Map());
+        leagues.get(leagueId).set(id, name);
+        if (key === 'live') liveTeams.set(id, name);
+      }
+    }
+  }
+  await Promise.all(
+    [...leagues].map(async ([id, teams]) => {
+      const list = await lookup('https://api.opendota.com/api/leagues/' + id + '/teams');
+      if (Array.isArray(list)) for (const team of list) remember(team, teams.get(team.team_id));
+    })
+  );
+  await Promise.all(
+    [...liveTeams].map(async ([id, name]) => {
+      if (!teamUpdates.has(id)) remember(await lookup('https://api.opendota.com/api/teams/' + id), name);
+    })
+  );
+}

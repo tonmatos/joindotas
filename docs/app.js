@@ -1,0 +1,872 @@
+import {
+  $,
+  e,
+  state,
+  icon,
+  art,
+  data,
+  indexArchive,
+  writePref,
+  stamp,
+  tag,
+  countdown,
+  external,
+  empty
+} from './core.js';
+import { rankingsView } from './rankings.js';
+import { loadFeedSeed, loadFeeds, resultMaps } from './feeds.js';
+import {
+  homeView,
+  storyView,
+  matchesView,
+  matchWidget,
+  matchColumns,
+  matchFeedNotes,
+  fixtureView,
+  tickerFilter,
+  tickerClick,
+  indexMatchSeries, expireLeagueChecks, recentRows, feedHref,
+  feedRows
+} from './ticker.js';
+import { eventView, seriesView } from './coverage.js';
+import {
+  directoryView,
+  directoryContent,
+  updateDirectory,
+  heroView,
+  teamView,
+  playerView
+} from './profiles.js';
+import { leagueView, remoteGameView, calendarView, currentPlayerView } from './other-events.js';
+
+import { coveragesView, coverageResults, coverageFilter, loadMarchArchive, historyView } from './listings.js';
+import { qualifierView, openQualifierGrid } from './event-page.js';
+import { relativeTime, setRevealed, resetRevealed } from './match-list.js';
+import { rememberLeague } from './team-history.js';
+import { historyLeagueIds, loadLeague, readRelay, reconcileSeriesGames } from './league.js';
+import { loadTiers, toggleTier, tierFor } from './tiers.js';
+import { loadTeamMarks, refreshFeedMarks } from './marks.js';
+import { replaceMissingImage } from './public-media.js';
+import { bindRoutes, currentRoute, setPageMetadata } from './navigation.js';
+
+const historyBase = 'https://web.archive.org/web/20211020121332/https://www.joindota.com/';
+const sources = [
+  ['Original homepage · October 2021', historyBase],
+  [
+    'Archived match list · March 2022',
+    'https://web.archive.org/web/20220320191204/https://www.joindota.com/matches'
+  ],
+  [
+    'Archived coverage directory · March 2022',
+    'https://web.archive.org/web/20220320191305/https://www.joindota.com/coverages'
+  ],
+  [
+    'Original tournament coverage · The International 2019',
+    'https://web.archive.org/web/20211124144435/https://www.joindota.com/coverages/23226-the-international-2019'
+  ],
+  [
+    'Original grand final · OG vs. Team Liquid',
+    'https://web.archive.org/web/20211205024619/https://www.joindota.com/matches/327644-og-vs-team-liquid'
+  ],
+  [
+    'Valve · TI9 league records',
+    'https://www.dota2.com/webapi/IDOTA2League/GetLeagueData/v001/?league_id=10749'
+  ],
+  [
+    'Valve · TI9 final prize distribution',
+    'https://web.archive.org/web/20190904015054/http://www.dota2.com/international/overview/'
+  ],
+  ['Spectate Esports · Reported results and live series', 'https://spectateesports.live/about'],
+  ['datdota · Additional league results on the publisher’s site', 'https://www.datdota.com/'],
+  ['Valve · Regional player leaderboards', 'https://www.dota2.com/leaderboards'],
+  ['E-Rankings · Monthly world team ranking', 'https://www.e-rankings.com/dota-2/ranking/teams/'],
+  ['Valve · English hero roster', 'https://www.dota2.com/datafeed/herolist?language=english'],
+  ['Valve · The International photo archive', 'https://www.flickr.com/photos/dota2ti/'],
+  ['OpenDota · Game data and spectator feed', 'https://docs.opendota.com/'],
+  ['Liquipedia · Tournament ratings', 'https://liquipedia.net/dota2/Portal:Tournaments'],
+  ['BLAST · SLAM IX teams and matches', 'https://blast.tv/dota/tournaments/blast-slam-ix'],
+  ['Spectate Esports · Tier-one tournament calendar', 'https://spectateesports.live/calendar']
+];
+const topNav = [
+  ['Matches', '#matches', []],
+  [
+    'Events',
+    '#coverages',
+    [
+      ['Coverages', '#coverages'],
+      ['The International 2019', '#event/overview'],
+      ['The International 2021', '#league/13256'],
+      ['TI9 play-off', '#event/bracket'],
+      ['Streams', 'https://web.archive.org/web/20211014085358/https://www.joindota.com/livestreams']
+    ]
+  ],
+  [
+    'Content',
+    '#home',
+    [
+      ['News', '#home'],
+      ['Heroes', '#heroes'],
+      ['Videos', 'https://web.archive.org/web/20211014081221/https://www.joindota.com/vods']
+    ]
+  ],
+  [
+    'Rankings',
+    '#rankings/players',
+    [
+      ['Player rankings', '#rankings/players'],
+      ['Team rankings', '#rankings/teams'],
+      ['Tournament players', '#players'],
+      ['Tournament teams', '#teams']
+    ]
+  ],
+  ['Forums', historyBase + 'forums', [['Forum archive', historyBase + 'forums']]]
+];
+function shell() {
+  const social = [
+    ['facebook', 'https://www.facebook.com/joinDOTA'],
+    ['twitter', 'https://twitter.com/joinDOTA'],
+    ['instagram', 'https://www.instagram.com/joindota/'],
+    ['youtube', 'https://www.youtube.com/user/joinDOTA'],
+    ['twitch', 'https://www.twitch.tv/joindota'],
+    ['discord', 'https://web.archive.org/web/20211014083221/https://www.joindota.com/forums']
+  ];
+  $('#masthead').innerHTML =
+    '<div class="head-inner"><button class="mobile-menu" data-menu aria-expanded="false" aria-controls="top-nav" aria-label="Open navigation">' +
+    icon('menu') +
+    '</button><a class="brand" href="#home" aria-label="joindotas home"><span class="wordmark">join<b>DOTA</b><small>s</small></span></a><nav id="top-nav" class="top-nav" aria-label="Main navigation">' +
+    topNav
+      .map(
+        ([title, url, items]) =>
+          '<div><a href="' +
+          e(url) +
+          '">' +
+          e(title) +
+          '</a>' +
+          (items.length ? '<div class="nav-drop">' + items.map(([n, u]) => '<a href="' + e(u) + '">' + e(n) + '</a>').join('') + '</div>' : '') +
+          '</div>'
+      )
+      .join('') +
+    '</nav><div class="head-actions"><button type="button" class="head-clock" data-settings aria-label="Time zone and display settings"><span id="header-clock"></span></button><button class="search-toggle" type="button" data-search aria-label="Search joinDOTA" title="Search">' +
+    icon('search') +
+    '</button></div></div><div class="social-strip"><div class="social-inner">' +
+    social
+      .map(
+        ([n, u]) =>
+          '<a href="' +
+          e(u) +
+          '" target="_blank" rel="noopener noreferrer" aria-label="' +
+          (n === 'discord' ? 'Archived joinDOTA community' : 'joinDOTA on ' + e(n)) +
+          '">' +
+          icon(n) +
+          '</a>'
+      )
+      .join('') +
+    '</div></div>';
+  $('#footer').innerHTML =
+    '<div class="foot-inner"><a href="#home" aria-label="joindotas home"><span class="wordmark">join<b>DOTA</b><small>s</small></span></a><nav aria-label="Footer"><a href="#matches">Matches</a><a href="#coverages">Coverages</a><a href="#rankings/teams">Team rankings</a><a href="#rankings/players">Player rankings</a><a href="#heroes">Heroes</a><a href="#sources">Sources & credits</a><a href="directory/">Page index</a><button class="subtle" data-settings>Time settings</button></nav><p>Independent public edition of the joinDOTA reconstruction. Dota 2 is a trademark of Valve. <span id="release-version"></span></p></div>';
+  tick();
+}
+function parts() {
+  try {
+    return currentRoute().split('/').map(decodeURIComponent);
+  } catch {
+    return ['missing'];
+  }
+}
+function credits() {
+  return (
+    '<h1>Sources & credits</h1><div class="box"><p>joindotas is an independent, noncommercial reconstruction of the historical joinDOTA site. Its coverage includes the 2019 and 2021 Internationals, the March 2022 matches and tournaments, and contemporary fixtures, results and rankings. The archive dates each historical edition.</p><p>Valve provides tournament records and public player leaderboards. OpenDota and Spectate supply current observations. The original news, video and forum links open their respective publishers. Team and player initials identify records without public artwork. Steam data and media are presented for personal use, as supplied, without a warranty of accuracy or availability. The site is independent of Valve, Steam and the original publishers. Preferences and recent observations stay in this browser.</p><p><a href="credits/">Photo, font and data credits</a> · <a href="https://steamcommunity.com/dev/apiterms">Steam Web API terms</a></p><ul class="sources-list">' +
+    sources.map(([l, u]) => '<li>' + external(u, l) + '</li>').join('') +
+    '</ul></div>'
+  );
+}
+function fillOpenGrid(el) {
+  if (!el.open || !el.hasAttribute('data-open-qualifier')) return;
+  const mount = $('.open-grid-mount', el);
+  if (!mount.childElementCount)
+    mount.innerHTML = openQualifierGrid(
+      el.dataset.league,
+      el.dataset.region,
+      Number(el.dataset.openQualifier)
+    );
+}
+let epoch = 0;
+async function render({ navigate = false } = {}) {
+  const [page, a, b, c] = parts(),
+    token = ++epoch,
+    main = $('#content');
+  const route = '#' + currentRoute(),
+    sameView = !navigate && main.dataset.route === route;
+  const disclosures = sameView ? Array.from(main.querySelectorAll('details'), el => el.open) : [];
+  const viewportY = window.scrollY;
+  const boards = sameView
+    ? Array.from(main.querySelectorAll('.bracket-scroll'), (el) => ({
+        x: el.scrollLeft,
+        zoom: el.firstElementChild.style.zoom
+      }))
+    : null;
+  const nav = $('#top-nav');
+  if (navigate) {
+    nav?.classList.remove('open');
+    $('[data-menu]')?.setAttribute('aria-expanded', 'false');
+    $('#panel').close();
+    window.scrollTo(0, 0);
+  }
+  let html;
+  try {
+    switch (page) {
+      case 'home':
+      case 'news':
+        html = homeView();
+        break;
+      case 'story':
+        html = storyView();
+        break;
+      case 'matches':
+        html = matchesView(a);
+        break;
+      case 'fixture':
+        html = fixtureView(a);
+        break;
+      case 'event':
+        html = eventView(a || 'overview', b);
+        break;
+      case 'series':
+        html = seriesView(a, b);
+        break;
+      case 'rankings':
+        if (!sameView) main.innerHTML = empty('Checking leaderboard…');
+        html = await rankingsView(a, b);
+        break;
+      case 'heroes':
+      case 'teams':
+      case 'players':
+        html = directoryView(page, a);
+        break;
+      case 'hero':
+        html = heroView(a);
+        break;
+      case 'team':
+        html = teamView(a);
+        break;
+      case 'player':
+        html = playerView(a);
+        break;
+      case 'proplayer':
+        if (!sameView) main.innerHTML = empty('Loading player profile…');
+        html = await currentPlayerView(a, b, c);
+        break;
+      case 'coverages':
+        html = coveragesView(a);
+        break;
+      case 'qualifier':
+        html = qualifierView(a, b, c);
+        break;
+      case 'history':
+        html = historyView(a, b, c);
+        break;
+      case 'calendar':
+        html = calendarView(a);
+        break;
+      case 'league':
+        if (Number(a) === state.tour.leagueId) {
+          if (b === 'team') html = teamView(c);
+          else if (b === 'player') html = playerView(c);
+          else html = eventView(b || 'overview', c);
+          break;
+        }
+        if (!sameView) main.innerHTML = empty('Loading tournament records…');
+        html = await leagueView(a, b || 'overview', c);
+        break;
+      case 'game': {
+        const series = [...state.series.values()].find((s) => s.gameIds.includes(Number(a)));
+        if (series) html = seriesView(series.id, a);
+        else {
+          if (!sameView) main.innerHTML = empty('Loading game record…');
+          html = await remoteGameView(a, b);
+        }
+        break;
+      }
+      case 'sources':
+        html = credits();
+        break;
+      default:
+        html = '<h1>Page unavailable</h1><a class="btn" href="#home">Home</a>';
+    }
+  } catch (failure) {
+    console.error('Page rendering failed', failure);
+    html =
+      '<h1>Coverage unavailable</h1>' +
+      empty('The requested record could not be loaded.') +
+      '<button data-retry class="btn">Retry</button>';
+  }
+  if (token !== epoch) return;
+  main.innerHTML = html;
+  main.dataset.route = route;
+  if (sameView) {
+    const details = main.querySelectorAll('details');
+    disclosures.forEach((open, i) => {
+      if (!details[i]) return;
+      details[i].open = open;
+      if (open) fillOpenGrid(details[i]);
+    });
+    main.querySelectorAll('.bracket-scroll').forEach((board, i) => {
+      if (boards[i]) {
+        board.firstElementChild.style.zoom = boards[i].zoom;
+        board.scrollLeft = boards[i].x;
+      }
+    });
+    window.scrollTo(0, viewportY);
+  }
+  nav
+    ?.querySelectorAll(':scope > div > a')
+    .forEach((a) =>
+      a.classList.toggle(
+        'nav-current',
+        (a.dataset.appRoute === 'matches' && page === 'matches') ||
+        (a.dataset.appRoute === 'rankings/players' && page === 'rankings') ||
+        (a.dataset.appRoute === 'coverages' && ['coverages', 'event', 'league', 'qualifier', 'history'].includes(page))
+      )
+    );
+  setPageMetadata(currentRoute(), main.querySelector('h1')?.textContent);
+  if (navigate) main.focus({ preventScroll: true });
+  if (!sameView && page === 'series' && b)
+    document.getElementById('game-' + Number(b))?.scrollIntoView({ block: 'start' });
+  if (!sameView && page === 'game')
+    document.getElementById('game-' + Number(a))?.scrollIntoView({ block: 'start' });
+  tick();
+}
+const panel = $('#panel');
+function showPanel(title, body) {
+  panel.innerHTML =
+    '<div class="dialog-head"><h2 id="panel-title">' +
+    e(title) +
+    '</h2><button aria-label="Close dialog" data-close>' +
+    icon('close') +
+    '</button></div>' +
+    body;
+  if (!panel.open) panel.showModal();
+}
+function settingsPanel() {
+  const popular = [
+    state.localZone,
+    'UTC',
+    'Europe/Berlin',
+    'Asia/Shanghai',
+    'Europe/Bucharest',
+    'America/Bogota',
+    'America/New_York',
+    'America/Los_Angeles'
+  ];
+  const zones = [...new Set([...popular, ...(Intl.supportedValuesOf?.('timeZone') || []), state.zone])];
+  showPanel(
+    'Time & display',
+    '<label>Match timezone<select id="zone-picker">' +
+      zones
+        .map(
+          (z) =>
+            '<option value="' +
+            e(z) +
+            '" ' +
+            (z === state.zone ? 'selected' : '') +
+            '>' +
+            e(z.replaceAll('_', ' ')) +
+            (z === state.localZone ? ' (device)' : '') +
+            '</option>'
+        )
+        .join('') +
+      `</select></label><label>Match list times<select id="time-display"><option value="relative" ${state.timeDisplay === 'relative' ? 'selected' : ''}>Countdown</option><option value="absolute" ${state.timeDisplay === 'absolute' ? 'selected' : ''}>Local date and time</option></select></label><p class="source-line">Match times and calendar dates use this timezone.</p><button class="btn" data-scores>` +
+      (state.scores ? 'Hide scores' : 'Show scores') +
+      '</button>'
+  );
+}
+function searchResults(q) {
+  const items = [
+    ['Matchticker', 'Matches', '#matches'],
+    ['Play-off bracket', 'TI9', '#event/bracket'],
+    ['The International 2019', 'Coverage', '#event/overview'],
+    ['The International 2021', 'Coverage', '#league/13256'],
+    ['BLAST SLAM IX', 'Coverage', '#league/20208'],
+    ['Hero directory', 'Heroes', '#heroes'],
+    ['Player rankings', 'Valve', '#rankings/players'],
+    ['Team rankings', 'E-Rankings', '#rankings/teams'],
+    ['Tournament player directory', 'Archive', '#players'],
+    ['Tournament team directory', 'Archive', '#teams']
+  ];
+  if (q.trim()) {
+    const seen = new Set();
+    for (const event of state.feeds?.upcoming.events || [])
+      items.push([event.name, 'Scheduled tournament', event.leagueId ? '#league/' + event.leagueId : '#calendar/' + encodeURIComponent(event.name)]);
+    for (const row of [...feedRows(), ...recentRows()]) {
+      if (!seen.has(row.league)) {
+        seen.add(row.league);
+        items.push([row.league, 'Coverage', row.leagueId ? '#league/' + row.leagueId : '#calendar/' + encodeURIComponent(row.league)]);
+      }
+      items.push([row.teamA + ' vs. ' + row.teamB, row.league, feedHref(row), row.matchId || '']);
+      for (const side of ['A', 'B']) {
+        const id = row['team' + side + 'Id'];
+        if (id && row.leagueId) items.push([row['team' + side], 'Team · ' + row.league, '#league/' + row.leagueId + '/team/' + id]);
+      }
+    }
+    for (const h of state.heroes) items.push([h.name, 'Hero', '#hero/' + h.id]);
+    for (const p of state.players.values())
+      items.push([p.name, 'TI9 player · ' + tag(p.teamId), '#player/' + p.id, p.fullName]);
+    for (const t of state.teams.values()) items.push([t.name, 'Team · TI9', '#team/' + t.id, t.tag]);
+    for (const [leagueId, league] of Object.entries(state.rosters.leagues))
+      for (const team of Object.values(league.teams)) {
+        items.push([team.name, league.name, '#league/' + leagueId + '/team/' + team.teamId]);
+        for (const p of [...team.starters, ...(team.substitutes || [])])
+          if (p.accountId)
+            items.push([
+              p.name,
+              team.name + ' · ' + league.name,
+              '#league/' + leagueId + '/player/' + p.accountId,
+              p.realName
+            ]);
+      }
+    for (const team of state.march.clubs.values())
+      items.push([
+        team.name,
+        state.march.coverages.get(team.coverageId)?.name || 'March 2022',
+        '#history/team/' + team.coverageId + '/' + team.id,
+        team.tag
+      ]);
+    for (const s of state.series.values())
+      items.push([tag(s.teamIds[0]) + ' vs. ' + tag(s.teamIds[1]), 'TI9 series', '#series/' + s.id]);
+  }
+  const query = q.trim().toLocaleLowerCase();
+  const matches = [...new Map(items.map(item => [item[2], item])).values()]
+    .filter(([name, kind, , alias]) => [name, kind, alias].join(' ').toLocaleLowerCase().includes(query))
+    .slice(0, 16);
+  return (
+    matches
+      .map(([n, k, url]) => '<a href="' + e(url) + '"><span>' + e(n) + '</span><small>' + e(k) + '</small></a>')
+      .join('') || empty('No entries found.')
+  );
+}
+function searchPanel() {
+  showPanel(
+    'Search joinDOTA',
+    '<label>Team, player, hero or tournament<input type="search" id="global-search" autocomplete="off"></label><div class="dialog-results">' +
+      searchResults('') +
+      '</div>'
+  );
+  $('#global-search').focus();
+}
+function updateMatchLists() {
+  const [p, a] = parts();
+  if (['home', 'news'].includes(p) && $('#home-ticker')) $('#home-ticker').innerHTML = matchWidget();
+  if (p === 'matches' && !a && $('#matches-body')) {
+    $('#matches-body').innerHTML = matchColumns();
+    $('.match-secondary .feed-note').innerHTML = matchFeedNotes();
+  }
+  if (p === 'coverages' && !a && $('#coverages-body')) $('#coverages-body').innerHTML = coverageResults();
+  if ($('#panel')?.open && $('#global-search')) $('.dialog-results').innerHTML = searchResults($('#global-search').value);
+}
+
+let refreshId = 0;
+async function refresh(connectionChanged = false) {
+  if (refresh.running && !connectionChanged) return;
+  const run = ++refreshId;
+  refresh.running = true;
+  try {
+    const discovery = navigator.onLine ? readRelay('/api/recent-leagues', 1800).then(r => Array.isArray(r.data) ? r.data : []).catch(() => []) : [];
+    const feeds = await loadFeeds(state.feeds, (key, section) => {
+      if (run === refreshId) {
+        state.feeds = { ...state.feeds, [key]: section };
+        updateMatchLists();
+      }
+    });
+    const discovered = await discovery;
+    if (run !== refreshId) return;
+    state.feeds = feeds;
+    const until = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+    const since = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
+    const covered = Object.values(state.extras.events)
+      .filter((event) => event.facts.startDate <= until && event.facts.endDate >= since)
+      .map((event) => event.leagueId);
+    const maps = resultMaps(feeds);
+    const active = [
+      ...state.feeds.upcoming.matches, ...state.feeds.live.matches,
+      ...maps.filter((r) => [1, 2, 3].includes(tierFor({ leagueId: r.leagueId, name: r.league })?.tier))
+    ];
+    const leagueIds = new Set([...discovered, ...covered, ...active.map((r) => r.leagueId).filter(Boolean)]);
+    expireLeagueChecks(navigator.onLine ? leagueIds : new Set());
+    await Promise.allSettled([
+      refreshFeedMarks(state.feeds),
+      ...Array.from(leagueIds, async (id) => {
+        const league = await loadLeague(id, feeds.upcoming.matches, maps, false);
+        if (run !== refreshId) return;
+        reconcileSeriesGames(league, maps);
+        rememberLeague(league);
+        indexMatchSeries(league);
+      })
+    ]);
+    if (run !== refreshId) return;
+    updateMatchLists();
+    const [p, a] = parts();
+    if (['fixture', 'calendar', 'rankings', 'game', 'proplayer'].includes(p) || (p === 'league' && leagueIds.has(Number(a)))) await render();
+  } finally {
+    if (run === refreshId) refresh.running = false;
+  }
+}
+function tick() {
+  const lobbies = document.querySelector('[data-lobby-as-of]');
+  if (lobbies && Date.now() / 1000 - Number(lobbies.dataset.lobbyAsOf) > 300) updateMatchLists();
+  for (const el of document.querySelectorAll('[data-heartbeat]')) {
+    if (Date.now() / 1000 - Number(el.dataset.heartbeat) > 300) {
+      el.classList.remove('live');
+      el.textContent = 'Updating';
+    }
+  }
+  if ($('#header-clock')) $('#header-clock').textContent = stamp(Date.now() / 1000, 'zoned');
+  for (const el of document.querySelectorAll('[data-list-time]'))
+    el.textContent = relativeTime(Number(el.dataset.listTime));
+  for (const el of document.querySelectorAll('[data-due]'))
+    el.textContent = countdown(Number(el.dataset.due));
+}
+function syncRosterControl(grid) {
+  const button = grid?.querySelector('[data-rosters]');
+  if (!button) return;
+  const expanded = !grid.querySelector('.roster-tile details:not([open])');
+  button.setAttribute('aria-expanded', String(expanded));
+  button.textContent = expanded ? 'Compact view' : 'Show rosters';
+}
+function bindInteractions() {
+  document.addEventListener('error', replaceMissingImage, true);
+  bindRoutes((oldRoute, newRoute) => {
+    const previous = '#' + oldRoute.split('/').slice(0, 2).join('/');
+    const next = '#' + newRoute.split('/').slice(0, 2).join('/');
+    if (previous !== next && next.startsWith('#matches'))
+      Object.assign(tickerFilter, {
+        from: '',
+        to: '',
+        coverage: '',
+        team1: '',
+        team2: '',
+        player: '',
+        pages: {}
+      });
+    if (previous !== next && next.startsWith('#coverages'))
+      Object.assign(coverageFilter, { text: '', host: '' });
+    render({ navigate: true });
+  });
+  document.addEventListener(
+    'toggle',
+    (ev) => {
+      const el = ev.target;
+      if (el instanceof HTMLDetailsElement) {
+        if (el.matches('.match-secondary') && el.isConnected) tickerFilter.advanced = el.open;
+        if (el.closest('.roster-tile')) syncRosterControl(el.closest('.participants'));
+        fillOpenGrid(el);
+      }
+    },
+    true
+  );
+  let drag = null,
+    suppressClick = false;
+  document.addEventListener('pointerdown', (ev) => {
+    const board = ev.target.closest('.bracket-scroll');
+    if (board && ev.pointerType === 'mouse' && ev.button === 0) {
+      suppressClick = false;
+      drag = { board, x: ev.clientX, start: board.scrollLeft, moved: false };
+    }
+  });
+  document.addEventListener('pointermove', (ev) => {
+    if (!drag) return;
+    const dx = ev.clientX - drag.x;
+    if (Math.abs(dx) > 5) {
+      drag.moved = true;
+      drag.board.scrollLeft = drag.start - dx;
+      ev.preventDefault();
+    }
+  });
+  document.addEventListener('pointerup', () => {
+    if (drag?.moved) {
+      suppressClick = true;
+      setTimeout(() => {
+        suppressClick = false;
+      }, 0);
+    }
+    drag = null;
+  });
+  document.addEventListener('pointercancel', () => {
+    drag = null;
+  });
+  document.addEventListener(
+    'click',
+    (ev) => {
+      if (suppressClick && ev.target.closest('.bracket-scroll')) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    },
+    true
+  );
+  document.addEventListener('focusin', (ev) => {
+    if (ev.target.hasAttribute('data-date-field')) ev.target.type = 'date';
+  });
+  document.addEventListener('focusout', (ev) => {
+    if (ev.target.hasAttribute('data-date-field') && !ev.target.value) ev.target.type = 'text';
+  });
+  window.addEventListener('scroll', () => $('#masthead').classList.toggle('scrolled', window.scrollY > 65), {
+    passive: true
+  });
+  document.addEventListener('click', (ev) => {
+    const hit = ev.target.closest('button,a');
+    if (!hit) return;
+    if (hit.classList.contains('skip')) {
+      ev.preventDefault();
+      $('#content').focus();
+      return;
+    }
+    if (hit.tagName === 'A') {
+      if (hit.hash && hit.href === location.href) {
+        panel.close();
+        $('#top-nav').classList.remove('open');
+        $('[data-menu]').setAttribute('aria-expanded', 'false');
+      }
+      return;
+    }
+    if (hit.hasAttribute('data-rosters')) {
+      const open = hit.getAttribute('aria-expanded') !== 'true';
+      for (const panel of hit.closest('.participants').querySelectorAll('.roster-tile details')) panel.open = open;
+      syncRosterControl(hit.closest('.participants'));
+      return;
+    }
+    if (tickerClick(hit)) return;
+    if (hit.hasAttribute('data-tier')) {
+      toggleTier(Number(hit.dataset.tier));
+      tickerFilter.pages = {};
+      render().then(() =>
+        document.querySelector('[data-tier="' + hit.dataset.tier + '"]')?.focus({ preventScroll: true })
+      );
+      return;
+    }
+    if (hit.hasAttribute('data-mobile-pane-button')) {
+      const pane = hit.dataset.mobilePaneButton;
+      tickerFilter.mobilePanes[parts()[1] || ''] = pane;
+      hit.closest('.matches-pair').dataset.mobilePane = pane;
+      for (const button of hit.parentElement.querySelectorAll('button'))
+        button.setAttribute('aria-pressed', String(button === hit));
+      return;
+    }
+    if (hit.hasAttribute('data-row-score')) {
+      const show = hit.getAttribute('aria-pressed') !== 'true';
+      setRevealed(hit.dataset.rowScore, show);
+      for (const copy of document.querySelectorAll(
+        '[data-row-score="' + CSS.escape(hit.dataset.rowScore) + '"]'
+      )) {
+        copy.textContent = show ? copy.dataset.value : 'Show';
+        copy.setAttribute('aria-pressed', String(show));
+        copy.setAttribute(
+          'aria-label',
+          copy.getAttribute('aria-label').replace(/^(Hide|Show)/, show ? 'Hide' : 'Show')
+        );
+      }
+      return;
+    }
+    if (hit.hasAttribute('data-filter-toggle')) {
+      const open = hit.closest('.original-list-bar').classList.toggle('filters-open');
+      hit.setAttribute('aria-expanded', String(open));
+      return;
+    }
+    if (hit.hasAttribute('data-mode')) {
+      const f = hit.dataset.modeScope === 'coverages' ? coverageFilter : tickerFilter;
+      f.layout = hit.dataset.mode;
+      render();
+      return;
+    }
+    if (hit.hasAttribute('data-page')) {
+      tickerFilter.pages[hit.dataset.pageKey] = Number(hit.dataset.page);
+      $('#matches-body').innerHTML = matchColumns(parts()[1]);
+      const pane = $('[data-pane="' + CSS.escape(hit.dataset.pageKey) + '"]');
+      pane?.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
+      pane?.scrollIntoView({ block: 'start' });
+      return;
+    }
+    if (hit.hasAttribute('data-menu')) {
+      const on = $('#top-nav').classList.toggle('open');
+      hit.setAttribute('aria-expanded', String(on));
+      return;
+    }
+    if (hit.hasAttribute('data-settings')) return settingsPanel();
+    if (hit.hasAttribute('data-search')) return searchPanel();
+    if (hit.hasAttribute('data-close')) return panel.close();
+    if (hit.hasAttribute('data-retry')) return render();
+    if (hit.hasAttribute('data-refresh')) {
+      hit.textContent = 'Checking feeds…';
+      refresh().finally(() => {
+        if (hit.isConnected) hit.textContent = 'Refresh feeds';
+      });
+      return;
+    }
+    if (hit.hasAttribute('data-scores')) {
+      state.scores = !state.scores;
+      resetRevealed();
+      writePref('scores', String(state.scores));
+      if (panel.open) settingsPanel();
+      const parent = hit.closest('[data-pane]');
+      render().then(() => {
+        if (hit.classList.contains('score-switch'))
+          (parent
+            ? document.querySelector('[data-pane="' + parent.dataset.pane + '"] .score-switch')
+            : document.querySelector('.score-switch')
+          )?.focus({ preventScroll: true });
+      });
+      return;
+    }
+    const shell = hit.closest('.bracket-shell');
+    if (shell) {
+      const board = $('.bracket-board', shell),
+        viewport = $('.bracket-scroll', shell);
+      if (hit.hasAttribute('data-zoom') || hit.hasAttribute('data-bracket-fit')) {
+        const fit = hit.hasAttribute('data-bracket-fit') && hit.getAttribute('aria-pressed') !== 'true';
+        const zoom = hit.hasAttribute('data-zoom')
+          ? Math.min(2, Math.max(0.2, (Number(board.style.zoom) || 1) + Number(hit.dataset.zoom) * 0.15))
+          : fit
+            ? Math.min(1, (viewport.clientWidth - 20) / parseFloat(board.style.width))
+            : 1;
+        board.style.zoom = zoom;
+        const btn = $('[data-bracket-fit]', shell);
+        btn.setAttribute('aria-pressed', String(fit));
+        btn.setAttribute('aria-label', fit ? 'Actual size' : 'Fit bracket');
+      } else if (hit.hasAttribute('data-bracket-full')) {
+        (document.fullscreenElement ? document.exitFullscreen() : shell.requestFullscreen()).catch(() =>
+          viewport.focus()
+        );
+      } else if (hit.hasAttribute('data-pan'))
+        viewport.scrollBy({
+          left: Number(hit.dataset.pan) * viewport.clientWidth * 0.72,
+          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+        });
+    }
+  });
+  document.addEventListener('input', (ev) => {
+    const el = ev.target,
+      [page, mode] = parts();
+    if (el.id === 'global-search') $('.dialog-results').innerHTML = searchResults(el.value);
+    if (el.id === 'directory-search') {
+      updateDirectory(page, 'text', el.value);
+      $('#directory-list').innerHTML = directoryContent(page);
+    }
+    if (el.dataset.matchFilter) {
+      tickerFilter[el.dataset.matchFilter] = el.value;
+      tickerFilter.pages = {};
+      $('#matches-body').innerHTML = matchColumns(mode);
+    }
+    if (el.id === 'coverage-search' || el.id === 'coverage-host') {
+      coverageFilter[el.id === 'coverage-search' ? 'text' : 'host'] = el.value;
+      $('#coverages-body').innerHTML = coverageResults(mode);
+    }
+  });
+  document.addEventListener('change', (ev) => {
+    const el = ev.target;
+    if (el.id === 'time-display') {
+      state.timeDisplay = el.value;
+      writePref('time-display', el.value);
+      render();
+    }
+    if (el.id === 'zone-picker') {
+      state.zone = el.value;
+      writePref('zone', el.value);
+      tick();
+      render();
+    }
+    if (el.id === 'directory-edition')
+      location.hash = el.dataset.directory + '/' + encodeURIComponent(el.value);
+    if (el.id === 'directory-category') {
+      const page = parts()[0];
+      updateDirectory(page, 'category', el.value);
+      $('#directory-list').innerHTML = directoryContent(page);
+    }
+  });
+  const highlight = (ev) => {
+    const node = ev.target.closest?.('[data-node]');
+    for (const edge of document.querySelectorAll('.bracket-board .selected'))
+      edge.classList.remove('selected');
+    if (node)
+      for (const edge of document.querySelectorAll('[data-edge="' + CSS.escape(node.dataset.node) + '"]'))
+        edge.classList.add('selected');
+  };
+  for (const event of ['pointerover', 'focusin']) document.addEventListener(event, highlight);
+  panel.addEventListener('click', (ev) => {
+    if (ev.target === panel) {
+      const b = panel.getBoundingClientRect();
+      if (ev.clientX < b.left || ev.clientX > b.right || ev.clientY < b.top || ev.clientY > b.bottom)
+        panel.close();
+    }
+  });
+  for (const event of ['offline', 'online']) window.addEventListener(event, () => {
+    if (['rankings', 'game', 'proplayer'].includes(parts()[0])) render();
+    refresh(true);
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      tick();
+      refresh();
+    }
+  });
+  setInterval(() => {
+    if (!document.hidden) tick();
+  }, 10000);
+  setInterval(() => {
+    if (!document.hidden) refresh();
+  }, 60000);
+}
+async function start() {
+  shell();
+  try {
+    const [
+      tour,
+      heroes,
+      feeds,
+      extras,
+      march,
+      featured,
+      release,
+      featuredLeague,
+      tiers,
+      rosters,
+      marchRosters,
+      teamCoverage,
+      history
+    ] = await Promise.all([
+      data('tournament'),
+      data('heroes'),
+      loadFeedSeed(),
+      data('event-extras'),
+      data('march-2022').catch(() => ({ matches: [], coverages: [] })),
+      data('featured-games').catch(() => ({ games: {} })),
+      data('release'),
+      data('league-20208'),
+      data('tiers'),
+      data('rosters').catch(() => ({ leagues: {} })),
+      data('march-rosters'),
+      data('team-coverage'),
+      Promise.all([13256, ...historyLeagueIds].map(id => data('league-' + id))),
+      loadTeamMarks(), data('rankings').catch(() => null)
+    ]);
+    state.teamCoverage = teamCoverage;
+    for (const league of [...history, featuredLeague]) rememberLeague(league);
+    state.extras = extras;
+    loadTiers(tiers);
+    state.rosters = rosters;
+    loadMarchArchive(march, marchRosters);
+    state.featured = featured;
+    $('#release-version').textContent = 'v' + release.version + ' · ' + release.date;
+    indexArchive(tour, heroes);
+    reconcileSeriesGames(featuredLeague, resultMaps(feeds));
+    indexMatchSeries({ ...featuredLeague, state: 'snapshot' });
+    state.feeds = feeds;
+    bindInteractions();
+    await render();
+    refresh();
+  } catch (failure) {
+    console.error('Startup failed', failure);
+    $('#content').innerHTML =
+      '<h1>Unable to load tournament data</h1>' +
+      empty('Open the standalone joinDOTA.html or use the local site launcher to load the archive.');
+  }
+}
+start();

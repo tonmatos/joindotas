@@ -1,0 +1,831 @@
+import { additionalLobbyRecords } from './league.js';
+import { resultMaps } from './feeds.js';
+import { recentMeetings } from './team-history.js';
+import { mapPlayer, eventRoster, lineupPair } from './rosters.js';
+import {
+  $,
+  state,
+  e,
+  icon,
+  art,
+  sect,
+  stamp,
+  countdown,
+  dateKey,
+  score,
+  toggleScores,
+  teamMark,
+  tag,
+  empty,
+  external,
+  shortText,
+  heroPic,
+  duration,
+  crumb,
+  listedTime
+} from './core.js';
+
+import { crest, entryTeam, matchPane, modeButtons, scoreSwitch } from './match-list.js';
+import { rowTier, tierControl, matchesTier } from './tiers.js';
+
+const stories = [
+  {
+    title: 'Team Spirit’s championship in Bucharest',
+    text: 'From the Eastern Europe qualifier to a five-game grand final against PSG.LGD, Team Spirit went all the way in Bucharest and claimed their first Aegis.',
+    image: 'spirit.webp',
+    alt: 'Team Spirit’s Miposhka, pictured in 2024',
+    action: 'Read more',
+    href: '#story/ti10',
+    date: '17 Oct 2021'
+  },
+  {
+    title: 'OG lift the Aegis again in Shanghai',
+    text: 'Four games against Team Liquid decided The International 2019. Revisit the grand final, from the opening bans to the last picks.',
+    image: 'celebration.webp',
+    alt: 'The arena during The International 2019 in Shanghai',
+    action: 'Match details',
+    href: '#series/gf-1',
+    date: '25 Aug 2019'
+  },
+  {
+    title: 'The International 2019',
+    text: 'Eighteen teams met in Shanghai. Follow the field from the two groups to the last series at Mercedes-Benz Arena.',
+    image: 'champions.webp',
+    alt: 'The arena floor and audience at the TI9 grand final',
+    action: 'Event coverage',
+    href: '#event/overview',
+    date: '15–25 Aug 2019'
+  },
+  {
+    title: 'The road through the play-offs',
+    text: 'Follow the upper and lower brackets. Select a series to see where the teams came from and which side advanced.',
+    image: 'aegis.webp',
+    alt: 'The Aegis of Champions on display at The International 2018',
+    action: 'View bracket',
+    href: '#event/bracket',
+    date: '20–25 Aug 2019'
+  },
+  {
+    title: 'The players of TI9',
+    text: 'Explore the lineups in Shanghai, each player’s most-picked heroes and the games they played.',
+    image: 'arena.webp',
+    alt: 'The main event arena in Shanghai',
+    action: 'View players',
+    href: '#players',
+    date: 'August 2019'
+  }
+];
+let slide = 0;
+export const tickerFilter = {
+  from: '',
+  to: '',
+  coverage: '',
+  team1: '',
+  team2: '',
+  player: '',
+  layout: 'list',
+  mobilePanes: {},
+  advanced: false,
+  pages: {}
+};
+let grouped = false;
+function liveRows(completed = completedMaps()) {
+  if (!navigator.onLine) return [];
+  const since = Date.now() / 1000 - 300;
+  const finished = new Set(completed.map(r => r.matchId).filter(Boolean));
+  return [...(state.feeds?.live.matches || []), ...(state.feeds?.series?.matches || [])]
+    .filter(r => r.lastUpdate >= since && !finished.has(r.matchId));
+}
+function completedMaps() {
+  const reports = state.feeds?.reports;
+  const published = new Map((reports?.matches || []).map(r => [r.matchId, r]));
+  const checked = reports?.state === 'current' || reports?.state === 'partial' ? reports.asOf : null;
+  const games = resultMaps(state.feeds);
+  for (const row of games) {
+    const report = published.get(row.matchId);
+    if (!report) continue;
+    // Temporary series map records can list series order instead of Radiant/Dire.
+    const same = row.teamA === report.teamA && row.teamB === report.teamB;
+    const reversed = row.teamA === report.teamB && row.teamB === report.teamA;
+    const other = reversed ? { winner: report.winner === 'A' ? 'B' : report.winner === 'B' ? 'A' : null,
+      scoreA: report.scoreB, scoreB: report.scoreA } : report;
+    if ((same || reversed) && ['winner', 'scoreA', 'scoreB'].some(k => other[k] != null && row[k] != null && other[k] !== row[k]))
+      row.disagreement = report.url;
+    else row.reportedAsOf = checked;
+  }
+  const ids = new Set(games.map(r => r.matchId));
+  for (const r of reports?.matches || []) {
+    if (r.matchId && ids.has(r.matchId)) continue;
+    if (r.matchId) ids.add(r.matchId);
+    games.push({ ...r, reportedAsOf: checked, savedAsOf: reports.state === 'snapshot' ? reports.asOf : null });
+  }
+  return games;
+}
+function leagueLobbies() {
+  const section = state.feeds?.lobbies;
+  return navigator.onLine && section?.asOf >= Date.now() / 1000 - 300 ? section.matches : [];
+}
+export function feedRows() {
+  const completed = completedMaps(), live = liveRows(completed);
+  const ids = new Set([...live, ...completed].map(r => r.matchId).filter(Boolean));
+  return [...live, ...leagueLobbies().filter(r => !ids.has(r.matchId)), ...upcomingRows(), ...completed];
+}
+export const feedHref = (row) =>
+  row.seriesHref ||
+  (row.leagueNodeId && row.leagueId
+    ? '#league/' + Number(row.leagueId) + '/series/' + encodeURIComponent(row.leagueNodeId)
+    : row.matchId && row.status === 'finished'
+      ? '#game/' + Number(row.matchId) + (row.leagueId ? '/' + Number(row.leagueId) : '')
+      : '#fixture/' + encodeURIComponent(row.id));
+export const leagueHref = (row) =>
+  Number(row.leagueId) > 0
+    ? '#league/' + Number(row.leagueId)
+    : '#calendar/' + encodeURIComponent(row.league);
+
+const leagueResults = new Map();
+const schedules = new Map();
+export function upcomingRows() {
+  const now = Date.now() / 1000;
+  const published = (state.feeds?.upcoming?.matches || []).flatMap(row => {
+    const schedule = schedules.get(row.leagueId);
+    if (schedule?.started.has(row.leagueNodeId)) return [];
+    const node = schedule?.asOf >= now - 1800 && schedule.rows.find(r => r.leagueNodeId === row.leagueNodeId);
+    if (node) {
+      // Valve supplies bracket participants. The calendar can publish a start before Valve does.
+      row = { ...row, teamA: node.teamAId ? node.teamA : row.teamA, teamB: node.teamBId ? node.teamB : row.teamB,
+        teamAId: node.teamAId, teamBId: node.teamBId, time: node.valveTime || row.time };
+    }
+    return row.time > now ? [row] : [];
+  });
+  const sameFixture = (a, b) =>
+    a.leagueId === b.leagueId &&
+    ((a.leagueNodeId && a.leagueNodeId === b.leagueNodeId) ||
+      (a.teamAId &&
+        a.teamBId &&
+        [a.teamAId, a.teamBId].includes(b.teamAId) &&
+        [a.teamAId, a.teamBId].includes(b.teamBId) &&
+        Math.abs(a.time - b.time) < 1800));
+  const added = [...schedules.values()]
+    .filter((s) => now - s.asOf <= 1800)
+    .flatMap((s) => s.rows)
+    .filter((r) => r.valveTime && r.time > now && !published.some((p) => sameFixture(r, p)));
+  return [...published, ...added].sort((a, b) => a.time - b.time);
+}
+export function expireLeagueChecks(currentIds) {
+  for (const [id, record] of leagueResults) {
+    if (!currentIds.has(id)) {
+      record.state = 'snapshot';
+      schedules.delete(id);
+    }
+  }
+}
+export function indexMatchSeries(league) {
+  if (!league?.id) return;
+  const previous = leagueResults.get(league.id);
+  if (league.state === 'unavailable' || (league.state === 'snapshot' && previous?.asOf > league.asOf)) {
+    if (previous) previous.state = 'snapshot';
+    if (schedules.has(league.id)) schedules.get(league.id).rows = [];
+    return;
+  }
+  const teams = new Map(league.teams.map((t) => [t.id, t]));
+  const upcoming = league.state === 'current' ? league.series.filter(s => s.status === 'upcoming') : [];
+  schedules.set(league.id, {
+    asOf: league.asOf,
+    started: new Set(league.series.filter((s) => ['started', 'finished'].includes(s.status)).map((s) => s.id)),
+    rows: upcoming.map((s) => ({
+      id: 'valve-' + league.id + '-' + s.id,
+      leagueId: league.id,
+      league: league.name,
+      leagueNodeId: s.id,
+      teamAId: s.teamA,
+      teamBId: s.teamB,
+      teamA: teams.get(s.teamA)?.name || 'TBD',
+      teamB: teams.get(s.teamB)?.name || 'TBD',
+      teamALogo: teams.get(s.teamA)?.logo,
+      teamBLogo: teams.get(s.teamB)?.logo,
+      stage: s.roundLabel,
+      time: s.scheduledTime,
+      valveTime: s.scheduleSource === 'Valve' ? s.scheduledTime : null,
+      status: 'upcoming',
+      seriesHref: '#league/' + league.id + '/series/' + encodeURIComponent(s.id)
+    }))
+  });
+  const rows = [];
+  for (const s of league.series) {
+    if (s.status !== 'finished' || s.scoreType !== 'series' || !s.teamA || !s.teamB || !s.gameIds?.length)
+      continue;
+    const a = teams.get(s.teamA),
+      b = teams.get(s.teamB);
+    if (!a || !b) continue;
+    const row = {
+      id: 'series-' + league.id + '-' + s.id,
+      seriesHref: '#league/' + league.id + '/series/' + encodeURIComponent(s.id),
+      leagueId: league.id,
+      league: league.name,
+      teamAId: a.id,
+      teamBId: b.id,
+      teamA: a.name,
+      teamB: b.name,
+      teamALogo: a.logo,
+      teamBLogo: b.logo,
+      scoreA: s.scoreA,
+      scoreB: s.scoreB,
+      scoreType: 'series',
+      stage: s.roundLabel,
+      format: s.bestOf ? 'Bo' + s.bestOf : '',
+      status: 'finished',
+      time: s.startTime || s.scheduledTime,
+      gameIds: s.gameIds,
+      players: s.gameIds.flatMap((gid) => state.featured?.games?.[gid]?.players || [])
+    };
+    rows.push(row);
+  }
+  if (league.state === 'results-only' && !rows.length && previous?.rows.length) previous.state = 'snapshot';
+  else leagueResults.set(league.id, { rows, asOf: league.asOf, state: league.state });
+}
+export function recentRows() {
+  const feed = state.feeds?.recent, reports = state.feeds?.reports, circuit = state.feeds?.circuit;
+  const leagues = [...leagueResults.values()];
+  // Offline, show the same 30-day window as the newest available result feed.
+  const anchor = [feed, reports, circuit, ...leagues].some(l => ['current','partial'].includes(l?.state))
+    ? Date.now() / 1000 : Math.max(feed?.asOf || 0, reports?.asOf || 0, circuit?.asOf || 0, ...leagues.map((l) => l.asOf || 0));
+  const since = anchor - 30 * 86400;
+  const games = completedMaps();
+  const gameTimes = new Map(games.map((g) => [g.matchId, g.time]));
+  const disputed = new Set(games.filter(g => g.disagreement).map(g => g.matchId));
+  const reportsByMap = new Map(games.filter(g => g.reportedAsOf).map(g => [g.matchId, g.reportedAsOf]));
+  const covered = new Set(additionalLobbyRecords.keys());
+  const rows = [];
+  for (const league of leagues) {
+    for (const series of league.rows) {
+      const time = series.time || series.gameIds.map((id) => gameTimes.get(id)).find(Boolean);
+      if (!time || time < since || time > anchor) continue;
+      rows.push({ ...series, time, savedAsOf: league.state === 'snapshot' ? league.asOf : null,
+        disagreement: series.gameIds.some(id => disputed.has(id)),
+        reportedAsOf: series.gameIds.every(id => reportsByMap.has(id)) ? reportsByMap.get(series.gameIds[0]) : null });
+      series.gameIds.forEach((id) => covered.add(id));
+    }
+  }
+  for (const game of games) {
+    if (!covered.has(game.matchId) && game.time >= since && game.time <= anchor)
+      rows.push({ ...game, players: state.featured?.games?.[game.matchId]?.players || game.players });
+  }
+  return rows.sort((a, b) => b.time - a.time);
+}
+function feedTime(row) {
+  if (row.status === 'listed') return '<strong data-heartbeat="' + Number(row.lastUpdate) + '">' +
+    (row.advanced ? 'Clock advanced' : 'Lobby listed') + '</strong>';
+  if (row.status === 'ongoing') return '<strong data-heartbeat="' + Number(row.lastUpdate) + '">In progress</strong>';
+  if (row.status === 'finished' && row.scoreA == null)
+    return '<strong>' + (state.scores && row.winner ? e(row['team' + row.winner]) + ' won' : 'Finished') + '</strong>';
+  if (row.status === 'live')
+    return '<strong class="live" data-heartbeat="' + Number(row.lastUpdate) + '">LIVE</strong>';
+  if (row.status === 'upcoming')
+    return (
+      '<strong class="upcoming" data-due="' +
+      Number(row.time || 0) +
+      '">' +
+      e(countdown(row.time)) +
+      '</strong>'
+    );
+  return '<strong>' + score(row.scoreA, row.scoreB) + '</strong>';
+}
+function compactRow(row) {
+  const a = entryTeam(row, 'A'),
+    b = entryTeam(row, 'B');
+  return `<a class="ticker-row" href="${e(feedHref(row))}" title="${e([a.name, 'vs.', b.name, row.league, stamp(row.time)].join(' '))}"><span>${crest(a)}${e(shortText(a.tag || a.name, 14))}</span>${feedTime(row)}<span>${e(shortText(b.tag || b.name, 14))}${crest(b)}</span></a>`;
+}
+export function matchWidget() {
+  const feeds = state.feeds || {};
+  const included = (row) => matchesTier(rowTier(row));
+  const [fixtures, results] = matchSets('');
+  const current = fixtures.filter(included).slice(0, 7);
+  const recent = results
+    .filter(included)
+    .slice(0, Math.max(4, 10 - current.length));
+  function widgetRows(rows, title) {
+    if (!rows.length) return '';
+    if (!grouped) return '<h4 class="ticker-sub">' + e(title) + '</h4>' + rows.map(compactRow).join('');
+    const leagues = Map.groupBy
+      ? Map.groupBy(rows, (r) => r.league)
+      : rows.reduce((a, r) => a.set(r.league, [...(a.get(r.league) || []), r]), new Map());
+    return [...leagues]
+      .map(([name, list]) => '<h4 class="ticker-sub">' + e(name) + '</h4>' + list.map(compactRow).join(''))
+      .join('');
+  }
+  return (
+    '<aside class="ticker widget"><div class="ticker-head"><h3>Matches</h3><button type="button" data-group aria-label="Group matches by tournament" aria-pressed="' +
+    grouped +
+    '" title="Group by tournament">' +
+    icon('bracket') +
+    '</button>' +
+    scoreSwitch() +
+    '</div>' +
+    tierControl() +
+    widgetRows(current, 'Live & upcoming') +
+    widgetRows(recent, 'Recent results') +
+    (!current.length && !recent.length ? empty('No verified matches for the selected tiers.') : '') +
+    '<p class="ticker-footnote">' + e(seriesStatus(feeds.series)) + '</p>' +
+    (feeds.live?.state === 'unavailable' ? '<p class="ticker-footnote">OpenDota lobby status unavailable.</p>' : '') +
+    (feeds.recent?.state === 'unavailable' ? '<p class="ticker-footnote">OpenDota results unavailable.</p>' : '') +
+    (feeds.live?.state === 'partial' ? '<p class="ticker-footnote">Partial spectator coverage.</p>' : '') +
+    (recent.some(r => r.seriesHref && r.savedAsOf) ? '<p class="ticker-footnote">Saved bracket · ' +
+      e(stamp(Math.min(...recent.filter(r => r.seriesHref && r.savedAsOf).map(r => r.savedAsOf)))) + '</p>' : '') +
+    (feeds.upcoming?.state === 'snapshot' ? '<p class="ticker-footnote">Saved schedule · ' + e(stamp(feeds.upcoming.asOf)) + '</p>' : '') +
+    (feeds.upcoming?.state === 'unavailable' ? '<p class="ticker-footnote">Schedule feed unavailable.</p>' : '') +
+    '<p class="ticker-footnote">' + e(resultsStatus(feeds)) + '</p>' + lobbyList() +
+    '<a class="show-all" href="#matches">Show all matches</a></aside>'
+  );
+}
+function feature() {
+  const item = stories[slide];
+  return (
+    '<div class="feature" aria-roledescription="carousel" aria-label="Featured coverage"><a class="feature-art" href="' +
+    item.href +
+    '"><img src="' +
+    art(item.image) +
+    '" alt="' +
+    e(item.alt) +
+    '"></a><div class="feature-copy"><h2><a href="' +
+    item.href +
+    '">' +
+    e(item.title) +
+    '</a></h2><p>' +
+    e(item.text) +
+    '</p><div class="meta">' +
+    icon('clock') +
+    e(item.date) +
+    '</div><a class="btn" href="' +
+    item.href +
+    '">' +
+    e(item.action) +
+    '</a></div></div>' +
+    '<div class="slider-bars" aria-label="Choose featured story">' +
+    stories
+      .map(
+        (s, i) =>
+          '<button type="button" aria-label="' +
+          e(s.title) +
+          '" aria-pressed="' +
+          (slide === i) +
+          '" data-slide="' +
+          i +
+          '"></button>'
+      )
+      .join('') +
+    '</div>'
+  );
+}
+const tiles = [
+  {
+    title: 'The post-TI roster shuffle begins',
+    img: 'shuffle.webp',
+    desc: 'The joinDOTA newsroom tracked the roster changes ahead of the next DPC season.',
+    cta: 'Read archived article',
+    url: 'https://web.archive.org/web/20211022002950/https://www.joindota.com/news/134906-post-ti-roster-shuffle-teams-prepare-for-next-dpc-season'
+  },
+  {
+    title: 'Team Spirit celebrate their TI10 victory',
+    img: 'spirit-post.webp',
+    desc: 'Revisit the teams and series from the Bucharest championship.',
+    cta: 'TI10 coverage',
+    url: '#league/13256'
+  },
+  {
+    title: 'The International 2019',
+    img: 'champions.webp',
+    desc: 'Teams, standings and match times from Shanghai.',
+    cta: 'Event coverage',
+    url: '#event/overview'
+  },
+  {
+    title: 'Play-off bracket',
+    img: 'aegis.webp',
+    desc: 'Upper bracket, lower bracket and grand final.',
+    cta: 'View bracket',
+    url: '#event/bracket'
+  },
+  {
+    title: 'Teams and players',
+    img: 'arena.webp',
+    desc: 'The tournament rosters and their signature heroes.',
+    cta: 'Team profiles',
+    url: '#teams'
+  },
+  {
+    title: 'Hero picks and bans',
+    img: 'ti9.webp',
+    desc: 'Drafts, portraits and appearances across the event.',
+    cta: 'Hero profiles',
+    url: '#heroes'
+  }
+];
+export function homeView() {
+  const editions = [
+    ['TI9 · Shanghai', 'The International 2019', 'event-banner.webp', '#event/overview'],
+    ['TI10 · Bucharest', 'The International 2021', 'ti10-venue.webp', '#league/13256']
+  ];
+  const events =
+    sect('Events') +
+    '<div class="split">' +
+    editions
+      .map(
+        ([location, name, img, url]) =>
+          '<a class="event-card" href="' +
+          url +
+          '"><img src="' +
+          art(img) +
+          '" alt="" loading="lazy"><div class="box"><h3>' +
+          e(name) +
+          '</h3><small>' +
+          e(location) +
+          '</small></div></a>'
+      )
+      .join('') +
+    '</div><a class="outline-link" href="#coverages">Go to events</a>';
+  const watch =
+    sect('Livestreams & VoDs') +
+    '<div class="split"><div class="box"><h3>Livestreams</h3><p>' +
+    external('https://www.twitch.tv/dota2ti', 'The International · Dota 2') +
+    '</p>' +
+    external('https://www.twitch.tv/blastdota', 'BLAST Dota') +
+    '</div><div class="box"><h3>VoDs</h3><p>' +
+    external('https://www.youtube.com/watch?v=ceQ2XFS1tUo', 'True Sight · The International 2019 Finals') +
+    '</p>' +
+    external(
+      'https://web.archive.org/web/20211014081221/https://www.joindota.com/vods',
+      'The joinDOTA video archive'
+    ) +
+    '</div></div>';
+  const community =
+    sect('Forums') +
+    '<div class="split"><div class="box"><h3>Teams and players</h3>' +
+    external(
+      'https://web.archive.org/web/20211024165734/https://www.joindota.com/forums/701-competitive-dota/705-teams-and-players/221545-navi-discussion-thread',
+      'Na’Vi discussion thread'
+    ) +
+    '</div><div class="box"><h3>Forum archive</h3>' +
+    external(
+      'https://web.archive.org/web/20211014083221/https://www.joindota.com/forums',
+      'Browse the October 2021 forums'
+    ) +
+    '</div></div>' +
+    sect('Rankings') +
+    '<div class="split"><a class="box" href="#rankings/players">' +
+    icon('player') +
+    ' Player rankings</a><a class="box" href="#rankings/teams">' +
+    icon('team') +
+    ' Team rankings</a></div>';
+  return (
+    '<h1 class="sr-only">joinDOTA Home Page</h1>' +
+    sect('News archive · 2019–2021') +
+    '<div class="home-grid home-lead"><div id="features">' +
+    feature() +
+    '</div><div id="home-ticker">' +
+    matchWidget() +
+    '</div><div class="tiles">' +
+    tiles
+      .map(
+        (t) =>
+          '<article class="news-tile"><a href="' +
+          t.url +
+          '"><img src="' +
+          art(t.img) +
+          '" alt="" loading="lazy"><h3>' +
+          e(t.title) +
+          '</h3></a><p>' +
+          e(t.desc) +
+          '</p><a class="tile-link" href="' +
+          t.url +
+          '">' +
+          e(t.cta) +
+          '</a></article>'
+      )
+      .join('') +
+    '</div></div>' +
+    events +
+    watch +
+    community
+  );
+}
+export function storyView() {
+  const s = stories[0],
+    original =
+      'https://web.archive.org/web/20211022011936/https://www.joindota.com/news/134758-team-spirit-are-the-winners-of-the-international-2021';
+  return (
+    crumb([['News', '#home'], ['The International 2021']]) +
+    '<h1>' +
+    e(s.title) +
+    '</h1><div class="detail-columns"><article class="event-card"><img src="' +
+    art(s.image) +
+    '" alt="' +
+    e(s.alt) +
+    '"><div class="box"><p class="meta">17 October 2021 · Bucharest</p><p>Team Spirit beat PSG.LGD 3–2 in the grand final. Spirit took the first two games, PSG.LGD levelled the series, and the deciding game gave Spirit the Aegis of Champions.</p><p><a class="btn" href="#league/13256">Explore the tournament</a></p><p class="source-line">' +
+    external(original, 'Read the original joinDOTA report') +
+    '</p></div></article><div>' +
+    matchWidget() +
+    '</div></div>'
+  );
+}
+export function archiveRows() {
+  return [...state.series.values()]
+    .map((s) => ({
+      id: s.id,
+      time: listedTime(s),
+      leagueId: state.tour.leagueId,
+      teamAId: s.teamIds[0],
+      teamBId: s.teamIds[1],
+      teamA: state.teams.get(s.teamIds[0])?.name,
+      teamB: state.teams.get(s.teamIds[1])?.name,
+      players: s.teamIds.flatMap((id) =>
+        (state.teams.get(id)?.playerIds || []).map((pid) => state.players.get(pid)).filter(Boolean)
+      ),
+      league: state.tour.name,
+      status: 'finished',
+      scoreA: s.score[0],
+      scoreB: s.score[1],
+      scoreType: 'series',
+      format: 'Bo' + s.bestOf,
+      stage:
+        state.rounds.get(s.round)?.label ||
+        state.tour.groups.find((g) => g.id === s.round)?.label ||
+        'Group stage',
+      archive: true
+    }))
+    .sort((a, b) => b.time - a.time);
+}
+export function feedNote(section) {
+  if (!section) return 'Waiting for feed.';
+  const prefix = { checking: 'Checking', snapshot: 'Saved copy', unavailable: 'Unavailable', partial: 'Partial coverage' }[section.state] || 'Checked';
+  return [section.source, prefix + (section.asOf ? ' ' + stamp(section.asOf) : ''), section.note]
+    .filter(Boolean)
+    .join(' · ');
+}
+function seriesStatus(series) {
+  if (!series || series.state === 'checking') return 'Checking live series…';
+  if (series.state === 'unavailable' || Date.now() / 1000 - series.asOf > 300) return 'Spectate live series unavailable.';
+  const count = series.matches.length;
+  return (count ? count + ' series in progress on Spectate' : 'No live series listed by Spectate') +
+    (series.state === 'partial' ? ' (partial)' : '') + ' · ' + stamp(series.asOf);
+}
+function resultsStatus(feeds) {
+  const reports = feeds.reports;
+  const status = [];
+  if (reports?.asOf) status.push((reports.state === 'snapshot' ? 'Saved Spectate selection' : 'Spectate tournament selection') +
+    ' · ' + reports.matches.length + ' reported maps · ' + stamp(reports.asOf));
+  else status.push('Spectate results unavailable.');
+  if (reports?.emptyAt) status.push('Spectate returned an empty selection · ' + stamp(reports.emptyAt));
+  if (feeds.recent.state === 'snapshot') status.push('Saved game results from OpenDota · ' + stamp(feeds.recent.asOf));
+  else if (feeds.recent.state === 'unavailable') status.push('OpenDota results unavailable.');
+  else status.push('OpenDota · ' + (feeds.recent.returned ?? feeds.recent.matches.length) + ' completed games returned · ' + stamp(feeds.recent.asOf));
+  for (const s of [feeds.recent, feeds.circuit]) {
+    if (!s?.asOf) { if (s?.source === 'Valve') status.push('Valve map records unavailable.'); continue; }
+    if (s.source === 'Valve') status.push((s.state === 'snapshot' ? 'Saved Valve results' : 'Valve') +
+      ' · ' + (s.returned ?? s.matches.length) + ' league maps · ' + stamp(s.asOf));
+    if (s.state === 'partial') {
+      const retained = s.matches.filter(r => r.retained).length;
+      status.push(s.source + ' partial coverage' + (retained ? ' · ' + retained + ' earlier observations retained' : ''));
+    }
+    const newest = s.matches.find(r => !r.retained);
+    if (newest) status.push(s.source + ' latest map · ' + stamp(newest.time));
+  }
+  return status.join(' · ');
+}
+
+function lobbyList() {
+  const group = state.feeds?.lobbies, rows = leagueLobbies();
+  if (!group?.asOf || !navigator.onLine || Date.now() / 1000 - group.asOf > 300)
+    return '<p class="ticker-footnote">OpenDota league lobby listing unavailable. ' + external('https://www.datdota.com/live', 'Check datdota’s own live page') + '</p>';
+  const open = document.querySelector('.league-lobbies[open]') ? ' open' : '';
+  const finished = new Map(completedMaps().map(r => [r.matchId, r]));
+  return '<details class="league-lobbies" data-lobby-as-of="' + Number(group.asOf) + '"' + open + '><summary>League lobbies on OpenDota · ' + rows.length +
+    '</summary><p>League games with a recent heartbeat in the public spectator feed. Checked ' + e(stamp(group.asOf)) + '. ' +
+    external('https://www.datdota.com/live', 'More lobbies on datdota') + '</p><ul>' +
+    rows.map(r => '<li><a href="' + e(feedHref(finished.get(r.matchId) || r)) + '">' + e(r.league + ' · ' + (r.teamA === 'Unknown' && r.teamB === 'Unknown'
+      ? 'Game ' + r.matchId : r.teamA + ' vs. ' + r.teamB)) +
+      '</a>' + (finished.has(r.matchId) ? ' · Result available' : r.advanced ? ' · Clock advanced' : '') + '</li>').join('') + '</ul></details>';
+}
+function matchSets(source) {
+  if (source === 'archive') return [[], archiveRows()];
+  if (source === '2022') return [state.march.matches.upcoming, state.march.matches.recent];
+  return [[...liveRows(), ...upcomingRows()], recentRows()];
+}
+const rowHref = (r) =>
+  r.historical ? '#history/match/' + encodeURIComponent(r.id) : r.archive ? '#series/' + r.id : feedHref(r);
+export function matchColumns(source = '') {
+  const f = tickerFilter;
+  const notice = f.from && f.to && f.from > f.to ? 'The end of the date range must follow the start.' : '';
+  const [current, recent] = matchSets(source).map((rows) =>
+    rows.filter((r) => {
+      if (!matchesTier(rowTier(r))) return false;
+      const day = dateKey(r.time);
+      const team = (side) => {
+        const t = entryTeam(r, side);
+        return [t.name, t.tag, r['team' + side]].join(' ').toLowerCase();
+      };
+      const teams = [team('A'), team('B')],
+        t1 = f.team1.toLowerCase(),
+        t2 = f.team2.toLowerCase();
+      const namesMatch =
+        (teams[0].includes(t1) && teams[1].includes(t2)) || (teams[1].includes(t1) && teams[0].includes(t2));
+      return (
+        namesMatch &&
+        (!f.coverage || (r.league || '').toLowerCase().includes(f.coverage.toLowerCase())) &&
+        (!f.from || (day && day >= f.from)) &&
+        (!f.to || (day && day <= f.to)) &&
+        (!f.player ||
+          (r.players || []).some((p) => (p.name || '').toLowerCase().includes(f.player.toLowerCase())))
+      );
+    })
+  );
+  const pane = f.mobilePanes[source] || (current.length || !recent.length ? 'upcoming' : 'recent');
+  const feeds = state.feeds;
+  const scheduleStatus = [];
+  let resultStatus = '';
+  if (!source) {
+    scheduleStatus.push(seriesStatus(feeds.series));
+    if (feeds.live.state === 'checking') scheduleStatus.push('Checking live status…');
+    else if (feeds.live.state === 'unavailable') scheduleStatus.push('OpenDota lobby status unavailable.');
+    else if (feeds.live.state === 'partial') scheduleStatus.push('Some live leagues could not be verified.');
+    else if (!feeds.live.matches.length) scheduleStatus.push('No pro game live in the spectator feed.');
+    if (feeds.upcoming.state === 'snapshot') scheduleStatus.push('Saved schedule · ' + stamp(feeds.upcoming.asOf));
+    if (feeds.upcoming.state === 'unavailable') scheduleStatus.push('Schedule feed unavailable.');
+    resultStatus = resultsStatus(feeds);
+  }
+  const archive = source === '2022' ? '20 March 2022 archive' : 'TI9 archive';
+  const noFixtures = feeds.upcoming.state === 'current' ? 'No published fixtures match this selection.' : 'No verified fixtures to display.';
+  const upcomingEmpty = source ? 'No matching fixtures in the ' + archive + '.' : noFixtures;
+  const recentEmpty = source ? 'No matching results in the ' + archive + '.' : 'No verified results match this selection in the 30-day window.';
+  const tabs = [['upcoming', 'Live & upcoming'], ['recent', 'Recent results']];
+  return `<div class="matches-pair" data-mobile-pane="${pane}">
+    <nav class="mobile-panes" aria-label="Match lists">${tabs.map(([key, label]) =>
+      `<button type="button" data-mobile-pane-button="${key}" aria-pressed="${key === pane}">${label}</button>`).join('')}</nav>
+    ${matchPane('Live & upcoming', current, rowHref, f, 'upcoming', notice || (!current.length && upcomingEmpty), !source, scheduleStatus.join(' '))}
+    ${matchPane('Recent results', recent, rowHref, f, 'recent', notice || (!recent.length && recentEmpty), !source, resultStatus)}</div>${source ? '' : lobbyList()}`;
+}
+export function matchesView(source = '') {
+  const f = tickerFilter,
+    rows = matchSets(source).flat();
+  const fields = [
+    ['from', 'From'],
+    ['to', 'To'],
+    ['coverage', 'Coverage'],
+    ['team1', 'Team 1'],
+    ['team2', 'Team 2'],
+    ['player', 'Player']
+  ];
+  const choices = {
+    coverage: rows.map((r) => r.league),
+    team1: rows.flatMap((r) => [r.teamA, r.teamB]),
+    player: rows.flatMap((r) => (r.players || []).map((p) => p.name))
+  };
+  choices.team2 = choices.team1;
+  const controls = fields
+    .map(([key, label]) => {
+      const date = key === 'from' || key === 'to',
+        opts = choices[key] || [];
+      const attrs = date
+        ? 'data-date-field type="' + (f[key] ? 'date' : 'text') + '"'
+        : `type="search" list="choices-${key}" autocomplete="off"`;
+      return `<label class="list-filter ${date ? 'date-field' : 'pick-field'}"><span class="sr-only">${label}</span><input id="match-${key}" data-match-filter="${key}" ${attrs} placeholder="${label}" value="${e(f[key])}">${
+        date
+          ? ''
+          : `<datalist id="choices-${key}">${[...new Set(opts.filter(Boolean))]
+              .sort()
+              .map((t) => `<option value="${e(t)}"></option>`)
+              .join('')}</datalist>`
+      }</label>`;
+    })
+    .join('');
+  const editions = [
+    ['', 'Current'],
+    ['2022', 'March 2022'],
+    ['archive', 'TI9']
+  ];
+  return `<div class="match-lobby"><header class="match-controls">
+    <div class="listing-heading"><h1 class="listing-title">Matches</h1>${source ? '<a href="#matches">Current matches →</a>' : ''}</div>
+    ${source ? '<p class="edition-date">' + (source === '2022' ? 'Archive · 20 March 2022' : 'Archive · The International 2019') + '</p>' : ''}
+    <div class="match-options">${tierControl()}${scoreSwitch()}</div>
+    <details class="match-secondary" ${f.advanced ? 'open' : ''}><summary>Filters &amp; archives</summary>
+      <nav class="match-editions" aria-label="Match source">${editions.map(([id, label]) => `<a href="#matches${id ? '/' + id : ''}" ${id === source ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
+      <div class="original-filters">${controls}</div>
+      <div class="listing-tools">${modeButtons(f.layout, 'matches')}<button data-settings>${icon('clock')} ${e(state.zone)}</button>${source ? '' : '<button data-refresh>Refresh feeds</button>'}</div>
+      ${source ? '' : '<p class="feed-note">' + matchFeedNotes() + '</p>'}
+    </details></header><div id="matches-body">${matchColumns(source)}</div></div>`;
+}
+
+export function matchFeedNotes() {
+  return ['live', 'lobbies', 'series', 'upcoming', 'recent', 'circuit', 'reports'].map((k) => e(feedNote(state.feeds[k]))).join('<br>') +
+    [...leagueResults.entries()].filter(([, l]) => l.rows.length).map(([id, l]) =>
+      '<br>' + e(l.rows[0].league + ' · ' + (l.state === 'snapshot' ? 'Saved bracket' : 'League record') + ' · ' + stamp(l.asOf)) +
+      ' · ' + external('https://www.dota2.com/webapi/IDOTA2League/GetLeagueData/v001?league_id=' + id, 'Valve')).join('');
+}
+export function fixtureView(id) {
+  const game = /^(?:od|lobby)-(\d+)$/.exec(id);
+  const finished = game && completedMaps().find(row => row.matchId === Number(game[1]));
+  if (finished) return '<h1>' + e(finished.teamA + ' vs. ' + finished.teamB) + '</h1><a class="btn" href="' +
+    e(feedHref(finished)) + '">Open completed game ' + finished.matchId + '</a>';
+  const r = feedRows().find((x) => x.id === id) || leagueLobbies().find(x => x.id === id);
+  if (!r)
+    return (
+      '<h1>Match information</h1>' +
+      empty('This fixture has left the current feed. Its tournament may have posted a result.') +
+      '<a class="btn" href="#matches">Open matchticker</a>'
+    );
+  const live = r.status === 'live';
+  const sides = ['A','B'].map(side => {
+    const tid = r['team' + side + 'Id'];
+    const players = live ? (r.players || []).filter(p => p.side === side)
+      .map(p => mapPlayer(r.leagueId, tid, p.accountId, p.name, r.matchId)) : eventRoster(r.leagueId, tid)?.starters;
+    return { name: r['team' + side], players };
+  });
+  const lineup = lineupPair(live ? 'Observed lobby players' : 'Registered tournament starters', sides, r.leagueId,
+    '<p class="section-source">' + (live ? 'OpenDota spectator lobby.' : 'Match lineup unconfirmed.') + '</p>');
+  const picks = r.players?.length
+    ? '<div class="game-sides">' +
+      ['A', 'B']
+        .map(
+          (side, i) =>
+            '<section><h3>' +
+            e(i ? r.teamB : r.teamA) +
+            '</h3><div class="picks">' +
+            r.players
+              .filter((p) => p.side === side && p.heroId)
+              .map(
+                (p) =>
+                  '<a class="hero-cell" href="#hero/' +
+                  Number(p.heroId) +
+                  '">' +
+                  heroPic(p.heroId, state.hero.get(p.heroId)?.name) +
+                  '<span>' +
+                  e(p.name) +
+                  '</span></a>'
+              )
+              .join('') +
+            '</div></section>'
+        )
+        .join('') +
+      '</div>'
+    : '';
+  return (
+    '<h1>' +
+    e(r.status === 'listed' && r.teamA === 'Unknown' && r.teamB === 'Unknown' ?
+      r.league + ' · Game ' + r.matchId : r.teamA + ' vs. ' + r.teamB) +
+    '</h1><div class="box fixture-detail"><div class="fixture-crests">' +
+    [entryTeam(r, 'A'), entryTeam(r, 'B')]
+       .map((t,i) => {
+        const id = i ? r.teamBId : r.teamAId;
+        const label = crest(t) + '<strong>' + e(t.tag || t.name) + '</strong>';
+        return id && r.leagueId ? '<a href="#league/' + r.leagueId + '/team/' + id + '">' + label + '</a>' : '<div>' + label + '</div>';
+      })
+      .join('') +
+    '</div><p><a href="' +
+    e(leagueHref(r)) +
+    '">' +
+    e(r.league) +
+    '</a></p><strong>' +
+    e(r.time ? stamp(r.time) : 'Start time unpublished') +
+    '</strong><p>' +
+    feedTime(r) +
+    ' ' +
+    (r.status === 'upcoming' ? 'until scheduled start' : '') +
+    '</p><p>' +
+    e([r.stage, r.format].filter(Boolean).join(' · ')) +
+    '</p>' +
+    (r.status === 'live' || r.status === 'listed'
+      ? '<p>Game clock ' +
+        (r.gameTime < 0 ? 'Pregame' : duration(r.gameTime)) +
+        (r.scoreA != null && r.scoreB != null ? ' · Kills ' + score(r.scoreA, r.scoreB) : '') +
+        '</p><p class="meta">' + (r.status === 'listed' ? 'Lobby listing checked ' : 'Last spectator update ') +
+        e(stamp(r.lastUpdate)) +
+        '</p>'
+      : '') +
+    (['finished','listed','live'].includes(r.status) ? toggleScores() : '') + lineup + recentMeetings({ team: r.teamAId, leagueId: r.leagueId, opponent: r.teamBId || null, before: r.time || r.lastUpdate, games: [r.matchId] }) + picks +
+    (r.leagueId && r.leagueNodeId
+      ? '<p><a href="#league/' +
+        Number(r.leagueId) +
+        '/series/' +
+        Number(r.leagueNodeId) +
+        '">View tournament bracket series</a></p>'
+      : '') +
+    '<p>' +
+    e(feedNote(state.feeds[live ? 'live' : r.status === 'listed' ? 'lobbies' : r.status === 'ongoing' ? 'series' : r.reportSeries ? 'reports' : r.status === 'finished' ? 'recent' : 'upcoming'])) + ' · ' +
+    external(r.url, r.status === 'live' ? 'Valve league record' : 'View source match') +
+    '</p><a class="tile-link" href="#matches">All matches</a></div>'
+  );
+}
+export function tickerClick(target) {
+  if (target.hasAttribute('data-slide')) {
+    slide = Number(target.dataset.slide);
+    $('#features').innerHTML = feature();
+    $('#features [data-slide="' + slide + '"]').focus({ preventScroll: true });
+    return true;
+  }
+  if (target.hasAttribute('data-group')) {
+    grouped = !grouped;
+    $('#home-ticker').innerHTML = matchWidget();
+    $('#home-ticker [data-group]').focus({ preventScroll: true });
+    return true;
+  }
+  return false;
+}

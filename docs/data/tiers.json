@@ -1,0 +1,2513 @@
+{
+  "asOf": "2026-11-28",
+  "sourceName": "Liquipedia Dota 2",
+  "sourceUrl": "https://liquipedia.net/dota2/Portal:Tournaments",
+  "records": {
+    "esl-meisterschaft-2022-spring": {
+      "name": "ESL Meisterschaft Spring 2022",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/ESL/Meisterschaft/2022/Spring",
+      "aliases": []
+    },
+    "mesa-league-s1": {
+      "name": "MESA League Season 1",
+      "tier": 4,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/MESA/League/1",
+      "aliases": []
+    },
+    "continent-peace": {
+      "name": "Continent Peace",
+      "tier": 4,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Continent_Peace/1",
+      "aliases": []
+    },
+    "moon-kagura-2": {
+      "name": "Moon Studio Kagura Championships 2",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Moon_Studio/Kagura_Championships/2",
+      "aliases": [
+        "Moon Studio Kagura Championships 2 (月室神乐锦标赛 2)"
+      ]
+    },
+    "dpc-2-weu-div1": {
+      "name": "DPC WEU 2021/2022 Tour 2: Division I",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/2/Western_Europe/Division_I",
+      "aliases": [
+        "DPC21/22: S2 - WEU Div1",
+        "Dota Pro Circuit '21/22: Season 2 - Western Europe - Division I",
+        "DPC WEU 2021/2022 Tour 2: Division I (DreamLeague Season 17)"
+      ]
+    },
+    "dpc-2-weu-div2": {
+      "name": "DPC WEU 2021/2022 Tour 2: Division II",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/2/Western_Europe/Division_II",
+      "aliases": [
+        "DPC21/22: S2 - WEU Div2",
+        "Dota Pro Circuit '21/22: Season 2 - Western Europe - Division II",
+        "DPC WEU 2021/2022 Tour 2: Division II (DreamLeague Season 17)"
+      ]
+    },
+    "dpc-2-weu-closed-qualifier": {
+      "name": "DPC WEU 2021/2022 Tour 2: Closed Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/2/Western_Europe/Closed_Qualifier",
+      "aliases": []
+    },
+    "dpc-2-weu-open-qualifier-1": {
+      "name": "DPC WEU 2021/2022 Tour 2: Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2022#:~:text=DPC%20WEU%202021%2F2022%20Tour%202%3A%20Open%20Qualifier%20%231",
+      "aliases": []
+    },
+    "dpc-2-weu-open-qualifier-2": {
+      "name": "DPC WEU 2021/2022 Tour 2: Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2022#:~:text=DPC%20WEU%202021%2F2022%20Tour%202%3A%20Open%20Qualifier%20%232",
+      "aliases": []
+    },
+    "dpc-2-weu": {
+      "name": "Dota Pro Circuit '21/22: Season 2 - Western Europe",
+      "tier": null,
+      "kind": "mixed",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22",
+      "aliases": [
+        "DPC WEU 2021/2022 Tour 2"
+      ],
+      "parts": [
+        "dpc-2-weu-div1",
+        "dpc-2-weu-div2",
+        "dpc-2-weu-closed-qualifier",
+        "dpc-2-weu-open-qualifier-1",
+        "dpc-2-weu-open-qualifier-2"
+      ]
+    },
+    "dpc-2-na-div1": {
+      "name": "DPC NA 2021/2022 Tour 2: Division I",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/2/North_America/Division_I",
+      "aliases": [
+        "DPC21/22: S2 - NA Div1",
+        "Dota Pro Circuit '21/22: Season 2 - North America - Division I",
+        "DPC NA 2021/2022 Tour 2: Division I (ESL One Spring 2022)"
+      ]
+    },
+    "dpc-2-na-div2": {
+      "name": "DPC NA 2021/2022 Tour 2: Division II",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/2/North_America/Division_II",
+      "aliases": [
+        "DPC21/22: S2 - NA Div2",
+        "Dota Pro Circuit '21/22: Season 2 - North America - Division II",
+        "DPC NA 2021/2022 Tour 2: Division II (ESL One Spring 2022)"
+      ]
+    },
+    "dpc-2-na-closed-qualifier": {
+      "name": "DPC NA 2021/2022 Tour 2: Closed Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2022#:~:text=DPC%20NA%202021%2F2022%20Tour%202%3A%20Closed%20Qualifier",
+      "aliases": []
+    },
+    "dpc-2-na-decider-tournament": {
+      "name": "DPC NA 2021/2022 Tour 2: Decider Tournament",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/2/North_America/Decider_Tournament",
+      "aliases": []
+    },
+    "dpc-2-na-open-qualifier-1": {
+      "name": "DPC NA 2021/2022 Tour 2: Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2022#:~:text=DPC%20NA%202021%2F2022%20Tour%202%3A%20Open%20Qualifier%20%231",
+      "aliases": []
+    },
+    "dpc-2-na-open-qualifier-2": {
+      "name": "DPC NA 2021/2022 Tour 2: Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2022#:~:text=DPC%20NA%202021%2F2022%20Tour%202%3A%20Open%20Qualifier%20%232",
+      "aliases": []
+    },
+    "dpc-2-na": {
+      "name": "Dota Pro Circuit '21/22: Season 2 - North America",
+      "tier": null,
+      "kind": "mixed",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22",
+      "aliases": [
+        "DPC NA 2021/2022 Tour 2"
+      ],
+      "parts": [
+        "dpc-2-na-div1",
+        "dpc-2-na-div2",
+        "dpc-2-na-closed-qualifier",
+        "dpc-2-na-decider-tournament",
+        "dpc-2-na-open-qualifier-1",
+        "dpc-2-na-open-qualifier-2"
+      ]
+    },
+    "dpc-2-sea-div1": {
+      "name": "DPC SEA 2021/2022 Tour 2: Division I",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/2/Southeast_Asia/Division_I",
+      "aliases": [
+        "DPC21/22: S2 - SEA Div1",
+        "Dota Pro Circuit '21/22: Season 2 - Southeast Asia - Division I"
+      ]
+    },
+    "dpc-2-sea-div2": {
+      "name": "DPC SEA 2021/2022 Tour 2: Division II",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/2/Southeast_Asia/Division_II",
+      "aliases": [
+        "DPC21/22: S2 - SEA Div2",
+        "Dota Pro Circuit '21/22: Season 2 - Southeast Asia - Division II"
+      ]
+    },
+    "dpc-2-sea-closed-qualifier": {
+      "name": "DPC SEA 2021/2022 Tour 2: Closed Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2022#:~:text=DPC%20SEA%202021%2F2022%20Tour%202%3A%20Closed%20Qualifier",
+      "aliases": []
+    },
+    "dpc-2-sea-open-qualifier-1": {
+      "name": "DPC SEA 2021/2022 Tour 2: Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2022#:~:text=DPC%20SEA%202021%2F2022%20Tour%202%3A%20Open%20Qualifier%20%231",
+      "aliases": []
+    },
+    "dpc-2-sea-open-qualifier-2": {
+      "name": "DPC SEA 2021/2022 Tour 2: Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2022#:~:text=DPC%20SEA%202021%2F2022%20Tour%202%3A%20Open%20Qualifier%20%232",
+      "aliases": []
+    },
+    "dpc-2-sea": {
+      "name": "Dota Pro Circuit '21/22: Season 2 - Southeast Asia",
+      "tier": null,
+      "kind": "mixed",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22",
+      "aliases": [
+        "DPC SEA 2021/2022 Tour 2"
+      ],
+      "parts": [
+        "dpc-2-sea-div1",
+        "dpc-2-sea-div2",
+        "dpc-2-sea-closed-qualifier",
+        "dpc-2-sea-open-qualifier-1",
+        "dpc-2-sea-open-qualifier-2"
+      ]
+    },
+    "dpc-2-eeu-div1": {
+      "name": "DPC EEU 2021/2022 Tour 2: Division I Playoffs",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/2/Eastern_Europe/Division_I",
+      "aliases": [
+        "DPC21/22: S2 - EEU Div1",
+        "Dota Pro Circuit '21/22: Season 2 - Eastern Europe - Division I"
+      ]
+    },
+    "dpc-2-eeu-div2": {
+      "name": "DPC EEU 2021/2022 Tour 2: Division II Playoffs",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/2/Eastern_Europe/Division_II",
+      "aliases": [
+        "DPC21/22: S2 - EEU Div2",
+        "Dota Pro Circuit '21/22: Season 2 - Eastern Europe - Division II"
+      ]
+    },
+    "dpc-2-eeu-closed-qualifier": {
+      "name": "DPC EEU 2021/2022 Tour 2: Closed Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2022#:~:text=DPC%20EEU%202021%2F2022%20Tour%202%3A%20Closed%20Qualifier",
+      "aliases": []
+    },
+    "dpc-2-eeu-open-qualifier": {
+      "name": "DPC EEU 2021/2022 Tour 2: Open Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2022#:~:text=DPC%20EEU%202021%2F2022%20Tour%202%3A%20Open%20Qualifier",
+      "aliases": []
+    },
+    "dpc-2-eeu": {
+      "name": "Dota Pro Circuit '21/22: Season 2 - Eastern Europe",
+      "tier": null,
+      "kind": "mixed",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22",
+      "aliases": [
+        "DPC EEU 2021/2022 Tour 2"
+      ],
+      "parts": [
+        "dpc-2-eeu-div1",
+        "dpc-2-eeu-div2",
+        "dpc-2-eeu-closed-qualifier",
+        "dpc-2-eeu-open-qualifier"
+      ]
+    },
+    "dpc-2-sa-div1": {
+      "name": "DPC SA 2021/2022 Tour 2: Division I",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/2/South_America/Division_I",
+      "aliases": [
+        "DPC21/22: S2 - SA Div1",
+        "Dota Pro Circuit '21/22: Season 2 - South America - Division I"
+      ]
+    },
+    "dpc-2-sa-div2": {
+      "name": "DPC SA 2021/2022 Tour 2: Division II",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Tier_3_Tournaments/2022#:~:text=DPC%20SA%202021%2F2022%20Tour%202%3A%20Division%20II",
+      "aliases": [
+        "DPC21/22: S2 - SA Div2",
+        "Dota Pro Circuit '21/22: Season 2 - South America - Division II"
+      ]
+    },
+    "dpc-2-sa-closed-qualifier": {
+      "name": "DPC SA 2021/2022 Tour 2: Closed Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2022#:~:text=DPC%20SA%202021%2F2022%20Tour%202%3A%20Closed%20Qualifier",
+      "aliases": []
+    },
+    "dpc-2-sa-open-qualifier-1": {
+      "name": "DPC SA 2021/2022 Tour 2: Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2022#:~:text=DPC%20SA%202021%2F2022%20Tour%202%3A%20Open%20Qualifier%20%231",
+      "aliases": []
+    },
+    "dpc-2-sa-open-qualifier-2": {
+      "name": "DPC SA 2021/2022 Tour 2: Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2022#:~:text=DPC%20SA%202021%2F2022%20Tour%202%3A%20Open%20Qualifier%20%232",
+      "aliases": []
+    },
+    "dpc-2-sa": {
+      "name": "Dota Pro Circuit '21/22: Season 2 - South America",
+      "tier": null,
+      "kind": "mixed",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22",
+      "aliases": [
+        "DPC SA 2021/2022 Tour 2"
+      ],
+      "parts": [
+        "dpc-2-sa-div1",
+        "dpc-2-sa-div2",
+        "dpc-2-sa-closed-qualifier",
+        "dpc-2-sa-open-qualifier-1",
+        "dpc-2-sa-open-qualifier-2"
+      ]
+    },
+    "dpc-2-cn-div1": {
+      "name": "DPC CN 2021/2022 Tour 2: Division I",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/2/China/Division_I",
+      "aliases": [
+        "DPC21/22: S2 - CN Div1",
+        "Dota Pro Circuit '21/22: Season 2 - China - Division I",
+        "DPC CN 2021/2022 Tour 2: Division I (中国联赛S级)"
+      ]
+    },
+    "dpc-2-cn-div2": {
+      "name": "DPC CN 2021/2022 Tour 2: Division II",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Tier_3_Tournaments/2022#:~:text=DPC%20CN%202021%2F2022%20Tour%202%3A%20Division%20II",
+      "aliases": [
+        "DPC21/22: S2 - CN Div2",
+        "Dota Pro Circuit '21/22: Season 2 - China - Division II"
+      ]
+    },
+    "dpc-2-cn-regional-final": {
+      "name": "DPC CN 2021/2022 Tour 2: Regional Final",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/2/China/Regional_Final",
+      "aliases": []
+    },
+    "dpc-2-cn-open-qualifier": {
+      "name": "DPC CN 2021/2022 Tour 2: Open Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2022#:~:text=DPC%20CN%202021%2F2022%20Tour%202%3A%20Open%20Qualifier",
+      "aliases": []
+    },
+    "dpc-2-cn": {
+      "name": "Dota Pro Circuit '21/22: Season 2 - China",
+      "tier": null,
+      "kind": "mixed",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22",
+      "aliases": [
+        "DPC CN 2021/2022 Tour 2"
+      ],
+      "parts": [
+        "dpc-2-cn-div1",
+        "dpc-2-cn-div2",
+        "dpc-2-cn-regional-final",
+        "dpc-2-cn-open-qualifier"
+      ]
+    },
+    "qh-sports-4": {
+      "name": "QH Sports Dota Series 4",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/QH_Sports/Dota_Series/4",
+      "aliases": []
+    },
+    "d2cl-8": {
+      "name": "Dota 2 Champions League Season 8",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Epic_Esports_Events/Dota_2_Champions_League/8",
+      "aliases": [
+        "Dota 2 Champions League 2022 Season 2"
+      ],
+      "parts": [
+        "d2cl-8-open-qualifier-1"
+      ]
+    },
+    "pnxbet-sea-4": {
+      "name": "PNXBET Invitationals Southeast Asia Season 4",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/PNXBET_Invitationals/Southeast_Asia/4",
+      "aliases": [
+        "PNXBET Invitationals SEA Season 4"
+      ]
+    },
+    "apu-league-4": {
+      "name": "Claro Gaming Apu League Sunset Series",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Claro_Gaming_Apu_League/4",
+      "aliases": [
+        "Claro Gaming Apu League Season 4"
+      ]
+    },
+    "royal-jelly-sea": {
+      "name": "Royal Jelly Covenant: SEA",
+      "tier": 4,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Royal_Jelly_Covenant/SEA",
+      "aliases": [
+        "Royal Jelly Covenant: Southeast Asia"
+      ]
+    },
+    "royal-jelly-na": {
+      "name": "Royal Jelly Covenant: NA",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Tier_3_Tournaments/2022#:~:text=Royal%20Jelly%20Covenant%3A%20NA",
+      "aliases": [
+        "Royal Jelly Covenant: North America"
+      ]
+    },
+    "royal-jelly-latam": {
+      "name": "Royal Jelly Covenant: LATAM",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Tier_3_Tournaments/2022#:~:text=Royal%20Jelly%20Covenant%3A%20LATAM",
+      "aliases": [
+        "Royal Jelly Covenant: South America"
+      ]
+    },
+    "royal-jelly-covenant": {
+      "name": "Royal Jelly Covenant",
+      "tier": null,
+      "kind": "mixed",
+      "source": "https://liquipedia.net/dota2/Community_Gaming",
+      "aliases": [],
+      "parts": [
+        "royal-jelly-sea",
+        "royal-jelly-na",
+        "royal-jelly-latam"
+      ]
+    },
+    "bts-10-southeast-asia": {
+      "name": "BTS Pro Series Season 10: Southeast Asia",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/BTS/Pro_Series/10/Southeast_Asia",
+      "aliases": []
+    },
+    "bts-10-americas": {
+      "name": "BTS Pro Series Season 10: Americas",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/BTS/Pro_Series/10/Americas",
+      "aliases": []
+    },
+    "bts-pro-series-10": {
+      "name": "BTS Pro Series Season 10",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Tier_2_Tournaments/2020-2023#:~:text=BTS%20Pro%20Series%20Season%2010",
+      "aliases": [],
+      "parts": [
+        "bts-10-southeast-asia",
+        "bts-10-americas"
+      ]
+    },
+    "gamers-galaxy-dubai-2022": {
+      "name": "GAMERS GALAXY: Invitational Series Dubai 2022",
+      "tier": 1,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/GAMERS_GALAXY/Invitational_Series/Dubai/2022",
+      "aliases": [
+        "Gamers Galaxy Invitational"
+      ]
+    },
+    "oceanic-dota-championships": {
+      "name": "Oceanic Esports Dota Championships",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Oceanic_Esports/Dota_Championships/1",
+      "aliases": []
+    },
+    "oga-dota-pit-6-china": {
+      "name": "OGA Dota PIT Season 6: China",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_PIT/6/China",
+      "aliases": [
+        "OGA Dota PIT Season 6"
+      ]
+    },
+    "dpc-1-eeu-div1": {
+      "name": "DPC EEU 2021/2022 Tour 1: Division I",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/Eastern_Europe/Division_I",
+      "aliases": [
+        "DPC21/22: S1 - EEU Div1",
+        "Dota Pro Circuit '21/22: Season 1 - Eastern Europe - Division I"
+      ]
+    },
+    "dpc-1-eeu-div2": {
+      "name": "DPC EEU 2021/2022 Tour 1: Division II",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/Eastern_Europe/Division_II",
+      "aliases": [
+        "DPC21/22: S1 - EEU Div2",
+        "Dota Pro Circuit '21/22: Season 1 - Eastern Europe - Division II"
+      ]
+    },
+    "dpc-1-eeu-regional-final": {
+      "name": "DPC EEU 2021/2022 Tour 1: Regional Final",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/Eastern_Europe/Regional_Final",
+      "aliases": []
+    },
+    "dpc-1-eeu-open-qualifier-1": {
+      "name": "DPC EEU 2021/2022 Tour 1: Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2021#:~:text=DPC%20EEU%202021%2F2022%20Tour%201%3A%20Open%20Qualifier%20%231",
+      "aliases": []
+    },
+    "dpc-1-eeu-open-qualifier-2": {
+      "name": "DPC EEU 2021/2022 Tour 1: Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2021#:~:text=DPC%20EEU%202021%2F2022%20Tour%201%3A%20Open%20Qualifier%20%232",
+      "aliases": []
+    },
+    "dpc-1-eeu": {
+      "name": "Dota Pro Circuit '21/22: Season 1 - Eastern Europe",
+      "tier": null,
+      "kind": "mixed",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22",
+      "aliases": [
+        "DPC EEU 2021/2022 Tour 1"
+      ],
+      "parts": [
+        "dpc-1-eeu-div1",
+        "dpc-1-eeu-div2",
+        "dpc-1-eeu-regional-final",
+        "dpc-1-eeu-open-qualifier-1",
+        "dpc-1-eeu-open-qualifier-2"
+      ]
+    },
+    "dpc-1-cn-div1": {
+      "name": "DPC CN 2021/2022 Tour 1: Division I",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/China/Division_I",
+      "aliases": [
+        "DPC21/22: S1 - CN Div1",
+        "Dota Pro Circuit '21/22: Season 1 - China - Division I",
+        "DPC CN 2021/2022 Tour 1: Division I (中国联赛S级)"
+      ]
+    },
+    "dpc-1-cn-div2": {
+      "name": "DPC CN 2021/2022 Tour 1: Division II",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/China/Division_II",
+      "aliases": [
+        "DPC21/22: S1 - CN Div2",
+        "Dota Pro Circuit '21/22: Season 1 - China - Division II",
+        "DPC CN 2021/2022 Tour 1: Division II (中国联赛A级)"
+      ]
+    },
+    "dpc-1-cn-regional-final": {
+      "name": "DPC CN 2021/2022 Tour 1: Regional Final",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/China/Regional_Final",
+      "aliases": []
+    },
+    "dpc-1-cn-open-qualifier": {
+      "name": "DPC CN 2021/2022 Tour 1: Open Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2021#:~:text=DPC%20CN%202021%2F2022%20Tour%201%3A%20Open%20Qualifier",
+      "aliases": []
+    },
+    "dpc-1-cn": {
+      "name": "Dota Pro Circuit '21/22: Season 1 - China",
+      "tier": null,
+      "kind": "mixed",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22",
+      "aliases": [
+        "DPC CN 2021/2022 Tour 1"
+      ],
+      "parts": [
+        "dpc-1-cn-div1",
+        "dpc-1-cn-div2",
+        "dpc-1-cn-regional-final",
+        "dpc-1-cn-open-qualifier"
+      ]
+    },
+    "dpc-1-na-div1": {
+      "name": "DPC NA 2021/2022 Tour 1: Division I",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/North_America/Division_I",
+      "aliases": [
+        "DPC21/22: S1 - NA Div1",
+        "Dota Pro Circuit '21/22: Season 1 - North America - Division I",
+        "DPC NA 2021/2022 Tour 1: Division I (ESL One Winter 2021)"
+      ]
+    },
+    "dpc-1-na-div2": {
+      "name": "DPC NA 2021/2022 Tour 1: Division II",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/North_America/Division_II",
+      "aliases": [
+        "DPC21/22: S1 - NA Div2",
+        "Dota Pro Circuit '21/22: Season 1 - North America - Division II",
+        "DPC NA 2021/2022 Tour 1: Division II (ESL One Winter 2021)"
+      ]
+    },
+    "dpc-1-na-regional-final": {
+      "name": "DPC NA 2021/2022 Tour 1: Regional Final",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Tier_2_Tournaments/2020-2023#:~:text=DPC%20NA%202021%2F2022%20Tour%201%3A%20Regional%20Final",
+      "aliases": []
+    },
+    "dpc-1-na-closed-qualifier": {
+      "name": "DPC NA 2021/2022 Tour 1: Closed Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2021#:~:text=DPC%20NA%202021%2F2022%20Tour%201%3A%20Closed%20Qualifier",
+      "aliases": []
+    },
+    "dpc-1-na-open-qualifier-1": {
+      "name": "DPC NA 2021/2022 Tour 1: Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2021#:~:text=DPC%20NA%202021%2F2022%20Tour%201%3A%20Open%20Qualifier%20%231",
+      "aliases": []
+    },
+    "dpc-1-na-open-qualifier-2": {
+      "name": "DPC NA 2021/2022 Tour 1: Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2021#:~:text=DPC%20NA%202021%2F2022%20Tour%201%3A%20Open%20Qualifier%20%232",
+      "aliases": []
+    },
+    "dpc-1-na": {
+      "name": "Dota Pro Circuit '21/22: Season 1 - North America",
+      "tier": null,
+      "kind": "mixed",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22",
+      "aliases": [
+        "DPC NA 2021/2022 Tour 1"
+      ],
+      "parts": [
+        "dpc-1-na-div1",
+        "dpc-1-na-div2",
+        "dpc-1-na-regional-final",
+        "dpc-1-na-closed-qualifier",
+        "dpc-1-na-open-qualifier-1",
+        "dpc-1-na-open-qualifier-2"
+      ]
+    },
+    "leyu-new-year-holy-war": {
+      "name": "LeYu NewYearHolyWar",
+      "tier": null,
+      "kind": "unknown",
+      "source": null,
+      "aliases": []
+    },
+    "d2cl-7": {
+      "name": "Dota 2 Champions League Season 7",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Epic_Esports_Events/Dota_2_Champions_League/7",
+      "aliases": [
+        "Dota 2 Champions League 2022 Season 1"
+      ],
+      "parts": [
+        "d2cl-7-open-qualifier"
+      ]
+    },
+    "dpc-1-sea-div1": {
+      "name": "DPC SEA 2021/2022 Tour 1: Division I",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/Southeast_Asia/Division_I",
+      "aliases": [
+        "DPC21/22: S1 - SEA Div1",
+        "Dota Pro Circuit '21/22: Season 1 - Southeast Asia - Division I"
+      ]
+    },
+    "dpc-1-sea-div2": {
+      "name": "DPC SEA 2021/2022 Tour 1: Division II",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/Southeast_Asia/Division_II",
+      "aliases": [
+        "DPC21/22: S1 - SEA Div2",
+        "Dota Pro Circuit '21/22: Season 1 - Southeast Asia - Division II"
+      ]
+    },
+    "dpc-1-sea-regional-final": {
+      "name": "DPC SEA 2021/2022 Tour 1: Regional Final",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/Southeast_Asia/Regional_Final",
+      "aliases": []
+    },
+    "dpc-1-sea-closed-qualifier": {
+      "name": "DPC SEA 2021/2022 Tour 1: Closed Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2021#:~:text=DPC%20SEA%202021%2F2022%20Tour%201%3A%20Closed%20Qualifier",
+      "aliases": []
+    },
+    "dpc-1-sea-open-qualifier-1": {
+      "name": "DPC SEA 2021/2022 Tour 1: Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2021#:~:text=DPC%20SEA%202021%2F2022%20Tour%201%3A%20Open%20Qualifier%20%231",
+      "aliases": []
+    },
+    "dpc-1-sea-open-qualifier-2": {
+      "name": "DPC SEA 2021/2022 Tour 1: Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2021#:~:text=DPC%20SEA%202021%2F2022%20Tour%201%3A%20Open%20Qualifier%20%232",
+      "aliases": []
+    },
+    "dpc-1-sea": {
+      "name": "Dota Pro Circuit '21/22: Season 1 - Southeast Asia",
+      "tier": null,
+      "kind": "mixed",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22",
+      "aliases": [
+        "DPC SEA 2021/2022 Tour 1"
+      ],
+      "parts": [
+        "dpc-1-sea-div1",
+        "dpc-1-sea-div2",
+        "dpc-1-sea-regional-final",
+        "dpc-1-sea-closed-qualifier",
+        "dpc-1-sea-open-qualifier-1",
+        "dpc-1-sea-open-qualifier-2"
+      ]
+    },
+    "dpc-1-sa-div1": {
+      "name": "DPC SA 2021/2022 Tour 1: Division I",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Tier_2_Tournaments/2020-2023#:~:text=DPC%20SA%202021%2F2022%20Tour%201%3A%20Division%20I",
+      "aliases": [
+        "DPC21/22: S1 - SA Div1",
+        "Dota Pro Circuit '21/22: Season 1 - South America - Division I"
+      ]
+    },
+    "dpc-1-sa-div2": {
+      "name": "DPC SA 2021/2022 Tour 1: Division II",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/South_America/Division_II",
+      "aliases": [
+        "DPC21/22: S1 - SA Div2",
+        "Dota Pro Circuit '21/22: Season 1 - South America - Division II"
+      ]
+    },
+    "dpc-1-sa-regional-final": {
+      "name": "DPC SA 2021/2022 Tour 1: Regional Final",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/South_America/Regional_Final",
+      "aliases": []
+    },
+    "dpc-1-sa-closed-qualifier": {
+      "name": "DPC SA 2021/2022 Tour 1: Closed Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2021#:~:text=DPC%20SA%202021%2F2022%20Tour%201%3A%20Closed%20Qualifier",
+      "aliases": []
+    },
+    "dpc-1-sa-open-qualifier-1": {
+      "name": "DPC SA 2021/2022 Tour 1: Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2021#:~:text=DPC%20SA%202021%2F2022%20Tour%201%3A%20Open%20Qualifier%20%231",
+      "aliases": []
+    },
+    "dpc-1-sa-open-qualifier-2": {
+      "name": "DPC SA 2021/2022 Tour 1: Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2021#:~:text=DPC%20SA%202021%2F2022%20Tour%201%3A%20Open%20Qualifier%20%232",
+      "aliases": []
+    },
+    "dpc-1-sa": {
+      "name": "Dota Pro Circuit '21/22: Season 1 - South America",
+      "tier": null,
+      "kind": "mixed",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22",
+      "aliases": [
+        "DPC SA 2021/2022 Tour 1"
+      ],
+      "parts": [
+        "dpc-1-sa-div1",
+        "dpc-1-sa-div2",
+        "dpc-1-sa-regional-final",
+        "dpc-1-sa-closed-qualifier",
+        "dpc-1-sa-open-qualifier-1",
+        "dpc-1-sa-open-qualifier-2"
+      ]
+    },
+    "dpc-1-weu-div1": {
+      "name": "DPC WEU 2021/2022 Tour 1: Division I",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/Western_Europe/Division_I",
+      "aliases": [
+        "DPC21/22: S1 - WEU Div1",
+        "Dota Pro Circuit '21/22: Season 1 - Western Europe - Division I",
+        "DPC WEU 2021/2022 Tour 1: Division I (DreamLeague Season 16)"
+      ]
+    },
+    "dpc-1-weu-div2": {
+      "name": "DPC WEU 2021/2022 Tour 1: Division II",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/Western_Europe/Division_II",
+      "aliases": [
+        "DPC21/22: S1 - WEU Div2",
+        "Dota Pro Circuit '21/22: Season 1 - Western Europe - Division II",
+        "DPC WEU 2021/2022 Tour 1: Division II (DreamLeague Season 16)"
+      ]
+    },
+    "dpc-1-weu-regional-final": {
+      "name": "DPC WEU 2021/2022 Tour 1: Regional Final",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/Western_Europe/Regional_Final",
+      "aliases": []
+    },
+    "dpc-1-weu-closed-qualifier": {
+      "name": "DPC WEU 2021/2022 Tour 1: Closed Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/Western_Europe/Closed_Qualifier",
+      "aliases": []
+    },
+    "dpc-1-weu-open-qualifier-1": {
+      "name": "DPC WEU 2021/2022 Tour 1: Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22/1/Western_Europe/Open_Qualifier/1",
+      "aliases": []
+    },
+    "dpc-1-weu-open-qualifier-2": {
+      "name": "DPC WEU 2021/2022 Tour 1: Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2021#:~:text=DPC%20WEU%202021%2F2022%20Tour%201%3A%20Open%20Qualifier%20%232",
+      "aliases": []
+    },
+    "dpc-1-weu": {
+      "name": "Dota Pro Circuit '21/22: Season 1 - Western Europe",
+      "tier": null,
+      "kind": "mixed",
+      "source": "https://liquipedia.net/dota2/Dota_Pro_Circuit/2021-22",
+      "aliases": [
+        "DPC WEU 2021/2022 Tour 1"
+      ],
+      "parts": [
+        "dpc-1-weu-div1",
+        "dpc-1-weu-div2",
+        "dpc-1-weu-regional-final",
+        "dpc-1-weu-closed-qualifier",
+        "dpc-1-weu-open-qualifier-1",
+        "dpc-1-weu-open-qualifier-2"
+      ]
+    },
+    "apu-league-3": {
+      "name": "Claro Gaming Apu League Season 3",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Claro_Gaming_Apu_League/3",
+      "aliases": []
+    },
+    "bitsler-cup": {
+      "name": "Bitsler Cup",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Tier_3_Tournaments/2022#:~:text=Bitsler%20Cup",
+      "aliases": []
+    },
+    "qh-sports-3": {
+      "name": "QH Sports Dota Series 3",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/QH_Sports/Dota_Series/3",
+      "aliases": []
+    },
+    "intel-world-open-beijing": {
+      "name": "Intel World Open Beijing",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Tier_2_Tournaments/2020-2023#:~:text=Intel%20World%20Open%20Beijing",
+      "aliases": [
+        "Intel World Open Beijing 2021"
+      ],
+      "parts": [
+        "intel-beijing-closed-qualifier"
+      ]
+    },
+    "asia-new-star-cup-2": {
+      "name": "Asia New Star Cup Season 2",
+      "tier": null,
+      "kind": "unknown",
+      "source": null,
+      "aliases": []
+    },
+    "d2cl-6": {
+      "name": "Dota 2 Champions League Season 6",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Epic_Esports_Events/Dota_2_Champions_League/6",
+      "aliases": [
+        "Dota 2 Champions League 2021 Season 6"
+      ],
+      "parts": [
+        "d2cl-6-open-qualifier"
+      ]
+    },
+    "asia-new-star-cup": {
+      "name": "Asia New Star Cup",
+      "tier": null,
+      "kind": "unknown",
+      "source": null,
+      "aliases": []
+    },
+    "moon-studio-snow-league": {
+      "name": "Moon Studio Snow League",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Tier_3_Tournaments/2021#:~:text=Moon%20Studio%20Snow%20League",
+      "aliases": [
+        "Snow League"
+      ]
+    },
+    "d2cl-6-open-qualifier": {
+      "name": "Dota 2 Champions League Season 6 Open Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Epic_Esports_Events/Dota_2_Champions_League/6/Open_Qualifier",
+      "aliases": []
+    },
+    "d2cl-7-open-qualifier": {
+      "name": "Dota 2 Champions League Season 7 Open Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Epic_Esports_Events/Dota_2_Champions_League/7/Open_Qualifier",
+      "aliases": []
+    },
+    "d2cl-8-open-qualifier-1": {
+      "name": "Dota 2 Champions League Season 8 Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Epic_Esports_Events/Dota_2_Champions_League/8/Open_Qualifier_1",
+      "aliases": []
+    },
+    "intel-beijing-closed-qualifier": {
+      "name": "Intel World Open Beijing: Closed Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2021#:~:text=Intel%20World%20Open%20Beijing%3A%20Closed%20Qualifier",
+      "aliases": []
+    },
+    "ti9": {
+      "name": "The International 2019",
+      "tier": 1,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/The_International/2019",
+      "aliases": [
+        "TI9",
+        "The International 9",
+        "The International 2019 - Dota 2"
+      ]
+    },
+    "ti9-qualifier-southeast-asia": {
+      "name": "The International 2019: Southeast Asia Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/Southeast_Asia",
+      "aliases": [
+        "TI9 Southeast Asia Qualifier"
+      ],
+      "parts": [
+        "ti9-qualifier-southeast-asia-open-1",
+        "ti9-qualifier-southeast-asia-open-2"
+      ]
+    },
+    "ti9-qualifier-southeast-asia-open-1": {
+      "name": "The International 2019: Southeast Asia Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/Southeast_Asia/Open_Qualifier/1",
+      "aliases": [
+        "TI9 Southeast Asia Open Qualifier #1",
+        "The International 2019: SEA Open Qualifier #1"
+      ]
+    },
+    "ti9-qualifier-southeast-asia-open-2": {
+      "name": "The International 2019: Southeast Asia Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/Southeast_Asia/Open_Qualifier/2",
+      "aliases": [
+        "TI9 Southeast Asia Open Qualifier #2",
+        "The International 2019: SEA Open Qualifier #2"
+      ]
+    },
+    "ti9-qualifier-cis": {
+      "name": "The International 2019: CIS Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/CIS",
+      "aliases": [
+        "TI9 CIS Qualifier"
+      ],
+      "parts": [
+        "ti9-qualifier-cis-open-1",
+        "ti9-qualifier-cis-open-2"
+      ]
+    },
+    "ti9-qualifier-cis-open-1": {
+      "name": "The International 2019: CIS Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/CIS/Open_Qualifier/1",
+      "aliases": [
+        "TI9 CIS Open Qualifier #1"
+      ]
+    },
+    "ti9-qualifier-cis-open-2": {
+      "name": "The International 2019: CIS Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/CIS/Open_Qualifier/2",
+      "aliases": [
+        "TI9 CIS Open Qualifier #2"
+      ]
+    },
+    "ti9-qualifier-south-america": {
+      "name": "The International 2019: South America Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/South_America",
+      "aliases": [
+        "TI9 South America Qualifier"
+      ],
+      "parts": [
+        "ti9-qualifier-south-america-open-1",
+        "ti9-qualifier-south-america-open-2"
+      ]
+    },
+    "ti9-qualifier-south-america-open-1": {
+      "name": "The International 2019: South America Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/South_America/Open_Qualifier/1",
+      "aliases": [
+        "TI9 South America Open Qualifier #1"
+      ]
+    },
+    "ti9-qualifier-south-america-open-2": {
+      "name": "The International 2019: South America Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/South_America/Open_Qualifier/2",
+      "aliases": [
+        "TI9 South America Open Qualifier #2"
+      ]
+    },
+    "ti9-qualifier-china": {
+      "name": "The International 2019: China Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/China",
+      "aliases": [
+        "TI9 China Qualifier"
+      ],
+      "parts": [
+        "ti9-qualifier-china-open-1",
+        "ti9-qualifier-china-open-2"
+      ]
+    },
+    "ti9-qualifier-china-open-1": {
+      "name": "The International 2019: China Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/China/Open_Qualifier/1",
+      "aliases": [
+        "TI9 China Open Qualifier #1",
+        "The International 2019 China Open Qualifier #1"
+      ]
+    },
+    "ti9-qualifier-china-open-2": {
+      "name": "The International 2019 China Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2019#:~:text=The%20International%202019%20China%20Open%20Qualifier%20%232",
+      "aliases": [
+        "TI9 China Open Qualifier #2"
+      ]
+    },
+    "ti9-qualifier-europe": {
+      "name": "The International 2019: Europe Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/Europe",
+      "aliases": [
+        "TI9 Europe Qualifier"
+      ],
+      "parts": [
+        "ti9-qualifier-europe-open-1",
+        "ti9-qualifier-europe-open-2"
+      ]
+    },
+    "ti9-qualifier-europe-open-1": {
+      "name": "The International 2019: Europe Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/Europe/Open_Qualifier/1",
+      "aliases": [
+        "TI9 Europe Open Qualifier #1"
+      ]
+    },
+    "ti9-qualifier-europe-open-2": {
+      "name": "The International 2019: Europe Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/Europe/Open_Qualifier/2",
+      "aliases": [
+        "TI9 Europe Open Qualifier #2"
+      ]
+    },
+    "ti9-qualifier-north-america": {
+      "name": "The International 2019: North America Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/North_America",
+      "aliases": [
+        "TI9 North America Qualifier"
+      ],
+      "parts": [
+        "ti9-qualifier-north-america-open-1",
+        "ti9-qualifier-north-america-open-2"
+      ]
+    },
+    "ti9-qualifier-north-america-open-1": {
+      "name": "The International 2019: North America Open Qualifier #1",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2019/North_America/Open_Qualifier/1",
+      "aliases": [
+        "TI9 North America Open Qualifier #1"
+      ]
+    },
+    "ti9-qualifier-north-america-open-2": {
+      "name": "The International 2019: North America Open Qualifier #2",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2019#:~:text=The%20International%202019%3A%20North%20America%20Open%20Qualifier%20%232",
+      "aliases": [
+        "TI9 North America Open Qualifier #2"
+      ]
+    },
+    "ti10": {
+      "name": "The International 2021",
+      "tier": 1,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/The_International/2021",
+      "aliases": [
+        "TI10",
+        "The International 10",
+        "The International 2021 - Dota 2"
+      ]
+    },
+    "ti10-qualifier-china": {
+      "name": "The International 2021: China Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2021/China",
+      "aliases": [
+        "TI10 China Qualifier"
+      ]
+    },
+    "ti10-qualifier-western-europe": {
+      "name": "The International 2021: Western Europe Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2021/Western_Europe",
+      "aliases": [
+        "TI10 Western Europe Qualifier"
+      ]
+    },
+    "ti10-qualifier-eastern-europe": {
+      "name": "The International 2021: Eastern Europe Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2021/Eastern_Europe",
+      "aliases": [
+        "TI10 Eastern Europe Qualifier"
+      ]
+    },
+    "ti10-qualifier-south-america": {
+      "name": "The International 2021: South America Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2021/South_America",
+      "aliases": [
+        "TI10 South America Qualifier"
+      ]
+    },
+    "ti10-qualifier-southeast-asia": {
+      "name": "The International 2021: Southeast Asia Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2021/Southeast_Asia",
+      "aliases": [
+        "TI10 Southeast Asia Qualifier"
+      ]
+    },
+    "ti10-qualifier-north-america": {
+      "name": "The International 2021: North America Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/The_International/2021/North_America",
+      "aliases": [
+        "TI10 North America Qualifier"
+      ]
+    },
+    "blast-9": {
+      "name": "BLAST SLAM IX",
+      "tier": 1,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/BLAST/SLAM/9",
+      "aliases": [
+        "BLAST Slam Season 9",
+        "BLAST Slam Season 9 2026",
+        "BLAST Slam Season 9 - Dota 2",
+        "BLAST Slam 9",
+        "BLAST SLAM IX 2026"
+      ]
+    },
+    "blast-9-qualifier-europe": {
+      "name": "RES Unchained 6: BLAST SLAM IX Europe Closed Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/BLAST/SLAM/9/Europe",
+      "aliases": [
+        "BLAST Slam Season 9 Europe Qualifier",
+        "BLAST SLAM IX Europe Qualifier"
+      ]
+    },
+    "blast-9-qualifier-china": {
+      "name": "BLAST SLAM IX China Closed Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/BLAST/SLAM/9/China",
+      "aliases": [
+        "BLAST Slam Season 9 China Qualifier",
+        "BLAST SLAM IX China Qualifier"
+      ]
+    },
+    "blast-9-qualifier-southeast-asia": {
+      "name": "RES Unchained 6: BLAST SLAM IX Southeast Asia Closed Qualifier",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/BLAST/SLAM/9/Southeast_Asia",
+      "aliases": [
+        "BLAST Slam Season 9 Southeast Asia Qualifier",
+        "BLAST SLAM IX Southeast Asia Qualifier"
+      ]
+    },
+    "dreamleague-div2-series5": {
+      "name": "DreamLeague Division 2 Series 5",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/DreamLeague/Division_2/5",
+      "aliases": [
+        "DreamLeague Division 2 Series 5 2026",
+        "DreamLeague Division 2 Series 5 - Dota 2"
+      ]
+    },
+    "dreamleague-s30": {
+      "name": "DreamLeague Season 30",
+      "tier": 1,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/DreamLeague/30",
+      "aliases": [
+        "DreamLeague S30",
+        "DreamLeague Season 30 2026",
+        "DreamLeague Season 30 - Dota 2"
+      ]
+    },
+    "dreamleague-s30-qualifiers": {
+      "name": "DreamLeague Season 30 Qualifiers",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/Qualifier_Tournaments/2026#:~:text=DreamLeague%20Season%2030",
+      "aliases": [
+        "DreamLeague S30 Qualifiers",
+        "DreamLeague Season 30: Qualifiers"
+      ]
+    },
+    "epl-s41": {
+      "name": "European Pro League Season 41",
+      "tier": 3,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/European_Pro_League/41",
+      "aliases": [
+        "EPL Season 41",
+        "European Pro League Season 41 - Dota 2"
+      ]
+    },
+    "ewc-2026": {
+      "name": "Esports World Cup 2026",
+      "tier": 1,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/Esports_World_Cup/2026",
+      "aliases": [
+        "EWC 2026",
+        "Esports World Cup 2026 - Dota 2"
+      ]
+    },
+    "narodcast-premier-series-1": {
+      "name": "PREMIER SERIES",
+      "tier": 2,
+      "kind": "tournament",
+      "source": "https://liquipedia.net/dota2/NarodCast/PREMIER_SERIES/1",
+      "aliases": [
+        "PREMIER SERIES 1",
+        "NarodCast PREMIER SERIES"
+      ],
+      "parts": [
+        "narodcast-premier-series-1-play-in"
+      ]
+    },
+    "narodcast-premier-series-1-play-in": {
+      "name": "PREMIER SERIES: Play-In",
+      "tier": null,
+      "kind": "qualifier",
+      "source": "https://liquipedia.net/dota2/NarodCast/PREMIER_SERIES/1/Play-In",
+      "aliases": []
+    },
+    "league-16251": {
+      "name": "Party To Play league",
+      "tier": null,
+      "kind": "unknown",
+      "source": null,
+      "aliases": []
+    },
+    "league-18631": {
+      "name": "护鼠宝",
+      "tier": null,
+      "kind": "unknown",
+      "source": null,
+      "aliases": []
+    },
+    "league-19066": {
+      "name": "肛宝联赛-老婆杯",
+      "tier": null,
+      "kind": "unknown",
+      "source": null,
+      "aliases": []
+    }
+  },
+  "coverages": {
+    "28823": "esl-meisterschaft-2022-spring",
+    "28871": "mesa-league-s1",
+    "29015": "continent-peace",
+    "29035": "moon-kagura-2",
+    "28058": "dpc-2-weu",
+    "28090": "dpc-2-na",
+    "28102": "dpc-2-sea",
+    "28114": "dpc-2-eeu",
+    "28162": "dpc-2-sa",
+    "28174": "dpc-2-cn",
+    "29111": "qh-sports-4",
+    "28875": "d2cl-8",
+    "28759": "pnxbet-sea-4",
+    "29043": "apu-league-4",
+    "29023": "royal-jelly-covenant",
+    "28715": "bts-pro-series-10",
+    "28863": "gamers-galaxy-dubai-2022",
+    "28815": "oceanic-dota-championships",
+    "28879": "oga-dota-pit-6-china",
+    "28110": "dpc-1-eeu",
+    "28170": "dpc-1-cn",
+    "28086": "dpc-1-na",
+    "28655": "leyu-new-year-holy-war",
+    "28619": "d2cl-7",
+    "28098": "dpc-1-sea",
+    "28158": "dpc-1-sa",
+    "28054": "dpc-1-weu",
+    "28627": "apu-league-3",
+    "28527": "bitsler-cup",
+    "28467": "qh-sports-3",
+    "28360": "intel-world-open-beijing",
+    "28555": "asia-new-star-cup-2",
+    "28346": "d2cl-6",
+    "28447": "asia-new-star-cup",
+    "28290": "moon-studio-snow-league"
+  },
+  "matches": {
+    "498035": "dpc-2-sa-div2",
+    "497835": "dpc-2-na-div2",
+    "498083": "dpc-2-sa-div1",
+    "498087": "dpc-2-sa-div1",
+    "497839": "dpc-2-na-div2",
+    "499203": "continent-peace",
+    "498459": "qh-sports-4",
+    "498447": "qh-sports-4",
+    "497535": "dpc-2-cn-div2",
+    "499207": "continent-peace",
+    "498539": "moon-kagura-2",
+    "498467": "qh-sports-4",
+    "497539": "dpc-2-cn-div2",
+    "498543": "moon-kagura-2",
+    "498803": "dpc-2-sea-div2",
+    "496847": "dpc-2-sea-div2",
+    "494059": "d2cl-8",
+    "497375": "dpc-2-weu-div2",
+    "492959": "esl-meisterschaft-2022-spring",
+    "497843": "dpc-2-na-div2",
+    "493059": "esl-meisterschaft-2022-spring",
+    "498039": "dpc-2-sa-div2",
+    "499211": "continent-peace",
+    "498439": "qh-sports-4",
+    "497287": "dpc-2-weu-div1",
+    "493263": "mesa-league-s1",
+    "498535": "moon-kagura-2",
+    "497487": "dpc-2-cn-div1",
+    "498455": "qh-sports-4",
+    "498451": "qh-sports-4",
+    "493259": "mesa-league-s1",
+    "497447": "dpc-2-cn-div1",
+    "498531": "moon-kagura-2",
+    "498443": "qh-sports-4",
+    "497531": "dpc-2-cn-div2",
+    "499195": "continent-peace",
+    "499191": "continent-peace",
+    "497759": "dpc-2-na-div1",
+    "497755": "dpc-2-na-div1",
+    "498031": "dpc-2-sa-div2",
+    "497283": "dpc-2-weu-div1",
+    "498503": "moon-kagura-2",
+    "496775": "dpc-2-sea-div1",
+    "493255": "mesa-league-s1",
+    "499187": "continent-peace",
+    "498431": "qh-sports-4",
+    "497371": "dpc-2-weu-div2",
+    "498527": "moon-kagura-2"
+  },
+  "leagues": {
+    "10749": "ti9",
+    "13256": "ti10",
+    "20208": "blast-9",
+    "20511": "dreamleague-div2-series5",
+    "20359": "dreamleague-s30-qualifiers",
+    "19785": "ewc-2026",
+    "19255": "narodcast-premier-series-1",
+    "16251": "league-16251",
+    "18631": "league-18631",
+    "19066": "league-19066"
+  },
+  "events": {
+    "ti9": "ti9",
+    "ti10": "ti10",
+    "blast": "blast-9"
+  },
+  "qualifiers": {
+    "ti9": {
+      "qualifier-southeast-asia": "ti9-qualifier-southeast-asia",
+      "qualifier-cis": "ti9-qualifier-cis",
+      "qualifier-south-america": "ti9-qualifier-south-america",
+      "qualifier-china": "ti9-qualifier-china",
+      "qualifier-europe": "ti9-qualifier-europe",
+      "qualifier-north-america": "ti9-qualifier-north-america"
+    },
+    "ti10": {
+      "qualifier-china": "ti10-qualifier-china",
+      "qualifier-western-europe": "ti10-qualifier-western-europe",
+      "qualifier-eastern-europe": "ti10-qualifier-eastern-europe",
+      "qualifier-south-america": "ti10-qualifier-south-america",
+      "qualifier-southeast-asia": "ti10-qualifier-southeast-asia",
+      "qualifier-north-america": "ti10-qualifier-north-america"
+    },
+    "blast": {
+      "qualifier-europe": "blast-9-qualifier-europe",
+      "qualifier-china": "blast-9-qualifier-china",
+      "qualifier-southeast-asia": "blast-9-qualifier-southeast-asia"
+    }
+  },
+  "games": {
+    "4888646940": "ti9-qualifier-southeast-asia",
+    "4888686136": "ti9-qualifier-southeast-asia",
+    "4888732113": "ti9-qualifier-southeast-asia",
+    "4888859291": "ti9-qualifier-southeast-asia",
+    "4889115579": "ti9-qualifier-southeast-asia",
+    "4889233900": "ti9-qualifier-southeast-asia",
+    "4889343439": "ti9-qualifier-southeast-asia",
+    "4889496502": "ti9-qualifier-southeast-asia",
+    "4889610539": "ti9-qualifier-southeast-asia",
+    "4888772755": "ti9-qualifier-southeast-asia",
+    "4888974952": "ti9-qualifier-southeast-asia",
+    "4888936676": "ti9-qualifier-southeast-asia",
+    "4889038294": "ti9-qualifier-southeast-asia",
+    "4889163811": "ti9-qualifier-southeast-asia",
+    "4889265404": "ti9-qualifier-southeast-asia",
+    "4889360849": "ti9-qualifier-southeast-asia",
+    "4889502467": "ti9-qualifier-southeast-asia",
+    "4891159111": "ti9-qualifier-southeast-asia",
+    "4890741448": "ti9-qualifier-southeast-asia",
+    "4890925224": "ti9-qualifier-southeast-asia",
+    "4890854408": "ti9-qualifier-southeast-asia",
+    "4890975618": "ti9-qualifier-southeast-asia",
+    "4891159360": "ti9-qualifier-southeast-asia",
+    "4890803314": "ti9-qualifier-southeast-asia",
+    "4890891138": "ti9-qualifier-southeast-asia",
+    "4891028474": "ti9-qualifier-southeast-asia",
+    "4890768096": "ti9-qualifier-southeast-asia",
+    "4891072664": "ti9-qualifier-southeast-asia",
+    "4892693972": "ti9-qualifier-southeast-asia",
+    "4892739831": "ti9-qualifier-southeast-asia",
+    "4892691160": "ti9-qualifier-southeast-asia",
+    "4892763044": "ti9-qualifier-southeast-asia",
+    "4892836621": "ti9-qualifier-southeast-asia",
+    "4892915690": "ti9-qualifier-southeast-asia",
+    "4893015943": "ti9-qualifier-southeast-asia",
+    "4893101163": "ti9-qualifier-southeast-asia",
+    "4893194768": "ti9-qualifier-southeast-asia",
+    "4893290350": "ti9-qualifier-southeast-asia",
+    "4894690855": "ti9-qualifier-southeast-asia",
+    "4894768580": "ti9-qualifier-southeast-asia",
+    "4894824244": "ti9-qualifier-southeast-asia",
+    "4894907490": "ti9-qualifier-southeast-asia",
+    "4895004631": "ti9-qualifier-southeast-asia",
+    "4895079977": "ti9-qualifier-southeast-asia",
+    "4895166789": "ti9-qualifier-southeast-asia",
+    "4895310107": "ti9-qualifier-southeast-asia",
+    "4882743749": "ti9-qualifier-southeast-asia-open-1",
+    "4882815383": "ti9-qualifier-southeast-asia-open-1",
+    "4882736350": "ti9-qualifier-southeast-asia-open-1",
+    "4882829948": "ti9-qualifier-southeast-asia-open-1",
+    "4882900036": "ti9-qualifier-southeast-asia-open-1",
+    "4882738653": "ti9-qualifier-southeast-asia-open-1",
+    "4882853028": "ti9-qualifier-southeast-asia-open-1",
+    "4882732997": "ti9-qualifier-southeast-asia-open-1",
+    "4882831889": "ti9-qualifier-southeast-asia-open-1",
+    "4882910596": "ti9-qualifier-southeast-asia-open-1",
+    "4883011278": "ti9-qualifier-southeast-asia-open-1",
+    "4883080594": "ti9-qualifier-southeast-asia-open-1",
+    "4883043675": "ti9-qualifier-southeast-asia-open-1",
+    "4883172851": "ti9-qualifier-southeast-asia-open-1",
+    "4883317366": "ti9-qualifier-southeast-asia-open-1",
+    "4883511155": "ti9-qualifier-southeast-asia-open-1",
+    "4883670715": "ti9-qualifier-southeast-asia-open-1",
+    "4883778152": "ti9-qualifier-southeast-asia-open-1",
+    "4885105352": "ti9-qualifier-southeast-asia-open-2",
+    "4885088098": "ti9-qualifier-southeast-asia-open-2",
+    "4885179230": "ti9-qualifier-southeast-asia-open-2",
+    "4885148301": "ti9-qualifier-southeast-asia-open-2",
+    "4885030848": "ti9-qualifier-southeast-asia-open-2",
+    "4885139470": "ti9-qualifier-southeast-asia-open-2",
+    "4885166401": "ti9-qualifier-southeast-asia-open-2",
+    "4885144581": "ti9-qualifier-southeast-asia-open-2",
+    "4885160239": "ti9-qualifier-southeast-asia-open-2",
+    "4885124358": "ti9-qualifier-southeast-asia-open-2",
+    "4885127693": "ti9-qualifier-southeast-asia-open-2",
+    "4885056831": "ti9-qualifier-southeast-asia-open-2",
+    "4885291709": "ti9-qualifier-southeast-asia-open-2",
+    "4885095243": "ti9-qualifier-southeast-asia-open-2",
+    "4885145469": "ti9-qualifier-southeast-asia-open-2",
+    "4885094253": "ti9-qualifier-southeast-asia-open-2",
+    "4885336409": "ti9-qualifier-southeast-asia-open-2",
+    "4885274827": "ti9-qualifier-southeast-asia-open-2",
+    "4885387480": "ti9-qualifier-southeast-asia-open-2",
+    "4885252584": "ti9-qualifier-southeast-asia-open-2",
+    "4885281030": "ti9-qualifier-southeast-asia-open-2",
+    "4885502952": "ti9-qualifier-southeast-asia-open-2",
+    "4885249274": "ti9-qualifier-southeast-asia-open-2",
+    "4886936726": "ti9-qualifier-southeast-asia-open-2",
+    "4887045403": "ti9-qualifier-southeast-asia-open-2",
+    "4887168345": "ti9-qualifier-southeast-asia-open-2",
+    "4886938847": "ti9-qualifier-southeast-asia-open-2",
+    "4887069943": "ti9-qualifier-southeast-asia-open-2",
+    "4887160242": "ti9-qualifier-southeast-asia-open-2",
+    "4886931403": "ti9-qualifier-southeast-asia-open-2",
+    "4887042471": "ti9-qualifier-southeast-asia-open-2",
+    "4886937819": "ti9-qualifier-southeast-asia-open-2",
+    "4887014275": "ti9-qualifier-southeast-asia-open-2",
+    "4887306632": "ti9-qualifier-southeast-asia-open-2",
+    "4887421542": "ti9-qualifier-southeast-asia-open-2",
+    "4887184825": "ti9-qualifier-southeast-asia-open-2",
+    "4887368113": "ti9-qualifier-southeast-asia-open-2",
+    "4887481289": "ti9-qualifier-southeast-asia-open-2",
+    "4887718500": "ti9-qualifier-southeast-asia-open-2",
+    "4887849228": "ti9-qualifier-southeast-asia-open-2",
+    "4887967665": "ti9-qualifier-southeast-asia-open-2",
+    "4889341660": "ti9-qualifier-cis",
+    "4889464422": "ti9-qualifier-cis",
+    "4889555136": "ti9-qualifier-cis",
+    "4889691529": "ti9-qualifier-cis",
+    "4889865830": "ti9-qualifier-cis",
+    "4889981518": "ti9-qualifier-cis",
+    "4890122311": "ti9-qualifier-cis",
+    "4890254708": "ti9-qualifier-cis",
+    "4890329559": "ti9-qualifier-cis",
+    "4891274138": "ti9-qualifier-cis",
+    "4891379575": "ti9-qualifier-cis",
+    "4891495610": "ti9-qualifier-cis",
+    "4891718348": "ti9-qualifier-cis",
+    "4891855782": "ti9-qualifier-cis",
+    "4892030631": "ti9-qualifier-cis",
+    "4889414157": "ti9-qualifier-cis",
+    "4889525518": "ti9-qualifier-cis",
+    "4889635707": "ti9-qualifier-cis",
+    "4889722230": "ti9-qualifier-cis",
+    "4889881001": "ti9-qualifier-cis",
+    "4889995626": "ti9-qualifier-cis",
+    "4890125358": "ti9-qualifier-cis",
+    "4890256608": "ti9-qualifier-cis",
+    "4891314538": "ti9-qualifier-cis",
+    "4891494163": "ti9-qualifier-cis",
+    "4891703894": "ti9-qualifier-cis",
+    "4891888089": "ti9-qualifier-cis",
+    "4892061752": "ti9-qualifier-cis",
+    "4893206092": "ti9-qualifier-cis",
+    "4893349765": "ti9-qualifier-cis",
+    "4893508790": "ti9-qualifier-cis",
+    "4893210050": "ti9-qualifier-cis",
+    "4893390956": "ti9-qualifier-cis",
+    "4893715379": "ti9-qualifier-cis",
+    "4893895177": "ti9-qualifier-cis",
+    "4894018484": "ti9-qualifier-cis",
+    "4894107881": "ti9-qualifier-cis",
+    "4894187671": "ti9-qualifier-cis",
+    "4894257480": "ti9-qualifier-cis",
+    "4895242023": "ti9-qualifier-cis",
+    "4895407807": "ti9-qualifier-cis",
+    "4895561660": "ti9-qualifier-cis",
+    "4895769989": "ti9-qualifier-cis",
+    "4895878753": "ti9-qualifier-cis",
+    "4895967030": "ti9-qualifier-cis",
+    "4881941242": "ti9-qualifier-cis-open-1",
+    "4881949265": "ti9-qualifier-cis-open-1",
+    "4881956423": "ti9-qualifier-cis-open-1",
+    "4881918360": "ti9-qualifier-cis-open-1",
+    "4881972835": "ti9-qualifier-cis-open-1",
+    "4881924542": "ti9-qualifier-cis-open-1",
+    "4881927805": "ti9-qualifier-cis-open-1",
+    "4881885970": "ti9-qualifier-cis-open-1",
+    "4881969020": "ti9-qualifier-cis-open-1",
+    "4881963515": "ti9-qualifier-cis-open-1",
+    "4881930370": "ti9-qualifier-cis-open-1",
+    "4881953875": "ti9-qualifier-cis-open-1",
+    "4881944101": "ti9-qualifier-cis-open-1",
+    "4881927964": "ti9-qualifier-cis-open-1",
+    "4881941104": "ti9-qualifier-cis-open-1",
+    "4881962758": "ti9-qualifier-cis-open-1",
+    "4882014619": "ti9-qualifier-cis-open-1",
+    "4882026870": "ti9-qualifier-cis-open-1",
+    "4882056580": "ti9-qualifier-cis-open-1",
+    "4881984167": "ti9-qualifier-cis-open-1",
+    "4882033937": "ti9-qualifier-cis-open-1",
+    "4882037335": "ti9-qualifier-cis-open-1",
+    "4883149734": "ti9-qualifier-cis-open-1",
+    "4882061012": "ti9-qualifier-cis-open-1",
+    "4883289974": "ti9-qualifier-cis-open-1",
+    "4883268199": "ti9-qualifier-cis-open-1",
+    "4883283916": "ti9-qualifier-cis-open-1",
+    "4883306400": "ti9-qualifier-cis-open-1",
+    "4883487925": "ti9-qualifier-cis-open-1",
+    "4883611185": "ti9-qualifier-cis-open-1",
+    "4883701737": "ti9-qualifier-cis-open-1",
+    "4883522399": "ti9-qualifier-cis-open-1",
+    "4883645281": "ti9-qualifier-cis-open-1",
+    "4883815430": "ti9-qualifier-cis-open-1",
+    "4883913574": "ti9-qualifier-cis-open-1",
+    "4886078122": "ti9-qualifier-cis-open-2",
+    "4886075315": "ti9-qualifier-cis-open-2",
+    "4886071732": "ti9-qualifier-cis-open-2",
+    "4887531439": "ti9-qualifier-cis-open-2",
+    "4887627223": "ti9-qualifier-cis-open-2",
+    "4887538505": "ti9-qualifier-cis-open-2",
+    "4887723715": "ti9-qualifier-cis-open-2",
+    "4887860327": "ti9-qualifier-cis-open-2",
+    "4887531503": "ti9-qualifier-cis-open-2",
+    "4887702279": "ti9-qualifier-cis-open-2",
+    "4887541275": "ti9-qualifier-cis-open-2",
+    "4887711180": "ti9-qualifier-cis-open-2",
+    "4887876137": "ti9-qualifier-cis-open-2",
+    "4887984314": "ti9-qualifier-cis-open-2",
+    "4888080800": "ti9-qualifier-cis-open-2",
+    "4888152402": "ti9-qualifier-cis-open-2",
+    "4888014870": "ti9-qualifier-cis-open-2",
+    "4888115821": "ti9-qualifier-cis-open-2",
+    "4890149021": "ti9-qualifier-south-america",
+    "4890198782": "ti9-qualifier-south-america",
+    "4890258781": "ti9-qualifier-south-america",
+    "4890306510": "ti9-qualifier-south-america",
+    "4890373782": "ti9-qualifier-south-america",
+    "4890404686": "ti9-qualifier-south-america",
+    "4890440666": "ti9-qualifier-south-america",
+    "4890475273": "ti9-qualifier-south-america",
+    "4890527821": "ti9-qualifier-south-america",
+    "4890534860": "ti9-qualifier-south-america",
+    "4890577856": "ti9-qualifier-south-america",
+    "4890591079": "ti9-qualifier-south-america",
+    "4890624516": "ti9-qualifier-south-america",
+    "4890640926": "ti9-qualifier-south-america",
+    "4890686040": "ti9-qualifier-south-america",
+    "4890704361": "ti9-qualifier-south-america",
+    "4890756454": "ti9-qualifier-south-america",
+    "4892157936": "ti9-qualifier-south-america",
+    "4892123079": "ti9-qualifier-south-america",
+    "4892243619": "ti9-qualifier-south-america",
+    "4892205308": "ti9-qualifier-south-america",
+    "4892339816": "ti9-qualifier-south-america",
+    "4892314675": "ti9-qualifier-south-america",
+    "4892406145": "ti9-qualifier-south-america",
+    "4892363826": "ti9-qualifier-south-america",
+    "4892465747": "ti9-qualifier-south-america",
+    "4892423570": "ti9-qualifier-south-america",
+    "4892482283": "ti9-qualifier-south-america",
+    "4894083817": "ti9-qualifier-south-america",
+    "4894186925": "ti9-qualifier-south-america",
+    "4894085062": "ti9-qualifier-south-america",
+    "4894168276": "ti9-qualifier-south-america",
+    "4894264887": "ti9-qualifier-south-america",
+    "4894322762": "ti9-qualifier-south-america",
+    "4894403418": "ti9-qualifier-south-america",
+    "4894468948": "ti9-qualifier-south-america",
+    "4894507951": "ti9-qualifier-south-america",
+    "4896040961": "ti9-qualifier-south-america",
+    "4896097089": "ti9-qualifier-south-america",
+    "4896243111": "ti9-qualifier-south-america",
+    "4896277753": "ti9-qualifier-south-america",
+    "4896322388": "ti9-qualifier-south-america",
+    "4882223925": "ti9-qualifier-south-america-open-1",
+    "4882254968": "ti9-qualifier-south-america-open-1",
+    "4882227892": "ti9-qualifier-south-america-open-1",
+    "4882247563": "ti9-qualifier-south-america-open-1",
+    "4882234311": "ti9-qualifier-south-america-open-1",
+    "4882053056": "ti9-qualifier-south-america-open-1",
+    "4882223239": "ti9-qualifier-south-america-open-1",
+    "4882224408": "ti9-qualifier-south-america-open-1",
+    "4882273966": "ti9-qualifier-south-america-open-1",
+    "4882249897": "ti9-qualifier-south-america-open-1",
+    "4882228817": "ti9-qualifier-south-america-open-1",
+    "4882245836": "ti9-qualifier-south-america-open-1",
+    "4882244740": "ti9-qualifier-south-america-open-1",
+    "4882171128": "ti9-qualifier-south-america-open-1",
+    "4882253165": "ti9-qualifier-south-america-open-1",
+    "4882229726": "ti9-qualifier-south-america-open-1",
+    "4882285117": "ti9-qualifier-south-america-open-1",
+    "4882282261": "ti9-qualifier-south-america-open-1",
+    "4882263437": "ti9-qualifier-south-america-open-1",
+    "4882267547": "ti9-qualifier-south-america-open-1",
+    "4882324437": "ti9-qualifier-south-america-open-1",
+    "4882277026": "ti9-qualifier-south-america-open-1",
+    "4882288669": "ti9-qualifier-south-america-open-1",
+    "4882298348": "ti9-qualifier-south-america-open-1",
+    "4884006877": "ti9-qualifier-south-america-open-1",
+    "4884073342": "ti9-qualifier-south-america-open-1",
+    "4884001191": "ti9-qualifier-south-america-open-1",
+    "4884071617": "ti9-qualifier-south-america-open-1",
+    "4884111546": "ti9-qualifier-south-america-open-1",
+    "4884009239": "ti9-qualifier-south-america-open-1",
+    "4884072696": "ti9-qualifier-south-america-open-1",
+    "4884164094": "ti9-qualifier-south-america-open-1",
+    "4884002098": "ti9-qualifier-south-america-open-1",
+    "4884058020": "ti9-qualifier-south-america-open-1",
+    "4884129606": "ti9-qualifier-south-america-open-1",
+    "4884157259": "ti9-qualifier-south-america-open-1",
+    "4884212243": "ti9-qualifier-south-america-open-1",
+    "4884283037": "ti9-qualifier-south-america-open-1",
+    "4884218693": "ti9-qualifier-south-america-open-1",
+    "4884270988": "ti9-qualifier-south-america-open-1",
+    "4886281206": "ti9-qualifier-south-america-open-2",
+    "4886262286": "ti9-qualifier-south-america-open-2",
+    "4886260216": "ti9-qualifier-south-america-open-2",
+    "4886238939": "ti9-qualifier-south-america-open-2",
+    "4886297753": "ti9-qualifier-south-america-open-2",
+    "4886253390": "ti9-qualifier-south-america-open-2",
+    "4886276915": "ti9-qualifier-south-america-open-2",
+    "4886263658": "ti9-qualifier-south-america-open-2",
+    "4886258659": "ti9-qualifier-south-america-open-2",
+    "4886250050": "ti9-qualifier-south-america-open-2",
+    "4886252327": "ti9-qualifier-south-america-open-2",
+    "4888259954": "ti9-qualifier-south-america-open-2",
+    "4888315598": "ti9-qualifier-south-america-open-2",
+    "4888259179": "ti9-qualifier-south-america-open-2",
+    "4888333347": "ti9-qualifier-south-america-open-2",
+    "4888257097": "ti9-qualifier-south-america-open-2",
+    "4888311385": "ti9-qualifier-south-america-open-2",
+    "4888258973": "ti9-qualifier-south-america-open-2",
+    "4888312303": "ti9-qualifier-south-america-open-2",
+    "4888369721": "ti9-qualifier-south-america-open-2",
+    "4888401155": "ti9-qualifier-south-america-open-2",
+    "4888443068": "ti9-qualifier-south-america-open-2",
+    "4888437310": "ti9-qualifier-south-america-open-2",
+    "4888465842": "ti9-qualifier-south-america-open-2",
+    "4896489852": "ti9-qualifier-china",
+    "4896517067": "ti9-qualifier-china",
+    "4896537708": "ti9-qualifier-china",
+    "4896578554": "ti9-qualifier-china",
+    "4896604807": "ti9-qualifier-china",
+    "4898778768": "ti9-qualifier-china",
+    "4896782830": "ti9-qualifier-china",
+    "4896762736": "ti9-qualifier-china",
+    "4896666985": "ti9-qualifier-china",
+    "4896898794": "ti9-qualifier-china",
+    "4898694845": "ti9-qualifier-china",
+    "4897054383": "ti9-qualifier-china",
+    "4898441612": "ti9-qualifier-china",
+    "4898481037": "ti9-qualifier-china",
+    "4897146193": "ti9-qualifier-china",
+    "4897255057": "ti9-qualifier-china",
+    "4897289984": "ti9-qualifier-china",
+    "4898695323": "ti9-qualifier-china",
+    "4898352759": "ti9-qualifier-china",
+    "4896993477": "ti9-qualifier-china",
+    "4898433464": "ti9-qualifier-china",
+    "4898493690": "ti9-qualifier-china",
+    "4897146106": "ti9-qualifier-china",
+    "4898624985": "ti9-qualifier-china",
+    "4898620035": "ti9-qualifier-china",
+    "4896878842": "ti9-qualifier-china",
+    "4898378888": "ti9-qualifier-china",
+    "4896667427": "ti9-qualifier-china",
+    "4900279672": "ti9-qualifier-china",
+    "4900345103": "ti9-qualifier-china",
+    "4900274319": "ti9-qualifier-china",
+    "4900361701": "ti9-qualifier-china",
+    "4900437098": "ti9-qualifier-china",
+    "4900567798": "ti9-qualifier-china",
+    "4900655165": "ti9-qualifier-china",
+    "4900754747": "ti9-qualifier-china",
+    "4902354217": "ti9-qualifier-china",
+    "4902464697": "ti9-qualifier-china",
+    "4902576905": "ti9-qualifier-china",
+    "4902729928": "ti9-qualifier-china",
+    "4902837041": "ti9-qualifier-china",
+    "4902924459": "ti9-qualifier-china",
+    "4903051772": "ti9-qualifier-china",
+    "4903157391": "ti9-qualifier-china",
+    "4898874248": "ti9-qualifier-china",
+    "4898963307": "ti9-qualifier-china",
+    "4899105947": "ti9-qualifier-china",
+    "4880939271": "ti9-qualifier-china-open-1",
+    "4880934757": "ti9-qualifier-china-open-1",
+    "4880947166": "ti9-qualifier-china-open-1",
+    "4880934830": "ti9-qualifier-china-open-1",
+    "4880946266": "ti9-qualifier-china-open-1",
+    "4880935318": "ti9-qualifier-china-open-1",
+    "4880940795": "ti9-qualifier-china-open-1",
+    "4880949629": "ti9-qualifier-china-open-1",
+    "4880935516": "ti9-qualifier-china-open-1",
+    "4880941871": "ti9-qualifier-china-open-1",
+    "4880992096": "ti9-qualifier-china-open-1",
+    "4880943479": "ti9-qualifier-china-open-1",
+    "4880750867": "ti9-qualifier-china-open-1",
+    "4880940222": "ti9-qualifier-china-open-1",
+    "4880931494": "ti9-qualifier-china-open-1",
+    "4880936363": "ti9-qualifier-china-open-1",
+    "4881153284": "ti9-qualifier-china-open-1",
+    "4881146820": "ti9-qualifier-china-open-1",
+    "4881167964": "ti9-qualifier-china-open-1",
+    "4881148461": "ti9-qualifier-china-open-1",
+    "4881150003": "ti9-qualifier-china-open-1",
+    "4881144016": "ti9-qualifier-china-open-1",
+    "4881143097": "ti9-qualifier-china-open-1",
+    "4881153458": "ti9-qualifier-china-open-1",
+    "4882486636": "ti9-qualifier-china-open-1",
+    "4882562089": "ti9-qualifier-china-open-1",
+    "4882485965": "ti9-qualifier-china-open-1",
+    "4882625417": "ti9-qualifier-china-open-1",
+    "4882723285": "ti9-qualifier-china-open-1",
+    "4882493604": "ti9-qualifier-china-open-1",
+    "4882612328": "ti9-qualifier-china-open-1",
+    "4882682440": "ti9-qualifier-china-open-1",
+    "4882485335": "ti9-qualifier-china-open-1",
+    "4882570072": "ti9-qualifier-china-open-1",
+    "4882829166": "ti9-qualifier-china-open-1",
+    "4882922074": "ti9-qualifier-china-open-1",
+    "4882789261": "ti9-qualifier-china-open-1",
+    "4882871106": "ti9-qualifier-china-open-1",
+    "4884858438": "ti9-qualifier-china-open-2",
+    "4884863571": "ti9-qualifier-china-open-2",
+    "4884859716": "ti9-qualifier-china-open-2",
+    "4884875652": "ti9-qualifier-china-open-2",
+    "4884857250": "ti9-qualifier-china-open-2",
+    "4884863997": "ti9-qualifier-china-open-2",
+    "4884861185": "ti9-qualifier-china-open-2",
+    "4884866780": "ti9-qualifier-china-open-2",
+    "4884856916": "ti9-qualifier-china-open-2",
+    "4884860760": "ti9-qualifier-china-open-2",
+    "4884863909": "ti9-qualifier-china-open-2",
+    "4884872553": "ti9-qualifier-china-open-2",
+    "4884855345": "ti9-qualifier-china-open-2",
+    "4884865964": "ti9-qualifier-china-open-2",
+    "4884858051": "ti9-qualifier-china-open-2",
+    "4884861838": "ti9-qualifier-china-open-2",
+    "4885052011": "ti9-qualifier-china-open-2",
+    "4885064988": "ti9-qualifier-china-open-2",
+    "4885070452": "ti9-qualifier-china-open-2",
+    "4885068573": "ti9-qualifier-china-open-2",
+    "4885071894": "ti9-qualifier-china-open-2",
+    "4885061212": "ti9-qualifier-china-open-2",
+    "4885065337": "ti9-qualifier-china-open-2",
+    "4885057105": "ti9-qualifier-china-open-2",
+    "4886596245": "ti9-qualifier-china-open-2",
+    "4886688829": "ti9-qualifier-china-open-2",
+    "4886599046": "ti9-qualifier-china-open-2",
+    "4886737149": "ti9-qualifier-china-open-2",
+    "4886852551": "ti9-qualifier-china-open-2",
+    "4886599367": "ti9-qualifier-china-open-2",
+    "4886694745": "ti9-qualifier-china-open-2",
+    "4886594794": "ti9-qualifier-china-open-2",
+    "4886698824": "ti9-qualifier-china-open-2",
+    "4887005517": "ti9-qualifier-china-open-2",
+    "4887130915": "ti9-qualifier-china-open-2",
+    "4887240139": "ti9-qualifier-china-open-2",
+    "4886905791": "ti9-qualifier-china-open-2",
+    "4887004146": "ti9-qualifier-china-open-2",
+    "4887159574": "ti9-qualifier-china-open-2",
+    "4896998377": "ti9-qualifier-europe",
+    "4897134944": "ti9-qualifier-europe",
+    "4897297200": "ti9-qualifier-europe",
+    "4897433094": "ti9-qualifier-europe",
+    "4897617647": "ti9-qualifier-europe",
+    "4897693892": "ti9-qualifier-europe",
+    "4897787211": "ti9-qualifier-europe",
+    "4897880263": "ti9-qualifier-europe",
+    "4897970627": "ti9-qualifier-europe",
+    "4898862653": "ti9-qualifier-europe",
+    "4898997090": "ti9-qualifier-europe",
+    "4899109599": "ti9-qualifier-europe",
+    "4899237869": "ti9-qualifier-europe",
+    "4899405483": "ti9-qualifier-europe",
+    "4899564616": "ti9-qualifier-europe",
+    "4897082996": "ti9-qualifier-europe",
+    "4897243939": "ti9-qualifier-europe",
+    "4897388384": "ti9-qualifier-europe",
+    "4897538425": "ti9-qualifier-europe",
+    "4897632737": "ti9-qualifier-europe",
+    "4897749667": "ti9-qualifier-europe",
+    "4897853305": "ti9-qualifier-europe",
+    "4897942053": "ti9-qualifier-europe",
+    "4898917433": "ti9-qualifier-europe",
+    "4899031001": "ti9-qualifier-europe",
+    "4899156839": "ti9-qualifier-europe",
+    "4899277798": "ti9-qualifier-europe",
+    "4899420396": "ti9-qualifier-europe",
+    "4900882659": "ti9-qualifier-europe",
+    "4901024942": "ti9-qualifier-europe",
+    "4900878151": "ti9-qualifier-europe",
+    "4900989725": "ti9-qualifier-europe",
+    "4901159737": "ti9-qualifier-europe",
+    "4901284783": "ti9-qualifier-europe",
+    "4901403209": "ti9-qualifier-europe",
+    "4901517396": "ti9-qualifier-europe",
+    "4901646019": "ti9-qualifier-europe",
+    "4901728834": "ti9-qualifier-europe",
+    "4903091581": "ti9-qualifier-europe",
+    "4903243468": "ti9-qualifier-europe",
+    "4903441151": "ti9-qualifier-europe",
+    "4903566049": "ti9-qualifier-europe",
+    "4903679968": "ti9-qualifier-europe",
+    "4899699117": "ti9-qualifier-europe",
+    "4899779076": "ti9-qualifier-europe",
+    "4899849741": "ti9-qualifier-europe",
+    "4881958915": "ti9-qualifier-europe-open-1",
+    "4881934723": "ti9-qualifier-europe-open-1",
+    "4881945019": "ti9-qualifier-europe-open-1",
+    "4882001029": "ti9-qualifier-europe-open-1",
+    "4881983903": "ti9-qualifier-europe-open-1",
+    "4881967025": "ti9-qualifier-europe-open-1",
+    "4881943966": "ti9-qualifier-europe-open-1",
+    "4882024117": "ti9-qualifier-europe-open-1",
+    "4882105524": "ti9-qualifier-europe-open-1",
+    "4882061199": "ti9-qualifier-europe-open-1",
+    "4881974426": "ti9-qualifier-europe-open-1",
+    "4882007316": "ti9-qualifier-europe-open-1",
+    "4882010246": "ti9-qualifier-europe-open-1",
+    "4881979676": "ti9-qualifier-europe-open-1",
+    "4881925642": "ti9-qualifier-europe-open-1",
+    "4881976005": "ti9-qualifier-europe-open-1",
+    "4882029944": "ti9-qualifier-europe-open-1",
+    "4882076089": "ti9-qualifier-europe-open-1",
+    "4882044848": "ti9-qualifier-europe-open-1",
+    "4882144246": "ti9-qualifier-europe-open-1",
+    "4882067983": "ti9-qualifier-europe-open-1",
+    "4882073985": "ti9-qualifier-europe-open-1",
+    "4882052617": "ti9-qualifier-europe-open-1",
+    "4883418146": "ti9-qualifier-europe-open-1",
+    "4883557442": "ti9-qualifier-europe-open-1",
+    "4883714134": "ti9-qualifier-europe-open-1",
+    "4883411358": "ti9-qualifier-europe-open-1",
+    "4883527035": "ti9-qualifier-europe-open-1",
+    "4883638934": "ti9-qualifier-europe-open-1",
+    "4883425390": "ti9-qualifier-europe-open-1",
+    "4883547627": "ti9-qualifier-europe-open-1",
+    "4883421197": "ti9-qualifier-europe-open-1",
+    "4883510611": "ti9-qualifier-europe-open-1",
+    "4883620567": "ti9-qualifier-europe-open-1",
+    "4883843064": "ti9-qualifier-europe-open-1",
+    "4883926836": "ti9-qualifier-europe-open-1",
+    "4883999119": "ti9-qualifier-europe-open-1",
+    "4883724794": "ti9-qualifier-europe-open-1",
+    "4883799998": "ti9-qualifier-europe-open-1",
+    "4884052350": "ti9-qualifier-europe-open-1",
+    "4884109148": "ti9-qualifier-europe-open-1",
+    "4884156566": "ti9-qualifier-europe-open-1",
+    "4887665509": "ti9-qualifier-europe-open-2",
+    "4887776271": "ti9-qualifier-europe-open-2",
+    "4887655865": "ti9-qualifier-europe-open-2",
+    "4887647500": "ti9-qualifier-europe-open-2",
+    "4887674310": "ti9-qualifier-europe-open-2",
+    "4887799075": "ti9-qualifier-europe-open-2",
+    "4887928578": "ti9-qualifier-europe-open-2",
+    "4887889166": "ti9-qualifier-europe-open-2",
+    "4887993170": "ti9-qualifier-europe-open-2",
+    "4888077586": "ti9-qualifier-europe-open-2",
+    "4888029840": "ti9-qualifier-europe-open-2",
+    "4888133783": "ti9-qualifier-europe-open-2",
+    "4888262482": "ti9-qualifier-europe-open-2",
+    "4888353966": "ti9-qualifier-europe-open-2",
+    "4888420950": "ti9-qualifier-europe-open-2",
+    "4897799006": "ti9-qualifier-north-america",
+    "4897840279": "ti9-qualifier-north-america",
+    "4897909227": "ti9-qualifier-north-america",
+    "4898239550": "ti9-qualifier-north-america",
+    "4897995859": "ti9-qualifier-north-america",
+    "4899720973": "ti9-qualifier-north-america",
+    "4899925007": "ti9-qualifier-north-america",
+    "4898154051": "ti9-qualifier-north-america",
+    "4898062038": "ti9-qualifier-north-america",
+    "4900067404": "ti9-qualifier-north-america",
+    "4898079807": "ti9-qualifier-north-america",
+    "4897949339": "ti9-qualifier-north-america",
+    "4899824721": "ti9-qualifier-north-america",
+    "4899794936": "ti9-qualifier-north-america",
+    "4899910933": "ti9-qualifier-north-america",
+    "4898299070": "ti9-qualifier-north-america",
+    "4900038021": "ti9-qualifier-north-america",
+    "4899990684": "ti9-qualifier-north-america",
+    "4898190830": "ti9-qualifier-north-america",
+    "4899998031": "ti9-qualifier-north-america",
+    "4898118360": "ti9-qualifier-north-america",
+    "4898286553": "ti9-qualifier-north-america",
+    "4898142287": "ti9-qualifier-north-america",
+    "4898025525": "ti9-qualifier-north-america",
+    "4899678604": "ti9-qualifier-north-america",
+    "4899861791": "ti9-qualifier-north-america",
+    "4898232628": "ti9-qualifier-north-america",
+    "4901733286": "ti9-qualifier-north-america",
+    "4901799568": "ti9-qualifier-north-america",
+    "4901742097": "ti9-qualifier-north-america",
+    "4901835876": "ti9-qualifier-north-america",
+    "4901925673": "ti9-qualifier-north-america",
+    "4901998619": "ti9-qualifier-north-america",
+    "4902056634": "ti9-qualifier-north-america",
+    "4902122478": "ti9-qualifier-north-america",
+    "4902186317": "ti9-qualifier-north-america",
+    "4903974414": "ti9-qualifier-north-america",
+    "4904062522": "ti9-qualifier-north-america",
+    "4904171017": "ti9-qualifier-north-america",
+    "4904218149": "ti9-qualifier-north-america",
+    "4904261164": "ti9-qualifier-north-america",
+    "4904311356": "ti9-qualifier-north-america",
+    "4882211465": "ti9-qualifier-north-america-open-1",
+    "4882229675": "ti9-qualifier-north-america-open-1",
+    "4882225820": "ti9-qualifier-north-america-open-1",
+    "4882205077": "ti9-qualifier-north-america-open-1",
+    "4882217615": "ti9-qualifier-north-america-open-1",
+    "4882221162": "ti9-qualifier-north-america-open-1",
+    "4882206805": "ti9-qualifier-north-america-open-1",
+    "4882202658": "ti9-qualifier-north-america-open-1",
+    "4882218185": "ti9-qualifier-north-america-open-1",
+    "4882217955": "ti9-qualifier-north-america-open-1",
+    "4882190379": "ti9-qualifier-north-america-open-1",
+    "4882202087": "ti9-qualifier-north-america-open-1",
+    "4882204314": "ti9-qualifier-north-america-open-1",
+    "4882221577": "ti9-qualifier-north-america-open-1",
+    "4882230474": "ti9-qualifier-north-america-open-1",
+    "4882272769": "ti9-qualifier-north-america-open-1",
+    "4882255851": "ti9-qualifier-north-america-open-1",
+    "4882249876": "ti9-qualifier-north-america-open-1",
+    "4882247089": "ti9-qualifier-north-america-open-1",
+    "4882245736": "ti9-qualifier-north-america-open-1",
+    "4882239130": "ti9-qualifier-north-america-open-1",
+    "4882244713": "ti9-qualifier-north-america-open-1",
+    "4882257853": "ti9-qualifier-north-america-open-1",
+    "4884058551": "ti9-qualifier-north-america-open-1",
+    "4884093079": "ti9-qualifier-north-america-open-1",
+    "4884055844": "ti9-qualifier-north-america-open-1",
+    "4884106677": "ti9-qualifier-north-america-open-1",
+    "4884060744": "ti9-qualifier-north-america-open-1",
+    "4884100246": "ti9-qualifier-north-america-open-1",
+    "4884054420": "ti9-qualifier-north-america-open-1",
+    "4884100022": "ti9-qualifier-north-america-open-1",
+    "4884140075": "ti9-qualifier-north-america-open-1",
+    "4884159007": "ti9-qualifier-north-america-open-1",
+    "4884200348": "ti9-qualifier-north-america-open-1",
+    "4884274050": "ti9-qualifier-north-america-open-1",
+    "4884167769": "ti9-qualifier-north-america-open-1",
+    "4884202579": "ti9-qualifier-north-america-open-1",
+    "4888322370": "ti9-qualifier-north-america-open-2",
+    "4888377998": "ti9-qualifier-north-america-open-2",
+    "4888322764": "ti9-qualifier-north-america-open-2",
+    "4888384428": "ti9-qualifier-north-america-open-2",
+    "4888428576": "ti9-qualifier-north-america-open-2",
+    "4888473742": "ti9-qualifier-north-america-open-2",
+    "4888515597": "ti9-qualifier-north-america-open-2",
+    "4888333225": "ti9-qualifier-north-america-open-2",
+    "4888377972": "ti9-qualifier-north-america-open-2",
+    "4888429462": "ti9-qualifier-north-america-open-2",
+    "6077053276": "ti10-qualifier-china",
+    "6077093828": "ti10-qualifier-china",
+    "6077139580": "ti10-qualifier-china",
+    "6077183859": "ti10-qualifier-china",
+    "6077244824": "ti10-qualifier-china",
+    "6077304142": "ti10-qualifier-china",
+    "6077363253": "ti10-qualifier-china",
+    "6077441055": "ti10-qualifier-china",
+    "6077528757": "ti10-qualifier-china",
+    "6078908851": "ti10-qualifier-china",
+    "6079100944": "ti10-qualifier-china",
+    "6079209111": "ti10-qualifier-china",
+    "6078760980": "ti10-qualifier-china",
+    "6078816994": "ti10-qualifier-china",
+    "6080108469": "ti10-qualifier-china",
+    "6080181199": "ti10-qualifier-china",
+    "6080247712": "ti10-qualifier-china",
+    "6078481298": "ti10-qualifier-china",
+    "6078527166": "ti10-qualifier-china",
+    "6078576105": "ti10-qualifier-china",
+    "6078632746": "ti10-qualifier-china",
+    "6078685621": "ti10-qualifier-china",
+    "6078773128": "ti10-qualifier-china",
+    "6078833569": "ti10-qualifier-china",
+    "6078906548": "ti10-qualifier-china",
+    "6078995664": "ti10-qualifier-china",
+    "6079109141": "ti10-qualifier-china",
+    "6079903917": "ti10-qualifier-china",
+    "6079953535": "ti10-qualifier-china",
+    "6080001045": "ti10-qualifier-china",
+    "6080048932": "ti10-qualifier-china",
+    "6080339905": "ti10-qualifier-china",
+    "6080395234": "ti10-qualifier-china",
+    "6080459928": "ti10-qualifier-china",
+    "6081496014": "ti10-qualifier-china",
+    "6081547301": "ti10-qualifier-china",
+    "6081649693": "ti10-qualifier-china",
+    "6081734536": "ti10-qualifier-china",
+    "6081805157": "ti10-qualifier-china",
+    "6081888081": "ti10-qualifier-china",
+    "6077315496": "ti10-qualifier-western-europe",
+    "6077391412": "ti10-qualifier-western-europe",
+    "6077451521": "ti10-qualifier-western-europe",
+    "6077539956": "ti10-qualifier-western-europe",
+    "6077673723": "ti10-qualifier-western-europe",
+    "6077783362": "ti10-qualifier-western-europe",
+    "6077881639": "ti10-qualifier-western-europe",
+    "6077992719": "ti10-qualifier-western-europe",
+    "6078068597": "ti10-qualifier-western-europe",
+    "6078141185": "ti10-qualifier-western-europe",
+    "6078222051": "ti10-qualifier-western-europe",
+    "6079489926": "ti10-qualifier-western-europe",
+    "6079555406": "ti10-qualifier-western-europe",
+    "6079627423": "ti10-qualifier-western-europe",
+    "6079318907": "ti10-qualifier-western-europe",
+    "6079411610": "ti10-qualifier-western-europe",
+    "6080708496": "ti10-qualifier-western-europe",
+    "6080808402": "ti10-qualifier-western-europe",
+    "6077316325": "ti10-qualifier-western-europe",
+    "6077363549": "ti10-qualifier-western-europe",
+    "6077447817": "ti10-qualifier-western-europe",
+    "6077499738": "ti10-qualifier-western-europe",
+    "6078763173": "ti10-qualifier-western-europe",
+    "6078846132": "ti10-qualifier-western-europe",
+    "6078913575": "ti10-qualifier-western-europe",
+    "6078767378": "ti10-qualifier-western-europe",
+    "6078835307": "ti10-qualifier-western-europe",
+    "6079001945": "ti10-qualifier-western-europe",
+    "6079071958": "ti10-qualifier-western-europe",
+    "6079202085": "ti10-qualifier-western-europe",
+    "6078923814": "ti10-qualifier-western-europe",
+    "6079002196": "ti10-qualifier-western-europe",
+    "6079148465": "ti10-qualifier-western-europe",
+    "6079261923": "ti10-qualifier-western-europe",
+    "6079386505": "ti10-qualifier-western-europe",
+    "6079470359": "ti10-qualifier-western-europe",
+    "6079532974": "ti10-qualifier-western-europe",
+    "6079641592": "ti10-qualifier-western-europe",
+    "6080190774": "ti10-qualifier-western-europe",
+    "6080362759": "ti10-qualifier-western-europe",
+    "6080417552": "ti10-qualifier-western-europe",
+    "6080517396": "ti10-qualifier-western-europe",
+    "6080602503": "ti10-qualifier-western-europe",
+    "6080913054": "ti10-qualifier-western-europe",
+    "6081000417": "ti10-qualifier-western-europe",
+    "6081062156": "ti10-qualifier-western-europe",
+    "6081890096": "ti10-qualifier-western-europe",
+    "6081978485": "ti10-qualifier-western-europe",
+    "6082074457": "ti10-qualifier-western-europe",
+    "6082238182": "ti10-qualifier-western-europe",
+    "6082397383": "ti10-qualifier-western-europe",
+    "6082512086": "ti10-qualifier-western-europe",
+    "6082594060": "ti10-qualifier-western-europe",
+    "6082678236": "ti10-qualifier-western-europe",
+    "6054721399": "ti10-qualifier-eastern-europe",
+    "6054789053": "ti10-qualifier-eastern-europe",
+    "6054858761": "ti10-qualifier-eastern-europe",
+    "6054960498": "ti10-qualifier-eastern-europe",
+    "6055051894": "ti10-qualifier-eastern-europe",
+    "6055153086": "ti10-qualifier-eastern-europe",
+    "6055285271": "ti10-qualifier-eastern-europe",
+    "6055381507": "ti10-qualifier-eastern-europe",
+    "6055443093": "ti10-qualifier-eastern-europe",
+    "6057040170": "ti10-qualifier-eastern-europe",
+    "6057150378": "ti10-qualifier-eastern-europe",
+    "6056680187": "ti10-qualifier-eastern-europe",
+    "6056844308": "ti10-qualifier-eastern-europe",
+    "6056941914": "ti10-qualifier-eastern-europe",
+    "6058324141": "ti10-qualifier-eastern-europe",
+    "6058468809": "ti10-qualifier-eastern-europe",
+    "6058592191": "ti10-qualifier-eastern-europe",
+    "6054718020": "ti10-qualifier-eastern-europe",
+    "6054797926": "ti10-qualifier-eastern-europe",
+    "6054859816": "ti10-qualifier-eastern-europe",
+    "6054926748": "ti10-qualifier-eastern-europe",
+    "6056135229": "ti10-qualifier-eastern-europe",
+    "6056228969": "ti10-qualifier-eastern-europe",
+    "6056136378": "ti10-qualifier-eastern-europe",
+    "6056205424": "ti10-qualifier-eastern-europe",
+    "6056286110": "ti10-qualifier-eastern-europe",
+    "6056316785": "ti10-qualifier-eastern-europe",
+    "6056416709": "ti10-qualifier-eastern-europe",
+    "6056582479": "ti10-qualifier-eastern-europe",
+    "6056389893": "ti10-qualifier-eastern-europe",
+    "6056513924": "ti10-qualifier-eastern-europe",
+    "6056645678": "ti10-qualifier-eastern-europe",
+    "6056828463": "ti10-qualifier-eastern-europe",
+    "6056961029": "ti10-qualifier-eastern-europe",
+    "6057031059": "ti10-qualifier-eastern-europe",
+    "6057110230": "ti10-qualifier-eastern-europe",
+    "6057192433": "ti10-qualifier-eastern-europe",
+    "6057266417": "ti10-qualifier-eastern-europe",
+    "6057771633": "ti10-qualifier-eastern-europe",
+    "6057841980": "ti10-qualifier-eastern-europe",
+    "6057922460": "ti10-qualifier-eastern-europe",
+    "6058001849": "ti10-qualifier-eastern-europe",
+    "6058101270": "ti10-qualifier-eastern-europe",
+    "6058219763": "ti10-qualifier-eastern-europe",
+    "6058714700": "ti10-qualifier-eastern-europe",
+    "6058791468": "ti10-qualifier-eastern-europe",
+    "6058877390": "ti10-qualifier-eastern-europe",
+    "6059661754": "ti10-qualifier-eastern-europe",
+    "6059737749": "ti10-qualifier-eastern-europe",
+    "6059831460": "ti10-qualifier-eastern-europe",
+    "6059988105": "ti10-qualifier-eastern-europe",
+    "6060129110": "ti10-qualifier-eastern-europe",
+    "6060281684": "ti10-qualifier-eastern-europe",
+    "6060426279": "ti10-qualifier-eastern-europe",
+    "6060523770": "ti10-qualifier-eastern-europe",
+    "6055237921": "ti10-qualifier-south-america",
+    "6055337374": "ti10-qualifier-south-america",
+    "6055416325": "ti10-qualifier-south-america",
+    "6055504299": "ti10-qualifier-south-america",
+    "6055590828": "ti10-qualifier-south-america",
+    "6055650884": "ti10-qualifier-south-america",
+    "6055707837": "ti10-qualifier-south-america",
+    "6055758217": "ti10-qualifier-south-america",
+    "6055787041": "ti10-qualifier-south-america",
+    "6055832598": "ti10-qualifier-south-america",
+    "6055874096": "ti10-qualifier-south-america",
+    "6055922132": "ti10-qualifier-south-america",
+    "6057365632": "ti10-qualifier-south-america",
+    "6057400901": "ti10-qualifier-south-america",
+    "6057442840": "ti10-qualifier-south-america",
+    "6057256535": "ti10-qualifier-south-america",
+    "6057304856": "ti10-qualifier-south-america",
+    "6058770520": "ti10-qualifier-south-america",
+    "6058842112": "ti10-qualifier-south-america",
+    "6056749425": "ti10-qualifier-south-america",
+    "6056852885": "ti10-qualifier-south-america",
+    "6056746655": "ti10-qualifier-south-america",
+    "6056951677": "ti10-qualifier-south-america",
+    "6057015475": "ti10-qualifier-south-america",
+    "6057079568": "ti10-qualifier-south-america",
+    "6057054465": "ti10-qualifier-south-america",
+    "6057149049": "ti10-qualifier-south-america",
+    "6057225124": "ti10-qualifier-south-america",
+    "6057282874": "ti10-qualifier-south-america",
+    "6057335567": "ti10-qualifier-south-america",
+    "6057384149": "ti10-qualifier-south-america",
+    "6057429141": "ti10-qualifier-south-america",
+    "6058377114": "ti10-qualifier-south-america",
+    "6058494460": "ti10-qualifier-south-america",
+    "6058609483": "ti10-qualifier-south-america",
+    "6058696782": "ti10-qualifier-south-america",
+    "6058926863": "ti10-qualifier-south-america",
+    "6058993154": "ti10-qualifier-south-america",
+    "6059037237": "ti10-qualifier-south-america",
+    "6060553138": "ti10-qualifier-south-america",
+    "6060630738": "ti10-qualifier-south-america",
+    "6060728395": "ti10-qualifier-south-america",
+    "6060800152": "ti10-qualifier-south-america",
+    "6060853707": "ti10-qualifier-south-america",
+    "6060911977": "ti10-qualifier-south-america",
+    "6065946205": "ti10-qualifier-southeast-asia",
+    "6066006419": "ti10-qualifier-southeast-asia",
+    "6066057020": "ti10-qualifier-southeast-asia",
+    "6066123606": "ti10-qualifier-southeast-asia",
+    "6066192587": "ti10-qualifier-southeast-asia",
+    "6066239914": "ti10-qualifier-southeast-asia",
+    "6066339778": "ti10-qualifier-southeast-asia",
+    "6066411685": "ti10-qualifier-southeast-asia",
+    "6066544589": "ti10-qualifier-southeast-asia",
+    "6066656279": "ti10-qualifier-southeast-asia",
+    "6066807874": "ti10-qualifier-southeast-asia",
+    "6067999061": "ti10-qualifier-southeast-asia",
+    "6068152791": "ti10-qualifier-southeast-asia",
+    "6068281552": "ti10-qualifier-southeast-asia",
+    "6067731910": "ti10-qualifier-southeast-asia",
+    "6067814637": "ti10-qualifier-southeast-asia",
+    "6067890712": "ti10-qualifier-southeast-asia",
+    "6069479087": "ti10-qualifier-southeast-asia",
+    "6069602989": "ti10-qualifier-southeast-asia",
+    "6065949277": "ti10-qualifier-southeast-asia",
+    "6065999387": "ti10-qualifier-southeast-asia",
+    "6066046273": "ti10-qualifier-southeast-asia",
+    "6066092566": "ti10-qualifier-southeast-asia",
+    "6066158092": "ti10-qualifier-southeast-asia",
+    "6066236002": "ti10-qualifier-southeast-asia",
+    "6067481477": "ti10-qualifier-southeast-asia",
+    "6067538339": "ti10-qualifier-southeast-asia",
+    "6067481645": "ti10-qualifier-southeast-asia",
+    "6067538989": "ti10-qualifier-southeast-asia",
+    "6067608148": "ti10-qualifier-southeast-asia",
+    "6067596085": "ti10-qualifier-southeast-asia",
+    "6067666906": "ti10-qualifier-southeast-asia",
+    "6067657925": "ti10-qualifier-southeast-asia",
+    "6067705179": "ti10-qualifier-southeast-asia",
+    "6067770560": "ti10-qualifier-southeast-asia",
+    "6067842155": "ti10-qualifier-southeast-asia",
+    "6067910553": "ti10-qualifier-southeast-asia",
+    "6067993716": "ti10-qualifier-southeast-asia",
+    "6068104919": "ti10-qualifier-southeast-asia",
+    "6069011823": "ti10-qualifier-southeast-asia",
+    "6069086044": "ti10-qualifier-southeast-asia",
+    "6069140416": "ti10-qualifier-southeast-asia",
+    "6069211714": "ti10-qualifier-southeast-asia",
+    "6069286522": "ti10-qualifier-southeast-asia",
+    "6069376821": "ti10-qualifier-southeast-asia",
+    "6069800942": "ti10-qualifier-southeast-asia",
+    "6069932587": "ti10-qualifier-southeast-asia",
+    "6070682293": "ti10-qualifier-southeast-asia",
+    "6070754852": "ti10-qualifier-southeast-asia",
+    "6070834296": "ti10-qualifier-southeast-asia",
+    "6070996580": "ti10-qualifier-southeast-asia",
+    "6071087562": "ti10-qualifier-southeast-asia",
+    "6071205619": "ti10-qualifier-southeast-asia",
+    "6071325564": "ti10-qualifier-southeast-asia",
+    "6071453424": "ti10-qualifier-southeast-asia",
+    "6066863360": "ti10-qualifier-north-america",
+    "6066937635": "ti10-qualifier-north-america",
+    "6067019006": "ti10-qualifier-north-america",
+    "6067141029": "ti10-qualifier-north-america",
+    "6067239305": "ti10-qualifier-north-america",
+    "6067296131": "ti10-qualifier-north-america",
+    "6067345961": "ti10-qualifier-north-america",
+    "6067392464": "ti10-qualifier-north-america",
+    "6067439307": "ti10-qualifier-north-america",
+    "6067490075": "ti10-qualifier-north-america",
+    "6068924854": "ti10-qualifier-north-america",
+    "6068967778": "ti10-qualifier-north-america",
+    "6068770727": "ti10-qualifier-north-america",
+    "6068828802": "ti10-qualifier-north-america",
+    "6068880793": "ti10-qualifier-north-america",
+    "6070369341": "ti10-qualifier-north-america",
+    "6070412895": "ti10-qualifier-north-america",
+    "6068423829": "ti10-qualifier-north-america",
+    "6068477024": "ti10-qualifier-north-america",
+    "6068551967": "ti10-qualifier-north-america",
+    "6068629992": "ti10-qualifier-north-america",
+    "6068688740": "ti10-qualifier-north-america",
+    "6068625727": "ti10-qualifier-north-america",
+    "6068735577": "ti10-qualifier-north-america",
+    "6068802013": "ti10-qualifier-north-america",
+    "6068855353": "ti10-qualifier-north-america",
+    "6068895002": "ti10-qualifier-north-america",
+    "6068940251": "ti10-qualifier-north-america",
+    "6069930421": "ti10-qualifier-north-america",
+    "6070040465": "ti10-qualifier-north-america",
+    "6070130213": "ti10-qualifier-north-america",
+    "6070245400": "ti10-qualifier-north-america",
+    "6070298419": "ti10-qualifier-north-america",
+    "6070459198": "ti10-qualifier-north-america",
+    "6070512304": "ti10-qualifier-north-america",
+    "6070583719": "ti10-qualifier-north-america",
+    "6071803988": "ti10-qualifier-north-america",
+    "6071914455": "ti10-qualifier-north-america",
+    "6071984808": "ti10-qualifier-north-america",
+    "6072077922": "ti10-qualifier-north-america",
+    "6072143944": "ti10-qualifier-north-america",
+    "6072190545": "ti10-qualifier-north-america",
+    "9109052412": "epl-s41",
+    "8750563954": "narodcast-premier-series-1-play-in",
+    "8750259236": "narodcast-premier-series-1-play-in",
+    "8750304734": "narodcast-premier-series-1-play-in",
+    "8750369233": "narodcast-premier-series-1-play-in",
+    "8750122085": "narodcast-premier-series-1-play-in",
+    "8750161286": "narodcast-premier-series-1-play-in",
+    "8738320065": "narodcast-premier-series-1-play-in",
+    "8738387051": "narodcast-premier-series-1-play-in",
+    "8738216823": "narodcast-premier-series-1-play-in",
+    "8738165947": "narodcast-premier-series-1-play-in",
+    "8738243757": "narodcast-premier-series-1-play-in",
+    "8737993354": "narodcast-premier-series-1-play-in",
+    "8738094250": "narodcast-premier-series-1-play-in",
+    "8738132472": "narodcast-premier-series-1-play-in",
+    "8737955896": "narodcast-premier-series-1-play-in",
+    "8738055187": "narodcast-premier-series-1-play-in",
+    "8737736483": "narodcast-premier-series-1-play-in",
+    "8737799816": "narodcast-premier-series-1-play-in",
+    "8737877182": "narodcast-premier-series-1-play-in",
+    "8737673659": "narodcast-premier-series-1-play-in",
+    "8737741494": "narodcast-premier-series-1-play-in",
+    "8737827439": "narodcast-premier-series-1-play-in",
+    "8736855860": "narodcast-premier-series-1-play-in",
+    "8736924720": "narodcast-premier-series-1-play-in",
+    "8737003029": "narodcast-premier-series-1-play-in",
+    "8736810536": "narodcast-premier-series-1-play-in",
+    "8736888113": "narodcast-premier-series-1-play-in",
+    "8737018987": "narodcast-premier-series-1-play-in",
+    "8736589646": "narodcast-premier-series-1-play-in",
+    "8736694261": "narodcast-premier-series-1-play-in",
+    "8736603299": "narodcast-premier-series-1-play-in",
+    "8736709181": "narodcast-premier-series-1-play-in",
+    "8736359956": "narodcast-premier-series-1-play-in",
+    "8736455000": "narodcast-premier-series-1-play-in",
+    "8736339285": "narodcast-premier-series-1-play-in",
+    "8736399153": "narodcast-premier-series-1-play-in",
+    "8736495153": "narodcast-premier-series-1-play-in",
+    "8736211318": "narodcast-premier-series-1-play-in",
+    "8736255306": "narodcast-premier-series-1-play-in",
+    "8736191343": "narodcast-premier-series-1-play-in",
+    "8736236910": "narodcast-premier-series-1-play-in",
+    "8736271975": "narodcast-premier-series-1-play-in",
+    "8735535573": "narodcast-premier-series-1-play-in",
+    "8735627727": "narodcast-premier-series-1-play-in",
+    "8735281161": "narodcast-premier-series-1-play-in",
+    "8735373226": "narodcast-premier-series-1-play-in",
+    "8735070981": "narodcast-premier-series-1-play-in",
+    "8735130980": "narodcast-premier-series-1-play-in",
+    "8734932208": "narodcast-premier-series-1-play-in",
+    "8734988695": "narodcast-premier-series-1-play-in",
+    "8734290923": "narodcast-premier-series-1-play-in",
+    "8734368813": "narodcast-premier-series-1-play-in",
+    "8734456379": "narodcast-premier-series-1-play-in",
+    "8734082075": "narodcast-premier-series-1-play-in",
+    "8734170338": "narodcast-premier-series-1-play-in",
+    "8733879453": "narodcast-premier-series-1-play-in",
+    "8733986515": "narodcast-premier-series-1-play-in",
+    "8733698996": "narodcast-premier-series-1-play-in",
+    "8733755232": "narodcast-premier-series-1-play-in",
+    "8733082506": "narodcast-premier-series-1-play-in",
+    "8733166250": "narodcast-premier-series-1-play-in",
+    "8732806989": "narodcast-premier-series-1-play-in",
+    "8732939854": "narodcast-premier-series-1-play-in",
+    "8732591809": "narodcast-premier-series-1-play-in",
+    "8732684200": "narodcast-premier-series-1-play-in",
+    "8750488026": "narodcast-premier-series-1-play-in",
+    "8732455100": "narodcast-premier-series-1-play-in",
+    "8732516516": "narodcast-premier-series-1-play-in",
+    "8731756504": "narodcast-premier-series-1-play-in",
+    "8731836208": "narodcast-premier-series-1-play-in",
+    "8731906608": "narodcast-premier-series-1-play-in",
+    "8731579829": "narodcast-premier-series-1-play-in",
+    "8731678475": "narodcast-premier-series-1-play-in",
+    "8731381290": "narodcast-premier-series-1-play-in",
+    "8731472392": "narodcast-premier-series-1-play-in",
+    "8731221593": "narodcast-premier-series-1-play-in",
+    "8731263319": "narodcast-premier-series-1-play-in",
+    "8731318784": "narodcast-premier-series-1-play-in"
+  }
+}
