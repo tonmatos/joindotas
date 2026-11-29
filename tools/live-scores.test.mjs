@@ -4,6 +4,9 @@ import test from 'node:test';
 import { normalizeLeague, reconcileSeriesGames } from '../docs/league.js';
 import { reportedLive } from '../docs/spectate.js';
 import { loadTiers } from '../docs/tiers.js';
+import { state } from '../docs/core.js';
+import { inPlayScore, matchStatus } from '../docs/match-list.js';
+import { feedRows, indexMatchSeries } from '../docs/ticker.js';
 
 const json = async name => JSON.parse(await readFile(new URL('../docs/data/' + name + '.json', import.meta.url)));
 const raw = await json('published/league-20208');
@@ -77,4 +80,39 @@ test('each new completed map advances the correct side once and the deciding map
   assert.deepEqual([won.status, won.scoreA, won.scoreB, won.winnerId], ['finished', 2, 1, node.teamA]);
   assert.deepEqual(node.gameIds, [100]);
   assert.equal(reconcileSeriesGames(base, [{ ...second, disagreement: 'disputed' }]).series[0].scoreB, 0);
+});
+
+test('the live series covers its lobby and completed maps while a separate meeting stays listed', t => {
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+  const oldFeeds = state.feeds, oldScores = state.scores;
+  t.after(() => {
+    if (navigator) Object.defineProperty(globalThis, 'navigator', navigator);
+    else delete globalThis.navigator;
+    state.feeds = oldFeeds;
+    state.scores = oldScores;
+  });
+  const side = { leagueId: 8123, league: 'Cup', teamA: 'Blue', teamB: 'Red' };
+  const series = { ...side, id: 'series-A', reportSeries: 75, leagueNodeId: 32, scoreType: 'series',
+    scoreA: 1, scoreB: 1, status: 'ongoing', lastUpdate: now };
+  const lobby = { ...side, id: 'map-103', matchId: 103, scoreType: 'kills', scoreA: 36, scoreB: 51,
+    teamA: 'Red', teamB: 'Blue', players: [{ name: 'Player One' }], status: 'live', lastUpdate: now };
+  const map = { ...lobby, teamAId: 20, teamBId: 10, matchId: 102, seriesId: 42, winner: 'B',
+    status: 'finished', observedAt: now, time: now - 3600 };
+  const group = matches => ({ state: 'current', asOf: now, matches });
+  state.feeds = { live: group([lobby, { ...lobby, id: 'other-cup', matchId: 104, leagueId: 88 }]),
+    series: group([series]), recent: group([map, { ...map, id: 'previous', matchId: 90, seriesId: 11 }]),
+    circuit: group([]), reports: group([]), upcoming: group([]), lobbies: group([lobby]) };
+  indexMatchSeries({ id: 8123, name: 'Cup', state: 'current', asOf: now, teams: [{id:10,name:'Blue'},{id:20,name:'Red'}],
+    series: [{ ...series, id: 32, seriesId: 42, teamA: 10, teamB: 20, status: 'started', gameIds: [101,102] }] });
+  assert.deepEqual(feedRows().map(r => r.id), ['series-A', 'other-cup', 'previous']);
+  assert.deepEqual(feedRows()[0].players, lobby.players);
+  assert.ok(feedRows(true).some(r => r.matchId === 103));
+  assert.ok(feedRows(true).some(r => r.matchId === 102));
+  state.scores = true;
+  assert.match(matchStatus(map, 'map'), /Blue won/);
+  for (const row of [map, { ...map, scoreType: undefined, format: 'Game' }])
+    assert.doesNotMatch(matchStatus(row, 'map'), /36|51|kills/i);
+  assert.doesNotMatch(inPlayScore(lobby), /36|51|kills|×/i);
+  assert.match(inPlayScore(series), /1 <span>×<\/span> 1/);
 });

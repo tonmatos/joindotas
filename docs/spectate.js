@@ -75,7 +75,8 @@ export async function reportedLive() {
     if (!id || !name(s.teamA) || !name(s.teamB) || !name(s.tournament)) return [];
     const [scoreA, scoreB] = seriesWins(s);
     const slot = blastFinals[id];
-    return [{ id: 'live-series-' + id, reportSeries: id, teamA: name(s.teamA), teamB: name(s.teamB),
+    const gameIds = Array.isArray(s.games) ? s.games.map(g => positiveId(g?.matchId)).filter(Boolean) : [];
+    return [{ id: 'live-series-' + id, reportSeries: id, gameIds, teamA: name(s.teamA), teamB: name(s.teamB),
       league: name(s.tournament), leagueId: slot ? 20208 : null, leagueNodeId: slot?.[0] || null,
       scoreType: 'series', scoreA, scoreB, scoreSource: source,
       status: 'ongoing', format: name(s.seriesLabel) || 'Series',
