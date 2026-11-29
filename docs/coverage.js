@@ -232,6 +232,7 @@ function gameContent(g, names, useArchive = true, order = null) {
   const checkedTime = value => value
     ? '<time datetime="' + new Date(value * 1000).toISOString() + '">' + e(stamp(value)) + '</time>' : 'Unverified';
   const source = external(sourceURL, provider + (g.valveSource ? ' map ' : ' game ') + g.id) +
+    (useArchive && !observed ? ' · TI9 archive · ' + e(stamp(g.startTime,'date')) : '') +
     (observed ? ' · ' + saved + 'Checked ' + checkedTime(observed) : !useArchive ? ' · Bundled game record' : '') +
     (g.summarySource ? ' · ' + external(g.summarySource, (g.summaryProvider || 'OpenDota') + ' map summary') + ' · ' +
       (g.summarySaved || g.saved ? 'Saved · ' : '') + checkedTime(g.summaryChecked) : '') +
@@ -252,7 +253,28 @@ function gameContent(g, names, useArchive = true, order = null) {
 export function remoteGameContent(g, names) {
   return gameContent(g, names, false);
 }
-export function seriesView(id, gameId) {
+function checkedArchiveMap(record, current) {
+  if (!current || current.match_id !== record.id) return record;
+  const source = current.valveSource || current.statsSource || 'https://www.opendota.com/matches/' + record.id;
+  const people = new Map(current.players.map(p => [p.account_id,p]));
+  const matches = current.leagueid === 10749 && record.startTime === current.start_time &&
+    record.radiantTeamId === current.radiant_team_id && record.direTeamId === current.dire_team_id &&
+    record.radiantScore === current.radiant_score && record.direScore === current.dire_score &&
+    record.radiantWin === current.radiant_win && record.players.length === 10 &&
+    record.players.every(p => {
+      const participant = people.get(p.id);
+      return participant?.hero_id === p.heroId &&
+        (participant.player_slot < 128 ? record.radiantTeamId : record.direTeamId) === p.teamId;
+    });
+  if (!matches) return { ...record, disagreement:source };
+  return { ...record, statsProvider: current.valveSource ? 'Valve' : current.statsProvider || 'OpenDota',
+    statsSource:source, statsChecked:current.valveChecked || current.statsChecked, saved:current.saved,
+    players:record.players.map(p => {
+      const confirmed = people.get(p.id);
+      return { ...p, kills:confirmed.kills ?? p.kills, deaths:confirmed.deaths ?? p.deaths, assists:confirmed.assists ?? p.assists };
+    }) };
+}
+export function seriesView(id, gameId, current) {
   const s = state.series.get(id);
   if (!s) return empty('This series is outside the TI9 archive.');
   const ids = s.teamIds;
@@ -343,7 +365,8 @@ export function seriesView(id, gameId) {
     `<nav class="game-jump" aria-label="Games in this series">${s.gameIds.map((gid, i) => `<a href="#series/${e(s.id)}/${Number(gid)}">Game ${i + 1}</a>`).join('')}</nav>` +
     s.gameIds
       .map((gid, i) => {
-        const record = state.games.get(gid);
+        const stored = state.games.get(gid);
+        const record = stored && gid === mapId ? checkedArchiveMap(stored,current) : stored;
         return `<section class="series-game" id="game-${Number(gid)}">${sect('Game ' + (i + 1) + ' Details')}${gameId && gid === mapId ? lineups : ''}<div class="box game-detail">${record ? gameContent(record, [tName(record.radiantTeamId), tName(record.direTeamId)], true, ids) : empty('Game details are unavailable.')}</div></section>`;
       })
       .join('') +

@@ -18,12 +18,14 @@ import { resultMaps } from './feeds.js';
 import { publishedMap } from './spectate.js';
 import { compactGame, hasStats, knownStat, sameScoreboard, stats } from './scoreboard.js';
 import { feedRows, feedHref, feedNote, leagueHref } from './ticker.js';
-import { remoteGameContent } from './coverage.js';
-import { bracket, eventExtra, eventTeamMark, tournamentPage, teamTiles, coverageHead } from './event-page.js';
+import { remoteGameContent, seriesView } from './coverage.js';
+import { bracket, eventExtra, eventTeamMark, tournamentPage, teamTiles, coverageHead, qualifierView } from './event-page.js';
 import { crest, matchTable } from './match-list.js';
 import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, mapPlayer, lineupPair, accountIdentity } from './rosters.js';
 import { leagueRow, seriesForMap, rememberLeague, recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
 import { tierFor, tierCredit } from './tiers.js';
+import { profileObservation } from './profiles.js';
+import { catalog, observed } from './catalogs.js';
 
 const eventNames = new Map([
   [10749, 'The International 2019'],
@@ -40,7 +42,8 @@ export function calendarView(name) {
   return (
     crumb([['Coverages', '#coverages'], [name]]) +
     `<h1>${e(name)}</h1><div class="event-byline">${tierCredit(tierFor({ name }))}</div>` +
-    (event ? '<p>' + e(event.startDate + ' – ' + event.endDate) + ' · ' + external(event.url, 'Tournament dates') + '</p>' : '') +
+    (event ? '<p>' + e(event.startDate + ' – ' + event.endDate) + ' · ' + external(event.url, 'Tournament dates') +
+      (event.datesChecked ? ' · Checked ' + e(stamp(event.datesChecked)) : '') + '</p>' : '') +
     '<p class="section-source">' + e(feedNote(calendar)) + '</p>' +
     sect('Scheduled series') +
     (rows.length ? matchTable(rows, feedHref) : empty('No upcoming series published in this calendar.')) +
@@ -119,21 +122,19 @@ function completeSides(sides) {
   return sides.every(s => s.players.length === 5) &&
     new Set(sides.flatMap(s => s.players.map(p => p.accountId))).size === 10;
 }
-async function seriesLineups(d, s) {
+function seriesLineups(d, s, firstGame) {
   const ids = [s.teamA, s.teamB];
   const starters = ids.map(team => ({ name: eventTeam(d, team), players: eventRoster(d.id, team)?.starters }));
   const maps = [];
   for (const [i, gid] of (s.gameIds || []).entries()) {
-    let game = state.featured?.games?.[gid];
-    let sides = recordedSides(d, ids, gid, game);
-    if (!i && !completeSides(sides)) {
-      game = await getGame(gid, d.id);
-      sides = recordedSides(d, ids, gid, game);
-    }
+    const game = !i && firstGame || state.featured?.games?.[gid];
+    const sides = recordedSides(d, ids, gid, game);
     const proof = external(game?.valveSource || game?.statsSource || 'https://www.opendota.com/matches/' + gid, 'Map ' + gid);
     if (completeSides(sides)) {
       maps.push(lineupPair('Game ' + (i + 1) + ' lineups · played', sides, d.id,
-        '<p class="section-source">' + proof + '</p>', !i));
+        '<p class="section-source">' + proof + ' · ' +
+        e(game?.statsChecked || game?.valveChecked ? observed({asOf:game.statsChecked || game.valveChecked, saved:game.saved}) :
+          'Tournament roster edition · ' + state.rosters.asOf) + '</p>', !i));
     } else {
       maps.push('<p class="section-source">Game ' + (i + 1) + ' · Map lineup unverified. ' + proof + '</p>');
       if (!i && starters.some(side => side.players?.length)) maps.push(lineupPair('Registered tournament starters', starters, d.id));
@@ -144,6 +145,7 @@ async function seriesLineups(d, s) {
 }
 async function leagueSeries(d, s) {
   const sides = [lookupTeam(d, s.teamA), lookupTeam(d, s.teamB)];
+  const firstGame = s.gameIds?.length ? await getGame(s.gameIds[0], d.id) : null;
   const nav = [
     ['Winner advances to', s.nextWinner],
     ['Losing team moves to', s.nextLoser]
@@ -177,14 +179,14 @@ async function leagueSeries(d, s) {
       : `<div class="side-head ${right ? 'right' : ''}">${crest(t)}<strong>TBD</strong></div>`;
   return (
     crumb([['Coverages', '#coverages'], [d.name, '#league/' + d.id], [s.roundLabel || s.label || 'Series']]) + scheduleNote +
-    `<h1>${e(nodeTitle(d, s))}</h1>${leagueSource(d)}<div class="detail-columns"><div><section class="box match-head"><div class="match-when"><button class="subtle" data-settings>${e(timeLine(s))}</button><span>${e(s.roundLabel || s.label)}</span></div><div class="score-head">${side(sides[0], s.teamA, false)}${result}${side(sides[1], s.teamB, true)}</div>${await seriesLineups(d, s)}</section>${recentMeetings({
+    `<h1>${e(nodeTitle(d, s))}</h1>${leagueSource(d)}<div class="detail-columns"><div><section class="box match-head"><div class="match-when"><button class="subtle" data-settings>${e(timeLine(s))}</button><span>${e(s.roundLabel || s.label)}</span></div><div class="score-head">${side(sides[0], s.teamA, false)}${result}${side(sides[1], s.teamB, true)}</div>${seriesLineups(d, s, firstGame)}</section>${recentMeetings({
       team: s.teamA, opponent: s.teamB || null, before: s.startTime || s.scheduledTime || (s.status === 'upcoming' ? Math.min(d.asOf, Date.now()/1000) : null),
       games: s.gameIds, leagueId: d.id, seriesId: s.seriesId, href: '#league/' + d.id + '/series/' + s.id
     })}${
       s.gameIds?.length
         ? `<div class="league-game-list">${s.gameIds
             .map((id, i) => {
-              const saved = state.featured?.games?.[id];
+              const saved = !i && firstGame || state.featured?.games?.[id];
               return `<section class="series-game">${sect('Game ' + (i + 1) + ' Details')}${saved ? '<div class="box game-detail">' + renderApiGame(saved) + '</div>' : ''}<a class="show-all" href="#game/${Number(id)}${item ? '' : '/' + d.id}">Game ${i + 1} · Match ${Number(id)}</a></section>`;
             })
             .join('')}</div>`
@@ -195,7 +197,8 @@ async function leagueSeries(d, s) {
 }
 function leagueSource(d) {
   return '<p class="source-line">' + external(d.sourceUrl || d.url, d.source) + ' · ' +
-    (d.state === 'snapshot' ? 'Saved record' : 'Checked') + ' ' + e(stamp(d.asOf)) + ' · ' + e(d.note) + '</p>';
+    (d.state === 'snapshot' ? 'Saved record' : 'Checked') + ' ' + e(stamp(d.asOf)) + ' · ' + e(d.note) +
+    (d.organizerChecked ? ' · ' + external(d.url,'Organizer dates and venue') + ' · ' + e(stamp(d.organizerChecked)) : '') + '</p>';
 }
 export async function leagueView(id, mode = 'overview', sid) {
   const maps = resultMaps(state.feeds);
@@ -231,7 +234,7 @@ export async function leagueView(id, mode = 'overview', sid) {
       '<p class="section-source">Tournament roster and recorded appearances · ' + e(state.rosters.asOf) + '</p>' +
       sect('Tournament appearance') +
       `<div class="appearance box"><a class="team-link" href="${teamUrl}">${crest(lookupTeam(d, team.teamId))}${e(team.name)}</a><span>${e(d.name)}</span>${Number.isInteger(player.gamesPlayed) ? '<span>' + player.gamesPlayed + ' recorded games</span>' : ''}</div>` +
-      match
+      match + await profileObservation('player', sid)
     );
   }
   if (mode === 'team') {
@@ -246,7 +249,7 @@ export async function leagueView(id, mode = 'overview', sid) {
       ? sect('Tournament roster') +
         rosterBlock(d.id, roster) +
         (roster.sourceUrls?.length
-          ? '<p class="section-source">' + external(roster.sourceUrls[0], 'Roster source') + '</p>'
+          ? '<p class="section-source">' + external(roster.sourceUrls[0], 'Roster source') + ' · ' + e(state.rosters.asOf) + '</p>'
           : '')
       : await recordedLineup(d, t.id, rows);
     return (
@@ -274,7 +277,7 @@ export async function leagueView(id, mode = 'overview', sid) {
       leagueTable(
         d,
         rows.sort((a, b) => (b.startTime || b.scheduledTime || 0) - (a.startTime || a.scheduledTime || 0))
-      )
+      ) + await profileObservation('team', sid)
     );
   }
   const head =
@@ -321,7 +324,13 @@ export async function leagueView(id, mode = 'overview', sid) {
   const x = eventExtra(d.id);
   const mapped = valid.map((s) => leagueRow(d, s)).sort((a, b) => (b.time || 0) - (a.time || 0));
   const hasPlayoffs = valid.some((s) => s.bracket);
-  const item = x || {
+  const teams = new Map((x?.teams || []).map(t => [t.id, t]));
+  for (const t of d.teams) {
+    const old = teams.get(t.id);
+    teams.set(t.id, old ? { ...old, name:t.name === 'Team ' + t.id ? old.name : t.name } : t);
+  }
+  const item = x ? { ...x, teams:[...teams.values()], facts: { ...x.facts, startDate:d.startDate || x.facts.startDate, endDate:d.endDate || x.facts.endDate,
+    location:d.location || x.facts.location, prizePool:d.prizePool ?? x.facts.prizePool } } : {
     leagueId: d.id,
     title: d.name,
     banner: null,
@@ -392,28 +401,28 @@ function supplement(game, other) {
 
 async function getGame(id, leagueId) {
   const archived = state.featured?.games?.[id];
-  if (archived) return archived;
   const cached = gameCache.get(id);
   const edition = state.feeds?.reports?.maps?.[id];
   const packaged = edition?.primary || edition;
   const stored = savedObservation('game/' + id)?.game;
-  const saved = cached?.game || stored || packaged;
+  const saved = cached?.game || stored || archived || packaged;
   if (!navigator.onLine) return saved && { ...saved, saved: cached?.game && !cached.game.saved ? 'tab' : saved.saved || (stored ? 'browser' : 'edition') };
   const summary = resultMaps(state.feeds).find(r => r.matchId === id);
   const parent = seriesForMap(id);
-  leagueId = positiveId(leagueId) || summary?.leagueId || parent?.league.id;
+  leagueId = positiveId(leagueId) || summary?.leagueId || parent?.league.id || archived?.leagueid;
   if (cached?.until > now() && cached.leagueId === leagueId) return cached.game;
   let game, primaryRetry;
-    try {
-      const { data, asOf } = await readProvider(dota + 'matches/' + id, 300);
-      if (Number(data?.match_id) === id && typeof data.radiant_win === 'boolean' &&
-          [data.radiant_score, data.dire_score].every(v => Number.isInteger(v) && v >= 0) &&
-          data.players?.length === 10 && data.players.every(p => positiveId(p.hero_id) && Number.isInteger(p.player_slot) &&
-            (p.player_slot >= 0 && p.player_slot < 5 || p.player_slot >= 128 && p.player_slot < 133)) &&
-          new Set(data.players.map(p => p.player_slot)).size === 10) {
-        game = { ...data, statsChecked: asOf };
-      }
-    } catch (error) { primaryRetry = error.retryAt || now() + 30; }
+  try {
+    const { data, asOf } = await readProvider(dota + 'matches/' + id, 300);
+    if (Number(data?.match_id) === id && (!leagueId || Number(data.leagueid) === leagueId) && typeof data.radiant_win === 'boolean' &&
+        positiveId(data.start_time) && data.start_time <= now() && positiveId(data.duration) &&
+        [data.radiant_score, data.dire_score].every(v => Number.isInteger(v) && v >= 0) &&
+        data.players?.length === 10 && data.players.every(p => positiveId(p.hero_id) && Number.isInteger(p.player_slot) &&
+          (p.player_slot >= 0 && p.player_slot < 5 || p.player_slot >= 128 && p.player_slot < 133)) &&
+        new Set(data.players.map(p => p.player_slot)).size === 10) {
+      game = { ...data, statsChecked: asOf };
+    }
+  } catch (error) { primaryRetry = error.retryAt || now() + 30; }
   if (leagueId && (!hasStats(game) || game.players.some(p => !positiveId(p.account_id)))) {
     try {
       const { data, asOf } = await readRelay('/api/valve-game/' + leagueId + '/' + id, 300);
@@ -431,28 +440,74 @@ async function getGame(id, leagueId) {
     } else if (report) game = supplement(game, report);
   }
   if (!game && saved) game = { ...saved, saved: saved.saved || (cached?.game ? 'tab' : stored ? 'browser' : 'edition') };
-  else if (game && saved && sameScoreboard(game, saved)) game = supplement(game, { ...saved, saved: true });
+  else if (game && saved) game = supplement(game, { ...saved, saved: true });
   if (game && !game.saved) {
     saveObservation('game/' + id, { asOf: game.valveChecked || game.statsChecked, game: compactGame(game) }, 10);
   }
   gameCache.set(id, { game, leagueId, until: Math.min(primaryRetry || Infinity, now() + (game && !game.saved ? 300 : 30)) });
   return game;
 }
+export async function checkedSeriesView(seriesId, selected) {
+  const series = state.series.get(seriesId);
+  const id = series?.gameIds.find(game => game === Number(selected)) || series?.gameIds[0];
+  const game = id ? await getGame(id,10749) : null;
+  return seriesView(seriesId,selected,game);
+}
+
+export async function checkedQualifierView(id, region, key) {
+  const item = eventExtra(id);
+  const group = item?.qualifiers.find(q => q.id === region);
+  const html = qualifierView(id, region, key);
+  if (!group) return html;
+  const series = group.series.find(s => String(s.id) === key);
+  const qualifierDate = series?.startTime || series?.scheduledTime || Math.max(0,...group.series.map(s => s.startTime || s.scheduledTime || 0));
+  let source = '<p class="section-source">' + external(group.sourceUrl || item.sourceUrl, 'Qualifier archive') +
+    (qualifierDate ? ' · ' + e(stamp(qualifierDate,'date')) : '') + '</p>';
+  const teamId = key?.startsWith('team-') && Number(key.slice(5));
+  if (teamId && group.teams.some(t => t.id === teamId)) source += await profileObservation('team', teamId);
+  const gid = series?.gameIds[0];
+  if (gid) {
+    const game = await getGame(gid);
+    const checked = game?.valveChecked || game?.statsChecked;
+    source += '<p class="section-source">' + external(game?.valveSource || game?.statsSource || dota + 'matches/' + gid, 'Map ' + gid) +
+      ' · ' + e(checked ? observed({asOf:checked, saved:game.saved}) : 'Current API record unavailable') + '</p>';
+  }
+  return html + source;
+}
+
 export async function remoteGameView(id, leagueId) {
   id = Number(id);
   if (!Number.isSafeInteger(id) || id <= 0) return empty('Invalid match number.');
   const extra = additionalLobbyRecords.get(id);
   if (extra) {
-    const sides = extra.sides.map(({ teamId, accounts }) => ({
+    let groups = extra.sides, checked;
+    try {
+      const response = await readProvider(dota + 'matches/' + id, 300);
+      const m = response.data;
+      if (m.match_id === id && m.leagueid === extra.leagueId && m.start_time === extra.startTime &&
+          m.radiant_team_id === groups[0].teamId && m.dire_team_id === groups[1].teamId && Array.isArray(m.players)) {
+        const sides = groups.map((side, i) => ({...side, accounts:m.players.filter(p =>
+          Number.isInteger(p.player_slot) && p.player_slot >= i * 128 && p.player_slot < i * 128 + 5
+        ).map(p => positiveId(p.account_id)).filter(Boolean)}));
+        const accounts = sides.flatMap(s => s.accounts);
+        if (accounts.length === new Set(accounts).size && sides.every((s,i) =>
+            s.accounts.length <= 5 && groups[i].accounts.every(a => s.accounts.includes(a)))) {
+          groups = sides;
+          checked = response;
+        }
+      }
+    } catch { /* The verified participants remain in the dated tournament record. */ }
+    const sides = groups.map(({ teamId, accounts }) => ({
       name: eventRoster(extra.leagueId, teamId)?.name || 'Team ' + teamId,
       players: accounts.map(account => mapPlayer(extra.leagueId, teamId, account, '', id))
     }));
     const series = '#league/' + extra.leagueId + '/series/' + extra.nodeId;
     return crumb([['Matches', '#matches'], [sides.map(s => s.name).join(' vs. '), series], ['Additional lobby record']]) +
       '<h1>Additional lobby record ' + id + '</h1><p>' + e(stamp(extra.startTime)) +
-      ' · This lobby overlaps the second scored game. OpenDota identifies nine players.</p>' +
+      ' · This lobby overlaps the second scored game.</p>' +
       lineupPair('Recorded lobby players', sides, extra.leagueId,
-        '<p class="section-source">The fifth GamerLegion account is unverified.</p>') +
+        '<p class="section-source">' + groups.reduce((n,s) => n + s.accounts.length, 0) + ' identified accounts · ' +
+        e(checked ? observed(checked) : 'Tournament roster edition · ' + state.rosters.asOf) + '</p>') +
       '<a class="show-all" href="' + series + '">Back to the scored games</a><p class="section-source">' +
       external('https://www.opendota.com/matches/' + id, 'OpenDota lobby record') + ' · ' +
       external('https://api.opendota.com/api/leagues/' + extra.leagueId + '/matches', 'OpenDota league results') +
@@ -570,15 +625,17 @@ export async function currentPlayerView(value, originGame, leagueId) {
       return saved && { ...saved, saved: true };
     }
   }
-  const [info, heroes, game] = await Promise.all([
+  const [info, heroes, game, directory] = await Promise.all([
     read(''),
     read('/heroes'),
-    Number(originGame) > 0 ? getGame(Number(originGame), leagueId) : null
+    Number(originGame) > 0 ? getGame(Number(originGame), leagueId) : null,
+    catalog('players')
   ]);
   const row = game?.players?.find((p) => p.account_id === id),
     profile = info?.data;
   const identity = accountIdentity(id);
-  const name = row?.name || row?.personaname || profile?.name || profile?.personaname || identity.name || 'Player ' + id;
+  const listed = directory?.data.rows.find(p => p.id === id);
+  const name = profile?.name || listed?.name || row?.name || row?.personaname || profile?.personaname || identity.name || 'Player ' + id;
   const pick = row && state.hero.get(row.hero_id);
   const pic = identity.portrait ? art(identity.portrait.replace(/^assets\//, '')) : '';
   const top = Array.isArray(heroes?.data)
@@ -637,7 +694,8 @@ export async function currentPlayerView(value, originGame, leagueId) {
     external('https://www.opendota.com/players/' + id, 'OpenDota player profile') +
     (profile ? ' · ' + (info.saved ? 'Saved · ' : 'Checked · ') + e(stamp(info.asOf)) : '') +
     '</div></div>' +
-    (!profile && identity.name ? '<p class="section-source">Tournament identity · ' + e(state.rosters.asOf) + '</p>' : '') +
+    (!profile && listed ? '<p class="section-source">OpenDota player directory · ' + e(observed(directory)) + '</p>' :
+      !profile && identity.name ? '<p class="section-source">Tournament identity · ' + e(state.rosters.asOf) + '</p>' : '') +
     match +
     heroList +
     (!profile && !top.length ? empty('Additional public player statistics are unavailable.') : '')

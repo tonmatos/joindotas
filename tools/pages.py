@@ -33,8 +33,8 @@ def build():
     for key,path,title,desc in [
         ('matches','matches/','Matches','Browse live, upcoming and completed Dota 2 series and games. Filter by tournament, team, player and tier.'),
         ('coverages','events/','Tournament coverage','Browse current and archived events, their participants, brackets, qualifiers and recorded matches.'),
-        ('heroes','heroes/','Hero directory','Browse the Dota 2 hero roster, picks, bans and game histories.'),('teams','teams/','Team directory','Browse tournament teams, their lineups and match histories.'),
-        ('players','players/','Tournament players','Browse professional player profiles and their tournament and hero records.'),('rankings/teams','rankings/teams/','Team rankings','OpenDota’s world team ratings and a link to the publisher’s monthly E-Rankings standings.'),
+        ('heroes','heroes/','Hero directory','Browse the Valve hero roster, OpenDota attributes and historical draft records.'),('teams','teams/','Team directory','Search OpenDota teams, their match histories and the archived tournament rosters.'),
+        ('players','players/','Player directory','Browse the OpenDota professional player directory, profiles and tournament archives.'),('rankings/teams','rankings/teams/','Team rankings','OpenDota’s world team ratings and a link to the publisher’s monthly E-Rankings standings.'),
         ('rankings/players','rankings/players/','Player rankings','Valve regional ranked matchmaking leaderboards with dated observations.'),('matches/2022','matches/march-2022/','March 2022 matches','Historical match listings captured on March 20, 2022.'),
         ('event/overview','events/the-international-2019/','The International 2019','Groups, squads, prize distribution, results and playoffs from Shanghai.'),('event/bracket','events/the-international-2019/playoffs/','The International 2019 playoffs','The 16-team double-elimination bracket in Shanghai.'),
         ('sources','sources/','Sources and credits','Tournament records, publishers, data sources and artwork used in this independent edition.'),('story/ti10','news/team-spirit-bucharest/','Team Spirit in Bucharest','The International 2021 grand final and the tournament records behind the report.')]:
@@ -47,8 +47,11 @@ def build():
         add('team/'+str(t['id']),f"teams/{t['id']}/",t['name']+' · Team profile','The International 2019 roster and match history for '+t['name']+'.','Teams')
     for player in tour['players']:
         add('player/'+str(player['id']),f"players/{player['id']}/",player['name']+' · Player profile','Tournament team, hero picks and match history for '+player['name']+'.','Players')
-    for h in data('heroes'):
-        add('hero/'+str(h['id']),f"heroes/{h['id']}/",h['name']+' · Hero profile',f"{h['name']} is a {h['attack'].lower()} {h['attribute'].lower()} hero. Browse picks, bans, attributes and tournament matches.",'Heroes')
+    heroes = {h['id']:h for h in data('heroes')}
+    heroes.update({h['id']:h for h in data('published/heroes')['rows']})
+    for h in heroes.values():
+        traits = ' '.join(v.lower() for v in (h.get('attack'),h.get('attribute')) if v)
+        add('hero/'+str(h['id']),f"heroes/{h['id']}/",h['name']+' · Hero profile',f"{h['name']} is a {traits} hero. Browse picks, bans, attributes and tournament matches.",'Heroes')
     game_paths={}
     for series in tour['series']+tour['groupSeries']:
         sid=series['id']; teams=' vs. '.join(names.get(t,'TBD') for t in series['teamIds']); day=date(series.get('startTime'))

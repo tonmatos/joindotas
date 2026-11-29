@@ -1,4 +1,5 @@
 import { additionalLobbyRecords } from './league.js';
+import { officialNews } from './catalogs.js';
 import { resultMaps } from './feeds.js';
 import { recentMeetings } from './team-history.js';
 import { mapPlayer, eventRoster, lineupPair } from './rosters.js';
@@ -478,6 +479,7 @@ export function homeView() {
     ' Team rankings</a></div>';
   return (
     '<h1 class="sr-only">joinDOTA Home Page</h1>' +
+    '<section id="official-news">' + officialNews() + '</section>' +
     sect('News archive · 2019–2021') +
     '<div class="home-grid home-lead"><div id="features">' +
     feature() +

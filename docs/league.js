@@ -1,5 +1,6 @@
 import { data as bundledData } from './core.js';
 import { dota, read, readRelay, savedObservation, saveObservation } from './providers.js';
+import { organizer } from './catalogs.js';
 
 const od = dota + 'leagues/';
 export const historyLeagueIds = [10725, 13503, 19102, 20395];
@@ -60,12 +61,6 @@ const eventDetails = {
     endDate: '2021-10-17',
     location: 'Bucharest, Romania',
     url: 'https://www.dota2.com/esports/ti10/schedule'
-  },
-  20208: {
-    startDate: '2026-11-20',
-    endDate: '2026-11-29',
-    location: 'Online',
-    url: 'https://blast.tv/dota/tournaments/blast-slam-ix/series'
   }
 };
 
@@ -436,10 +431,12 @@ async function openDotaResults(id, league, recent = [], enrich) {
 
 async function retrieve(id, fixtures, recent, enrich) {
   let league;
-  if (globalThis.navigator?.onLine !== false && !historyLeagueIds.includes(id)) {
+  if (globalThis.navigator?.onLine !== false) {
     try {
-      const { data, asOf } = await readRelay('/api/league/' + id);
+      const [{data,asOf}, event] = await Promise.all([readRelay('/api/league/' + id), id === 20208 ? organizer('blast') : null]);
       league = normalizeLeague(data, id, asOf, fixtures);
+      if (event?.data.leagueId === id) Object.assign(league, {startDate:event.data.startDate, endDate:event.data.endDate,
+        location:event.data.location, url:event.data.url, organizerChecked:event.asOf});
       if (league.state === 'current') {
         const unknown = league.teams.filter((t) => t.name === `Team ${t.id}`);
         if (enrich && unknown.length) {

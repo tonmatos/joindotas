@@ -89,7 +89,10 @@ export function read(url, ttl, kind = 'json') {
     }
     const data = await response[kind]();
     const age = positiveId(response.headers.get('Age'));
-    const asOf = positiveId(response.headers.get('X-Data-As-Of')) || (age ? now() - age : now());
+    const received = now();
+    const serverDate = Math.floor(Date.parse(response.headers.get('Date')) / 1000);
+    const asOf = positiveId(response.headers.get('X-Data-As-Of')) ||
+      Math.min(positiveId(serverDate) || received, received - (age || 0));
     if (asOf <= 0 || asOf > now() + 60) throw Error('Invalid observation time');
     entry.expires = now() + ttl;
     if ((age || response.headers.has('X-Data-As-Of')) && ttl)

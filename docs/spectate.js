@@ -1,4 +1,4 @@
-import { now, positiveId, read, spectate } from './providers.js';
+import { now, positiveId, read, readRelay, spectate } from './providers.js';
 
 const source = 'Spectate Esports';
 const tournaments = spectate + 'tournaments?mode=';
@@ -13,7 +13,9 @@ function issued(feed, key) {
 }
 
 export async function reportedResults() {
-  const { data } = await read(tournaments + 'recent-completed', 420);
+  const response = await read(tournaments + 'recent-completed', 420).catch(async () =>
+    ({ ...await readRelay('/api/spectate/results'), saved:true }));
+  const { data } = response;
   const asOf = issued(data, 'games');
   const matches = await Promise.all(data.games.map(async g => {
     const series = positiveId(g?.seriesId);
@@ -44,7 +46,7 @@ export async function reportedResults() {
   }));
   const rows = matches.filter(Boolean);
   if (data.games.length && !rows.length) throw Error('Unrecognized reported results');
-  const state = now() - asOf > 900 ? 'snapshot' : rows.length < data.games.length ? 'partial' : 'current';
+  const state = response.saved || now() - asOf > 900 ? 'snapshot' : rows.length < data.games.length ? 'partial' : 'current';
   return { source, state, matches: rows, asOf, note: 'Completed maps in the published tournament selection.' };
 }
 

@@ -6,7 +6,9 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from time import time
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+import catalogs
 
 DATA = Path(__file__).resolve().parents[1] / 'docs/data'
 OUT = DATA / 'published'
@@ -27,11 +29,12 @@ def save(file, value):
         tmp.replace(file)
 
 
-def fetch(url, budget):
-    host = 'opendota' if 'api.opendota.com/' in url else 'valve'
+def fetch(url, budget, *, text=False):
+    name = urlsplit(url).hostname
+    host = {'api.opendota.com':'opendota','www.dota2.com':'valve'}.get(name, name)
     if budget.get(host, 0) > time():
         raise ValueError('Publisher cooldown')
-    req = Request(url, headers={'User-Agent':'joindotas-public/1.0 (+https://tonmatos.github.io/joindotas/)', 'Accept':'application/json'})
+    req = Request(url, headers={'User-Agent':'joindotas-public/1.0 (+https://tonmatos.github.io/joindotas/)', 'Accept':'text/html,text/calendar' if text else 'application/json'})
     try:
         with urlopen(req, timeout=12) as r:
             raw = r.read(8_000_001)
@@ -39,7 +42,7 @@ def fetch(url, budget):
                 raise ValueError('Response exceeds size bound')
             asof = min(int(time()), int(parsedate_to_datetime(r.headers['Date']).timestamp()) if r.headers.get('Date') else int(time()))
             asof = min(asof, int(time()) - max(0, int(r.headers.get('Age') or 0)))
-            return json.loads(raw), asof
+            return (raw.decode('utf-8') if text else json.loads(raw)), asof
     except HTTPError as error:
         if error.code == 429 or error.code == 503 and error.headers.get('Retry-After'):
             retry = error.headers.get('Retry-After') or '3600'
@@ -88,6 +91,59 @@ def main():
     def note(label, error):
         errors.append(f'{label}: HTTP {error.code}' if isinstance(error,HTTPError) else f'{label}: {type(error).__name__} {error}')
 
+    def publish_catalog(key, rows, checked, **metadata):
+        previous = routes.get('/api/catalog/'+key)
+        if previous and key in ('players','teams','heroes'):
+            prior = load(OUT/previous['file'], {})['rows']
+            if len(rows) < len(prior) * 0.85:
+                raise ValueError('Incomplete '+key+' directory')
+            if key == 'heroes':
+                enriched = {r['id'] for r in rows if r['attack'] and r['roles']}
+                if any(r['id'] not in enriched for r in prior if r['attack'] and r['roles']):
+                    raise ValueError('Missing previously published OpenDota hero attributes')
+        publish('/api/catalog/'+key, key+'.json', dict(rows=rows, **metadata), checked)
+
+    try:
+        roster, valve_at = fetch(catalogs.VALVE_HEROES,budget)
+        stats, stats_at = fetch(catalogs.HERO_STATS,budget)
+        rows = catalogs.heroes(roster,stats)
+        if not set(r['id'] for r in load(DATA/'heroes.json',[])).issubset(r['id'] for r in rows):
+            raise ValueError('Incomplete Valve roster')
+        publish_catalog('heroes',rows,min(valve_at,stats_at),valveAt=valve_at,statsAt=stats_at)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        note('heroes',exc)
+    try:
+        players, at = fetch(catalogs.PLAYERS,budget)
+        publish_catalog('players',catalogs.directory(players,'players'),at)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        note('player directory',exc)
+    try:
+        bulletins, at = fetch(catalogs.NEWS,budget)
+        rows = catalogs.news(bulletins,NOW)
+        previous = load(OUT/'news.json',{'rows':[]})['rows']
+        if previous and max(r['posted'] for r in rows)<max(r['posted'] for r in previous):
+            raise ValueError('Regressing Steam news feed')
+        publish_catalog('news',rows,at)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        note('Steam news',exc)
+    for key, url in [('blast',catalogs.BLAST),('esl',catalogs.ESL)]:
+        try:
+            html, at = fetch(url,budget,text=True)
+            publish('/api/organizer/'+key,'organizer-'+key+'.json',catalogs.organizer(url,html),at)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            note(key,exc)
+    try:
+        listing, at = fetch(catalogs.SPECTATE+'calendar-all',budget,text=True)
+        publish('/api/spectate/calendar','spectate-calendar.json',catalogs.calendar(listing),at)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        note('Spectate calendar',exc)
+    try:
+        listing, at = fetch(catalogs.SPECTATE+'recent-completed',budget)
+        reports, posted = catalogs.recent_series(listing,NOW)
+        publish('/api/spectate/results','spectate-results.json',reports,min(posted,at))
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        note('Spectate results',exc)
+
     for key in REGIONS:
         try:
             v, at = fetch(VALVE+'ILeaderboard/GetDivisionLeaderboard/v0001?division='+key+'&leaderboard=0',budget)
@@ -96,17 +152,20 @@ def main():
             posted, due = v['time_posted'], v['next_scheduled_post_time']
             if len(rows)<25 or ranks != sorted(ranks) or ranks[0]!=1 or not 0<posted<=NOW+60 or due<=posted:
                 raise ValueError('Invalid leaderboard')
-            if posted >= boards.get(key,{}).get('posted',0):
+            previous = boards.get(key,{})
+            if (posted,at) >= (previous.get('posted',0),previous.get('checked',0)):
                 boards[key] = {'key':key,'checked':at,'posted':posted,'nextPost':due,'rows':rows}
                 publish('/api/ranking/'+key,'board-'+key+'.json',boards[key],at)
         except (OSError, ValueError, TypeError, KeyError) as exc:
             note(key, exc)
     try:
-        teams, at = fetch('https://api.opendota.com/api/teams',budget)
+        teams, at = fetch(catalogs.TEAMS,budget)
+        publish_catalog('teams',catalogs.directory(teams,'teams'),at)
         teams = sorted((v for v in teams if v.get('name') and isinstance(v.get('rating'), (float,int)) and v['rating']>0),key=lambda v:(-v['rating'],v['team_id']))[:25]
         if len(teams)!=25:
             raise ValueError('Incomplete OpenDota team table')
-        boards['teams']={'key':'teams','checked':at,'rows':[{'rank':i,'name':v['name'],'points':v['rating']} for i,v in enumerate(teams,1)]}
+        if at >= boards.get('teams',{}).get('checked',0):
+            boards['teams']={'key':'teams','checked':at,'rows':[{'rank':i,'name':v['name'],'points':v['rating']} for i,v in enumerate(teams,1)]}
     except (OSError, ValueError, TypeError, KeyError) as exc:
         note('teams',exc)
     save(DATA/'rankings.json',boards)
@@ -150,7 +209,12 @@ def main():
     leagues = load(OUT/'recent-leagues.json',[])
     known = load(OUT/'valve-results.json',{'games':[]})['games']
     summary = {row['match_id']:row for row in known if row.get('start_time',0)>=NOW-30*86400}
-    for league in leagues:
+    archived = {int(path.stem.split('-')[-1]) for path in DATA.glob('league-*.json')} | {10749}
+    tickets = set(leagues) | archived
+    for league in sorted(tickets):
+        prior_ticket = routes.get('/api/league/'+str(league))
+        if league not in leagues and prior_ticket and NOW-prior_ticket['asOf'] < 7*86400:
+            continue
         try:
             raw, at = fetch(VALVE+'IDOTA2League/GetLeagueData/v001?league_id='+str(league),budget)
             if raw['info']['league_id']!=league or not isinstance(raw.get('node_groups'),list):
@@ -183,7 +247,7 @@ def main():
     map_ids={str(r['match_id']) for r in rows}
     for route, entry in list(routes.items()):
         final=route.rsplit('/',1)[-1]
-        if route.startswith('/api/valve-game/') and final not in map_ids or route.startswith('/api/league/') and int(final) not in leagues:
+        if route.startswith('/api/valve-game/') and final not in map_ids or route.startswith('/api/league/') and int(final) not in tickets:
             (OUT/entry['file']).unlink(missing_ok=True)
             del routes[route]
     manifest['retry']={k:v for k,v in budget.items() if v>time()}
