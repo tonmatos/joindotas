@@ -57,10 +57,13 @@ export async function data(name) {
   }
   return bundledRecords.get(name);
 }
-export function indexArchive(tour, heroes) {
-  state.tour = tour;
+export function indexHeroes(heroes) {
   state.heroes = heroes;
   state.hero = new Map(heroes.map((h) => [h.id, h]));
+}
+export function indexArchive(tour, heroes) {
+  state.tour = tour;
+  indexHeroes(heroes);
   state.teams = new Map(tour.teams.map((t) => [t.id, t]));
   state.rounds = new Map(tour.rounds.map((r) => [r.id, r]));
   state.series = new Map([...tour.series, ...(tour.groupSeries ?? [])].map((s) => [String(s.id), s]));

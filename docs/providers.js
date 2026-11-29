@@ -34,18 +34,30 @@ export function saveObservation(key, value, limit = 0) {
   } catch { /* The packaged edition also works with storage disabled or full. */ }
 }
 
-export async function readRelay(path, ttl = 60) {
+export async function readRelay(path, ttl = 60, previous) {
   const base = new URL('./data/published/', import.meta.url);
-  const manifest = await read(new URL('index.json', base).href, 180);
+  const manifestUrl = new URL('index.json', base).href;
+  const manifest = await read(manifestUrl, 180);
   const entry = manifest.data.routes?.[path];
-  if (!entry || !/^[a-z0-9_-]+\.json$/.test(entry.file) || !positiveId(entry.asOf)) throw Error('Record not published');
+  if (!entry || !/^[a-z0-9_-]+\.json$/.test(entry.file) || !/^[a-f0-9]{64}$/.test(entry.sha256) ||
+      !positiveId(entry.asOf) || entry.asOf > now() + 60)
+    throw Error('Record not published');
+  if (previous && previous.digest === entry.sha256)
+    return { data:previous.data, asOf:entry.asOf, digest:entry.sha256 };
   const file = new URL(entry.file, base);
   file.searchParams.set('v', entry.sha256);
   const result = await read(file.href, ttl, 'text');
   const bytes = new TextEncoder().encode(result.data);
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), n => n.toString(16).padStart(2, '0')).join('');
-  if (hash !== entry.sha256) throw Error('Published data changed during the request');
-  return { data: JSON.parse(result.data), asOf: entry.asOf };
+  if (hash !== entry.sha256) {
+    // During a Pages deployment the manifest and data can reach an edge at different times.
+    for (const url of [manifestUrl, file.href]) {
+      const cached = cache.get(url);
+      if (cached && Number.isFinite(cached.expires)) cached.expires = Math.min(cached.expires, now() + 30);
+    }
+    throw Error('Published data changed during the request');
+  }
+  return { data: JSON.parse(result.data), asOf: entry.asOf, digest:hash };
 }
 
 function quotaReset() {
