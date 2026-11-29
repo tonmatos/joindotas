@@ -150,15 +150,22 @@ def check(engine, base, channel, local_only):
     expect(page.locator('.bracket-board').first).to_be_visible()
     for button in page.locator('.hub-ticker .row-score').all():
         key = button.get_attribute('data-row-score')
-        card = page.locator(f'.bracket-card[data-bracket-result="{key}"]')
+        card = page.locator(f'.bracket-card[data-app-route="{key.lstrip("#")}"]')
         if card.count():
-            numbers = card.locator('i span')
-            expect(numbers.first).to_be_hidden()
-            button.click()
+            numbers = card.locator('i')
             expect(numbers.first).to_be_visible()
-            assert numbers.all_text_contents() == button.inner_text().split(' : ')
+            result = numbers.all_inner_texts()
+            assert all(n.isdigit() for n in result)
             button.click()
-            expect(numbers.first).to_be_hidden()
+            assert result == button.inner_text().split(' : ')
+            button.click()
+            expect(numbers).to_have_text(result)
+            switch = page.locator('.hub-ticker .score-switch')
+            switch.click()
+            expect(switch).to_have_attribute('aria-checked','true')
+            switch.click()
+            expect(switch).to_have_attribute('aria-checked','false')
+            expect(numbers).to_have_text(result)
             break
     else:
         raise AssertionError('No linked finished series in the tournament ticker and bracket')
@@ -167,6 +174,12 @@ def check(engine, base, channel, local_only):
     expect(fit).to_have_attribute('aria-pressed','true')
     page.go_back()
     expect(page.locator('.event-summary')).to_be_visible()
+
+    visit('partidas/4986133311/', '.scoreboard')
+    page.locator('.game-stats summary').first.click()
+    headers = page.locator('.scoreboard').first.locator('th').all_inner_texts()
+    assert headers == ['Player', 'Hero', 'Deaths', 'Assists'], headers
+    assert 'kills' not in page.locator('.game-meta').first.inner_text().lower()
 
     visit('?view=coverages/2022', '.coverage-tile')
     field = page.locator('#coverage-search')

@@ -491,14 +491,13 @@ export async function remoteGameView(id, leagueId) {
       ' · ' + external('https://www.dota2.com/webapi/IDOTA2League/GetLeagueData/v001?league_id=' + extra.leagueId, 'Valve bracket') + '</p>';
   }
   const match = await getGame(id, leagueId),
-    row = feedRows().find((r) => r.matchId === id);
+    row = feedRows(true).find((r) => r.matchId === id);
   const across = external('https://www.opendota.com/matches/' + id, 'View game on OpenDota');
   const summary = row?.status === 'finished' ? '<p class="source-line">' + e(stamp(row.time)) + ' · ' +
     external(row.url, row.reportSeries ? 'Spectate result' : (row.provider || 'OpenDota') + ' result') + ' · ' +
     e((row.savedAsOf ? 'Saved result · ' : 'Checked · ') + stamp(row.savedAsOf || row.observedAt || state.feeds.reports.asOf)) +
     (row.disagreement ? ' · ' + external(row.disagreement, 'Sources disagree') : '') +
     (state.scores && row.winner ? ' · ' + e(row['team' + row.winner]) + ' won' : '') +
-    (row.scoreA != null && row.scoreB != null ? ' · Kills ' + score(row.scoreA, row.scoreB) : '') +
     '</p>' + toggleScores() : '';
   if (!match) {
     const parent = seriesForMap(id);
@@ -558,8 +557,6 @@ function renderApiGame(m, row) {
     leagueId: Number(m.leagueid),
     startTime: m.start_time,
     duration: m.duration,
-    radiantScore: m.radiant_score,
-    direScore: m.dire_score,
     radiantWin: m.radiant_win,
     radiantTeamId: m.radiant_team_id || radiant.team_id,
     direTeamId: m.dire_team_id || dire.team_id,
@@ -569,7 +566,6 @@ function renderApiGame(m, row) {
       name: p.name || p.personaname || 'Player',
       side: p.player_slot >= 128 ? 1 : 0,
       heroId: p.hero_id,
-      kills: p.kills,
       deaths: p.deaths,
       assists: p.assists
     })),
@@ -629,7 +625,7 @@ export async function currentPlayerView(value, originGame, leagueId) {
       e(stamp(game.start_time)) +
       '</p><p>' +
       e(pick?.name || 'Unknown hero') +
-      (state.scores ? ' · ' + [row.kills, row.deaths, row.assists].map(n => n ?? '–').join(' / ') + ' K/D/A' : '') +
+      (state.scores ? ' · Deaths ' + e(row.deaths ?? '–') + ' · Assists ' + e(row.assists ?? '–') : '') +
       '</p><a class="tile-link" href="#game/' +
       Number(originGame) + (game.valveSource ? '/' + game.leagueid : '') +
       '">Open game ' +

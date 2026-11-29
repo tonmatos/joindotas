@@ -273,6 +273,7 @@ export function reconcileSeriesGames(league, games, live = []) {
        matchesName(s.teamA, report.teamB) && matchesName(s.teamB, report.teamA)));
     if (candidates.length !== 1) continue;
     const node = candidates[0], key = keyFor(node);
+    node.reportSeries = report.reportSeries;
     const forward = matchesName(node.teamA, report.teamA);
     const a = forward ? report.scoreA : report.scoreB, b = forward ? report.scoreB : report.scoreA;
     fresh.set(key, report.lastUpdate);

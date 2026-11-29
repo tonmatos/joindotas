@@ -31,7 +31,7 @@ function snapshot(which, saved) {
   }
   if (which === 'reports') return { ...group(which, 'snapshot', saved.matches, saved.asOf, 'Saved tournament results.'), maps: saved.maps };
   const observed = saved.matches.length ? Math.max(...saved.matches.map(r => r.observedAt || saved.asOf)) : saved.asOf;
-  return { ...group(which, 'snapshot', saved.matches, observed, 'Saved results. Scores count hero kills.'),
+  return { ...group(which, 'snapshot', saved.matches, observed, 'Saved map results.'),
     checkedAt: saved.checkedAt || saved.asOf };
 }
 
@@ -96,7 +96,7 @@ async function recentGames(which) {
   const unique = [...new Map(matches.map(row => [row.matchId, row])).values()];
   const old = now() - asOf > (circuit ? 7200 : 300);
   return { ...group(which, old ? 'snapshot' : unique.length === (circuit ? response.data.listed : data.length) ? 'current' : 'partial',
-    unique, asOf, 'Completed games. Scores count hero kills.'), returned: unique.length };
+    unique, asOf, 'Completed games.'), returned: unique.length };
 }
 
 async function listedLobbies() {
@@ -107,7 +107,7 @@ async function listedLobbies() {
   const matches = active.filter(g => positiveId(g.match_id) && positiveId(g.league_id)).map(g => ({
     id: 'lobby-' + g.match_id, matchId: Number(g.match_id), leagueId: Number(g.league_id), league: 'League ' + g.league_id,
     teamA: g.team_name_radiant || 'Unknown', teamB: g.team_name_dire || 'Unknown', time: null,
-    scoreA: kills(g.radiant_score), scoreB: kills(g.dire_score), gameTime: Number.isInteger(g.game_time) ? g.game_time : null,
+    gameTime: Number.isInteger(g.game_time) ? g.game_time : null,
     lastUpdate: g.last_update_time, status: 'listed', provider: 'OpenDota',
     url: 'https://www.opendota.com/matches/' + g.match_id
   }));
@@ -210,9 +210,6 @@ async function liveGames(recent) {
       teamBId: positiveId(g.team_id_dire),
       league: leagues.get(g.league_id),
       leagueId: g.league_id,
-      scoreA: kills(g.radiant_score),
-      scoreB: kills(g.dire_score),
-      scoreType: 'kills',
       winner: null,
       format: 'Game',
       stage: '',
@@ -227,8 +224,8 @@ async function liveGames(recent) {
       url: `https://www.dota2.com/webapi/IDOTA2League/GetLeagueData/v001?league_id=${g.league_id}`
     }));
   const note = incomplete
-    ? 'Some live leagues could not be verified. Scores count hero kills.'
-    : 'Professional games in OpenDota’s spectator feed. Scores count hero kills.';
+    ? 'Some live leagues could not be verified.'
+    : 'Professional games in OpenDota’s spectator feed.';
   return group('live', incomplete ? 'partial' : 'current', matches, asOf, note);
 }
 

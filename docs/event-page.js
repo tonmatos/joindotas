@@ -8,13 +8,12 @@ import {
   money,
   external,
   empty,
-  toggleScores,
   safeURL,
   crumb
 } from './core.js';
 import { recentMeetings, rosterMoves } from './team-history.js';
 import { resolveTeamMark } from './marks.js';
-import { crest, inPlay, matchTable, playBadge, scoreRevealed, scoreSwitch } from './match-list.js';
+import { crest, inPlay, matchTable, playBadge, scoreSwitch } from './match-list.js';
 import { tierFor, tierCredit } from './tiers.js';
 import { eventRoster, rosterBlock } from './rosters.js';
 
@@ -176,18 +175,19 @@ export function bracket(series, rounds, getTeam, getUrl, label = 'Play-off', sco
       );
     }
     const url = getUrl(s), playing = inPlay(s);
-    const visibility = playing ? '' : ` data-bracket-result="${e(url)}" data-revealed="${scoreRevealed(url)}"`;
+    const scores = ['upcoming', 'unassigned'].includes(s.status) ? [] : s.score || [];
     cards.push(
-      `<a class="bracket-card${playing ? ' in-play' : ''}" href="${e(url)}" data-node="${e(scope + key)}"${visibility} style="left:${p.x}px;top:${p.y}px" title="${e(name)}">${s.teamIds
+      `<a class="bracket-card${playing ? ' in-play' : ''}" href="${e(url)}" data-node="${e(scope + key)}" style="left:${p.x}px;top:${p.y}px" title="${e(name)}">${s.teamIds
         .map((tid, i) => {
           const t = getTeam(tid);
-          const won = !playing && s.score?.[i] != null && s.score?.[1 - i] != null && s.score[i] > s.score[1 - i];
-          return `<span class="${won ? 'won' : ''}">${crest(t)}<b>${e(t.tag || t.name)}</b>${playing && !i ? playBadge(s) : ''}<i><span>${e(s.score?.[i] ?? '–')}</span></i></span>`;
+          const won = !playing && (s.winnerIndex === i || tid != null && s.winnerId === tid ||
+            Number.isInteger(scores[i]) && Number.isInteger(scores[1 - i]) && scores[i] > scores[1 - i]);
+          return `<span class="${won ? 'won' : ''}">${crest(t)}<b>${e(t.tag || t.name)}</b><i>${e(scores[i] ?? '–')}</i></span>`;
         })
-        .join('')}</a>`
+        .join('')}${playing ? playBadge(s) : ''}</a>`
     );
   }
-  return `<div class="bracket-shell"><div class="grid-commands"><button data-zoom="1" aria-label="Zoom in">${icon('zoomin')}</button><button data-zoom="-1" aria-label="Zoom out">${icon('zoomout')}</button><button data-bracket-fit aria-label="Fit bracket" aria-pressed="false" title="Fit bracket">${icon('fit')}</button>${document.fullscreenEnabled ? '<button data-bracket-full aria-label="Toggle full screen">' + icon('fullscreen') + '</button>' : ''}</div><div class="bracket-scroll" role="region" tabindex="0" aria-label="${e(label)} bracket"><div class="bracket-board" style="width:${width}px;height:${height}px"><svg aria-hidden="true" viewBox="0 0 ${width} ${height}">${lines.join('')}</svg>${labels.join('')}${cards.join('')}</div></div><div class="bracket-bottom"><button data-pan="-1" aria-label="Scroll bracket left">${icon('previous')}</button>${toggleScores()}<button data-pan="1" aria-label="Scroll bracket right">${icon('next')}</button></div></div>`;
+  return `<div class="bracket-shell"><div class="grid-commands"><button data-zoom="1" aria-label="Zoom in">${icon('zoomin')}</button><button data-zoom="-1" aria-label="Zoom out">${icon('zoomout')}</button><button data-bracket-fit aria-label="Fit bracket" aria-pressed="false" title="Fit bracket">${icon('fit')}</button>${document.fullscreenEnabled ? '<button data-bracket-full aria-label="Toggle full screen">' + icon('fullscreen') + '</button>' : ''}</div><div class="bracket-scroll" role="region" tabindex="0" aria-label="${e(label)} bracket"><div class="bracket-board" style="width:${width}px;height:${height}px"><svg aria-hidden="true" viewBox="0 0 ${width} ${height}">${lines.join('')}</svg>${labels.join('')}${cards.join('')}</div></div><div class="bracket-bottom"><button data-pan="-1" aria-label="Scroll bracket left">${icon('previous')}</button><button data-pan="1" aria-label="Scroll bracket right">${icon('next')}</button></div></div>`;
 }
 function groupTables(id, groups, teams, urlFor = (t) => teamLink(id, t)) {
   return `<div class="group-tables">${groups
@@ -420,7 +420,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
         if (!byDay.has(day)) byDay.set(day, []);
         byDay.get(day).push(row);
       }
-      content = [...byDay]
+      content = scoreSwitch() + [...byDay]
         .map(([day, rows]) => '<h3 class="match-day">' + e(day) + '</h3>' + matchTable(rows, (s) => s.href))
         .join('');
     } else if (key.startsWith('qualifier-')) {
@@ -465,7 +465,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
     eventLayout({item, tier:tierFor({leagueId:id, name:item.title}), count:item.teams.length && item.teams.length + ' teams',
       base, selected, menu, progress,
       body:(selected === 'overview' ? teamTiles(id, [...item.teams].sort((a,b) => a.name.localeCompare(b.name))) : '') + sections.join(''),
-      aside:`<div class="widget hub-ticker"><div class="ticker-head"><h2>${e(short)} matches</h2>${scoreSwitch()}</div>${matchTable(tickerRows, (s) => s.href)}${matchRows.length ? '<a class="show-all" href="' + e(base + '/matches') + '">Show all matches</a>' : ''}</div>${item.news?.length ? `<details class="widget news-ticker"><summary class="widget-title">News ticker</summary>${mediaList(item.news)}</details>` : ''}`,
+      aside:(selected === 'matches' ? coverageHead(item, false) : `<div class="widget hub-ticker"><div class="ticker-head"><h2>${e(short)} matches</h2>${scoreSwitch()}</div>${matchTable(tickerRows, (s) => s.href)}${matchRows.length ? '<a class="show-all" href="' + e(base + '/matches') + '">Show all matches</a>' : ''}</div>`) + (item.news?.length ? `<details class="widget news-ticker"><summary class="widget-title">News ticker</summary>${mediaList(item.news)}</details>` : ''),
       source:sourceNote + `<p class="source-line">${external(item.sourceUrl, 'Tournament source')}${Number.isFinite(item.facts.archivePrizePool) && item.facts.archivePrizePool !== item.facts.prizePool && Number.isFinite(item.facts.prizePool) ? ' · Final published prize pool ' + e(money(item.facts.prizePool)) : ''}</p>`})
   );
 }

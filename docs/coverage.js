@@ -214,12 +214,12 @@ function gameContent(g, names, useArchive = true, order = null) {
   const stats = [first, 1 - first]
     .map(
       (i) =>
-        `<div class="table-wrap"><table class="scoreboard"><caption>${e(names[i])} · ${i ? 'Dire' : 'Radiant'}</caption><thead><tr><th>Player</th><th>Hero</th><th>K</th><th>D</th><th>A</th></tr></thead><tbody>${roster(
+        `<div class="table-wrap"><table class="scoreboard"><caption>${e(names[i])} · ${i ? 'Dire' : 'Radiant'}</caption><thead><tr><th>Player</th><th>Hero</th><th>Deaths</th><th>Assists</th></tr></thead><tbody>${roster(
           i
         )
           .map(
             (p) =>
-              `<tr><td>${player(p)}</td><td><a href="#hero/${Number(p.heroId)}">${e(state.hero.get(Number(p.heroId))?.name || 'Unknown')}</a></td>${['kills', 'deaths', 'assists'].map((k) => '<td>' + e(state.scores ? (p[k] ?? '–') : '–') + '</td>').join('')}</tr>`
+              `<tr><td>${player(p)}</td><td><a href="#hero/${Number(p.heroId)}">${e(state.hero.get(Number(p.heroId))?.name || 'Unknown')}</a></td>${['deaths', 'assists'].map((k) => '<td>' + e(state.scores ? (p[k] ?? '–') : '–') + '</td>').join('')}</tr>`
           )
           .join('')}</tbody></table></div>`
     )
@@ -240,14 +240,14 @@ function gameContent(g, names, useArchive = true, order = null) {
     (g.supplements || []).map(s => ' · ' + external(s.url, s.name + ' ' + s.fields) + ' · ' +
       (s.saved ? 'Saved · ' : '') + checkedTime(s.checked)).join('') +
     (!useArchive && !draft.length ? ' · Draft order unavailable.' : '') +
-    (!useArchive && g.players.some(p => ['kills', 'deaths', 'assists'].some(k => p[k] == null)) ? ' · Some player statistics are unpublished.' : '');
+    (!useArchive && g.players.some(p => p.deaths == null || p.assists == null) ? ' · Some player statistics are unpublished.' : '');
   const log = draft.length
     ? `<details class="draft-log"><summary>Draft order · ${draft.length} picks and bans</summary><ol>${draft.map((p) => `<li><span>${e(names[p.side ?? sides.indexOf(p.teamId)])}</span><b>${p.isPick ? 'Pick' : 'Ban'}</b><a href="#hero/${Number(p.heroId)}">${e(state.hero.get(Number(p.heroId))?.name || 'Unknown')}</a></li>`).join('')}</ol></details>`
     : '';
   return (
     half(first, false) +
     half(1 - first, true) +
-    `<div class="game-meta"><span>${e(stamp(g.startTime))}</span><span>${icon('clock')} ${duration(g.duration)}</span><span>Kills ${score(g.radiantScore, g.direScore)}</span>${state.scores && winner >= 0 ? '<strong>' + e(names[winner]) + ' win</strong>' : ''}</div><details class="game-stats"><summary>Player statistics</summary><div class="stat-tables">${stats}</div></details>${log}<p class="source-line">${source}</p>`
+    `<div class="game-meta"><span>${e(stamp(g.startTime))}</span><span>${icon('clock')} ${duration(g.duration)}</span>${state.scores && winner >= 0 ? '<strong>' + e(names[winner]) + ' win</strong>' : ''}</div><details class="game-stats"><summary>Player statistics</summary><div class="stat-tables">${stats}</div></details>${log}<p class="source-line">${source}</p>`
   );
 }
 export function remoteGameContent(g, names) {
@@ -271,7 +271,7 @@ function checkedArchiveMap(record, current) {
     statsSource:source, statsChecked:current.valveChecked || current.statsChecked, saved:current.saved,
     players:record.players.map(p => {
       const confirmed = people.get(p.id);
-      return { ...p, kills:confirmed.kills ?? p.kills, deaths:confirmed.deaths ?? p.deaths, assists:confirmed.assists ?? p.assists };
+      return { ...p, deaths:confirmed.deaths ?? p.deaths, assists:confirmed.assists ?? p.assists };
     }) };
 }
 export function seriesView(id, gameId, current) {

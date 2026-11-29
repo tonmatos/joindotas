@@ -30,7 +30,7 @@ function aggregates() {
     players = new Map();
   for (const h of state.heroes) heroes.set(h.id, { picks: 0, bans: 0, wins: 0, players: new Map() });
   for (const p of state.players.values())
-    players.set(p.id, { games: 0, wins: 0, kills: 0, deaths: 0, assists: 0, heroes: new Map() });
+    players.set(p.id, { games: 0, wins: 0, heroes: new Map() });
   for (const g of state.games.values()) {
     for (const d of g.draft || []) if (!d.isPick && heroes.has(d.heroId)) heroes.get(d.heroId).bans++;
     for (const row of g.players || []) {
@@ -45,9 +45,6 @@ function aggregates() {
       if (p) {
         p.games++;
         p.wins += won;
-        p.kills += row.kills;
-        p.deaths += row.deaths;
-        p.assists += row.assists;
         const entry = p.heroes.get(row.heroId) || { count: 0, wins: 0 };
         entry.count++;
         entry.wins += won;
@@ -455,7 +452,6 @@ export function playerView(id) {
     metric(a.games, 'Games played') +
     metric(a.wins, 'Wins') +
     metric(percentage(a.wins, a.games), 'Win rate') +
-    metric(((a.kills + a.assists) / Math.max(1, a.deaths)).toFixed(2), 'KDA') +
     '</div>' +
     sect('Signature heroes') +
     '<div class="hero-grid">' +

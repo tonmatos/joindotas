@@ -25,7 +25,7 @@ import {
   fixtureView,
   tickerFilter,
   tickerClick,
-  indexMatchSeries, expireLeagueChecks, recentRows, feedHref,
+  indexMatchSeries, expireLeagueChecks, feedHref,
   feedRows
 } from './ticker.js';
 import { eventView } from './coverage.js';
@@ -436,7 +436,7 @@ function searchResults(q) {
     const seen = new Set();
     for (const event of state.feeds?.upcoming.events || [])
       items.push([event.name, 'Scheduled tournament', event.leagueId ? '#league/' + event.leagueId : '#calendar/' + encodeURIComponent(event.name)]);
-    for (const row of [...feedRows(), ...recentRows()]) {
+    for (const row of feedRows(/^\d+$/.test(term))) {
       if (!seen.has(row.league)) {
         seen.add(row.league);
         items.push([row.league, 'Coverage', row.leagueId ? '#league/' + row.leagueId : '#calendar/' + encodeURIComponent(row.league)]);
@@ -745,8 +745,6 @@ function bindInteractions() {
         copy.textContent = show ? copy.dataset.value : 'Show result';
         copy.setAttribute('aria-pressed', String(show));
       }
-      for (const card of document.querySelectorAll('[data-bracket-result="' + CSS.escape(hit.dataset.rowScore) + '"]'))
-        card.dataset.revealed = String(show);
       return;
     }
     if (hit.hasAttribute('data-filter-toggle')) {
