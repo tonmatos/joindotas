@@ -6,12 +6,11 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
-from urllib.parse import urlsplit
 from xml.etree import ElementTree as XML
 
 SITE = Path(__file__).resolve().parents[1] / 'docs'
-ORIGIN = os.environ.get('PAGES_URL', 'https://tonmatos.github.io/joindotas/').rstrip('/') + '/'
-BASE = urlsplit(ORIGIN).path
+PAGES_URL = os.environ.get('PAGES_URL', 'https://tonmatos.github.io/joindotas/').rstrip('/') + '/'
+ORIGIN = os.environ.get('PUBLIC_SITE_URL', 'https://joindotas.pages.dev/').rstrip('/') + '/'
 
 
 def data(name):
@@ -68,11 +67,12 @@ def build():
             # The archive also links to the same map as a tab of its TI9 series.
             routes[f'series/{sid}/{game}']=routes['game/'+str(game)]
     march=data('march-2022'); history=data('march-rosters')
+    coverage_names={c['id']:c['name'] for c in march['coverages']}
     for c in march['coverages']:
         cid=c['id'];add(f'history/coverage/{cid}',f'events/archive/{cid}/',c['name'],f"Historical tournament coverage for {c['name']}, including its recorded participants and matches.",'Historical events')
     for m in march['matches']+history['matches']:
-        sid=m['id'];teams=' vs. '.join(t['name'] for t in m['teams']); event=m.get('coverageName') or m.get('competition') or 'Archived tournament';stage=m.get('stage') or 'Match'
-        add(f'history/match/{sid}',f'matches/archive/{sid}/',teams+' · '+event, f'{stage}, {event}. {date(m.get("time"))}. Open the archived match and its recorded lineup and drafts.', 'Historical matches')
+        sid=m['id'];teams=' vs. '.join(t['name'] for t in m['teams']); event=m.get('coverageName') or coverage_names.get(m.get('coverageId')) or m.get('competition') or 'Archived tournament';stage=m.get('stage') or 'Match'
+        add(f'history/match/{sid}',f'matches/archive/{sid}/',teams+' · '+event, f'{stage}, {event}. {date(m.get("time"))}. Archived match sheet with any preserved lineups and drafts.', 'Historical matches')
     for t in history['players']:
         last=t.get('url','').rstrip('/').split('/')[-1].split('-')[0]
         if last.isdigit():add('history/player/'+last,'players/archive/'+last+'/',t['name']+' · Historical player','Archived professional match and roster records for '+t['name']+'.','Historical players')
@@ -105,27 +105,35 @@ def build():
         if key not in routes and 'game/'+str(gid) in routes:routes[key]=routes['game/'+str(gid)]
         if key in routes:routes.setdefault('game/'+str(gid),routes[key])
     (SITE/'routes.js').write_text('export const routes = '+json.dumps(routes,ensure_ascii=False,separators=(',',':'))+';\n',encoding='utf-8')
+    news = data('published/news')
+    edition = dict(data=news, asOf=data('published/index')['routes']['/api/catalog/news']['asOf'], saved=True)
+    (SITE/'news-edition.js').write_text('export default '+json.dumps(edition,ensure_ascii=False,separators=(',',':'))+';\n',encoding='utf-8')
     def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()[:12]
     imports={'./'+p.name:'./'+p.name+'?v='+digest(p) for p in sorted(SITE.glob('*.js'))}
     imap=json.dumps({'imports':imports},separators=(',',':'));style='style.css?v='+digest(SITE/'style.css')
-    nav='<nav aria-label="Coverage pages">'+' · '.join(f'<a href="{BASE}{routes[k][0]}">{escape(routes[k][1])}</a>' for k in ['home','news','matches','coverages','rankings/players','heroes','archive'])+f' · <a href="{BASE}directory/">Page index</a></nav>'
-    bulletins = data('published/news')['rows']
+    nav='<nav aria-label="Coverage pages">'+' · '.join(f'<a href="{routes[k][0] or "./"}">{escape(routes[k][1])}</a>' for k in ['home','news','matches','coverages','rankings/players','heroes','archive'])+' · <a href="directory/">Page index</a></nav>'
+    bulletins = news['rows']
     seen={}
     for key,(path,title,description) in routes.items():
         if path in seen:continue
         seen[path]=key
         dest=SITE/path/'index.html'; dest.parent.mkdir(parents=True,exist_ok=True)
-        headlines = ''
+        base = '../' * path.count('/') or './'
+        listing = ''
         if key in ('home','news'):
             items = ''.join(f'<li><a href="{escape(row["url"])}">{escape(row["title"])}</a> · {date(row["posted"])} UTC</li>'
                             for row in (bulletins if key == 'news' else bulletins[:3]))
-            headlines = f'<section id="news-snapshot" class="box"><h2>Latest from Valve</h2><ul>{items}</ul></section>'
-        page=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><base href="{BASE}"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#050609"><meta property="og:site_name" content="joindotas"><meta name="application-name" content="joindotas"><meta name="description" content="{escape(description)}"><link rel="canonical" href="{ORIGIN}{path}"><title>{escape(title)} | joindotas</title><link rel="icon" href="assets/gamepad.svg"><link rel="stylesheet" href="{style}"></head><body>
-<a class="skip" href="{BASE}{path}#content">Skip to content</a><header id="masthead"></header><main id="content" tabindex="-1"><h1>{escape(title)}</h1>{headlines}<div class="box"><p>{escape(description)}</p>{nav}</div></main><footer id="footer"></footer><dialog id="panel" aria-labelledby="panel-title"></dialog><noscript><p>Enable JavaScript for interactive brackets, score controls and live feeds.</p></noscript><script type="importmap">{imap}</script><script type="module">import "./app.js";</script></body></html>'''
+            listing = f'<section id="news-snapshot" class="box"><h2>Latest from Valve</h2><ul>{items}</ul></section>'
+        elif key == 'archive':
+            editions = ('matches/2022', 'coverages/2022', 'league/13256', 'event/overview')
+            items = ''.join(f'<li><a href="{routes[k][0]}">{escape(routes[k][1])}</a></li>' for k in editions)
+            listing = f'<section class="box"><h2>Historical editions</h2><ul>{items}</ul></section>'
+        page=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><base href="{base}"><script src="site-location.js"></script><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#050609"><meta property="og:site_name" content="joindotas"><meta name="application-name" content="joindotas"><meta name="description" content="{escape(description)}"><link rel="canonical" href="{ORIGIN}{path}"><title>{escape(title)} | joindotas</title><link rel="icon" href="assets/gamepad.svg"><link rel="stylesheet" href="{style}"></head><body>
+<a class="skip" href="{path or "./"}#content">Skip to content</a><header id="masthead"></header><main id="content" tabindex="-1"><h1>{escape(title)}</h1>{listing}<div class="box"><p>{escape(description)}</p>{nav}</div></main><footer id="footer"></footer><dialog id="panel" aria-labelledby="panel-title"></dialog><noscript><p>Enable JavaScript for interactive brackets, score controls and live feeds.</p></noscript><script type="importmap">{imap}</script><script type="module">import "./app.js";</script></body></html>'''
         dest.write_text(page,encoding='utf-8')
     directory=SITE/'directory';directory.mkdir(exist_ok=True)
-    all_links=''.join('<details><summary>'+escape(group)+f' ({len(rows)})</summary><ul>'+''.join(f'<li><a href="{BASE}{path}">{escape(title)}</a></li>' for path,title in rows.items())+'</ul></details>' for group,rows in groups.items())
-    (directory/'index.html').write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="canonical" href="{ORIGIN}directory/"><title>Page index | joindotas</title><link rel="stylesheet" href="{BASE}{style}"></head><body><main id="content"><h1>Page index</h1><div class="box">{nav}{all_links}</div></main></body></html>',encoding='utf-8')
+    all_links=''.join('<details><summary>'+escape(group)+f' ({len(rows)})</summary><ul>'+''.join(f'<li><a href="{path or "./"}">{escape(title)}</a></li>' for path,title in rows.items())+'</ul></details>' for group,rows in groups.items())
+    (directory/'index.html').write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><base href="../"><script src="site-location.js"></script><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="canonical" href="{ORIGIN}directory/"><title>Page index | joindotas</title><link rel="stylesheet" href="{style}"></head><body><main id="content"><h1>Page index</h1><div class="box">{nav}{all_links}</div></main></body></html>',encoding='utf-8')
     sitemap=XML.Element('urlset',xmlns='http://www.sitemaps.org/schemas/sitemap/0.9')
     for path in [*seen,'credits/','directory/']:XML.SubElement(XML.SubElement(sitemap,'url'),'loc').text=ORIGIN+path
     XML.ElementTree(sitemap).write(SITE/'sitemap.xml',encoding='utf-8',xml_declaration=True)

@@ -13,6 +13,10 @@ export async function catalog(key) {
     observations.set(key, latest);
   } catch {
     if (previous && previous === observations.get(key)) observations.set(key, { ...previous, saved: true });
+    if (key === 'news' && !observations.has(key)) {
+      const edition = await import('./news-edition.js').catch(() => null);
+      if (edition && !observations.has(key)) observations.set(key, edition.default);
+    }
   }
   return observations.get(key);
 }
@@ -40,7 +44,8 @@ export function catalogLabel(key) {
   const record = knownCatalog(key);
   if (key === 'news' && record) {
     const checks = [['Announcements', record.data.steamAt], ['Patch list', record.data.valveAt]];
-    return checks.filter(([,at]) => at).map(([source,at]) => source + ' checked ' + stamp(at)).join(' · ');
+    return (record.saved ? 'Saved edition · ' : '') + checks.filter(([,at]) => at)
+      .map(([source,at]) => source + ' checked ' + stamp(at)).join(' · ');
   }
   return key === 'heroes' && !record ? 'Archived observation · 28 November 2026' : observed(record);
 }

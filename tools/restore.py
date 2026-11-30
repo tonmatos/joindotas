@@ -6,9 +6,9 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError
 from urllib.request import urlopen
 from refresh import DATA, OUT, NOW, load, save
-from pages import ORIGIN
+from pages import PAGES_URL
 
-ROOT=ORIGIN+'data/'
+ROOT=PAGES_URL+'data/'
 
 
 def download(path):

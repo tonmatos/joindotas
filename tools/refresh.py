@@ -84,6 +84,11 @@ def scoreboard(raw, game, league, url):
 
 
 def verified_draft(draft, players):
+    if (not isinstance(players,list) or len(players) != 10 or not all(isinstance(p,dict)
+            and type(p.get('player_slot')) is int and type(p.get('hero_id')) is int and p['hero_id'] > 0 for p in players)
+            or {p.get('player_slot') for p in players} != {*range(5), *range(128,133)}
+            or len({p.get('hero_id') for p in players}) != 10):
+        return []
     if not isinstance(draft,list) or not draft or not all(isinstance(p,dict) and type(p.get('hero_id')) is int
             and p['hero_id'] > 0 and type(p.get('is_pick')) is bool and type(p.get('team')) is int and p['team'] in (0,1)
             and type(p.get('order')) is int and p['order'] >= 0 for p in draft):

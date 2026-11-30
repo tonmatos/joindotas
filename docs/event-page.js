@@ -9,6 +9,7 @@ import {
   external,
   empty,
   safeURL,
+  toggleScores,
   crumb
 } from './core.js';
 import { recentMeetings, rosterMoves } from './team-history.js';
@@ -27,6 +28,17 @@ export function eventExtra(id) {
   const event = record.data;
   return { ...item, facts:{ ...item.facts, startDate:event.startDate, endDate:event.endDate,
     location:event.location || item.facts.location, type:event.location ? null : item.facts.type }, sourceUrl:event.url };
+}
+export function qualifierForMap(mapId) {
+  for (const event of Object.values(state.extras?.events || {})) for (const group of event.qualifiers) {
+    const href = '#qualifier/' + event.leagueId + '/' + encode(group.id) + '/';
+    const regional = group.series.find(s => s.gameIds.includes(mapId));
+    if (regional) return { event, group, series:regional, href:href + encode(regional.id) };
+    for (const [index, open] of (group.openQualifiers || []).entries()) for (const round of open.rounds) {
+      const series = round.series.find(s => s.gameIds.includes(mapId));
+      if (series) return { event, group, series, href:href + 'open-' + index + '-' + encode(series.id) };
+    }
+  }
 }
 export const mainEventLink = (id) => (Number(id) === 10749 ? '#event/overview' : '#league/' + Number(id));
 const seriesLink = (id, sid) =>
@@ -280,6 +292,13 @@ function qualifierEnd(q) {
   const end = Math.max(0, ...q.series.map(s => s.startTime || s.scheduledTime || 0));
   return end || 0;
 }
+export function seriesGameCards(ids, leagueId, teams = []) {
+  if (!ids?.length) return empty('No map IDs or drafts have been published for this series yet.');
+  const href = id => '#game/' + Number(id) + (leagueId ? '/' + Number(leagueId) : '');
+  const links = ids.map((id, i) => `<a href="${href(id)}">Game ${i + 1}</a>`).join('');
+  return `<div class="listing-tools"><nav class="game-jump" aria-label="Games in this series">${links}</nav>${toggleScores()}</div>` +
+    ids.map((id, i) => `<section class="series-game">${sect('Game ' + (i + 1) + ' Details')}<div class="box game-detail" data-series-game="${Number(id)}" data-league="${Number(leagueId) || ''}" data-team-a="${Number(teams[0]) || ''}" data-team-b="${Number(teams[1]) || ''}"><p role="status">Loading map record…</p></div><a class="show-all" href="${href(id)}">Open map ${Number(id)}</a></section>`).join('');
+}
 export function qualifierView(id, qid, key) {
   const item = eventExtra(id),
     q = item?.qualifiers.find((v) => v.id === qid);
@@ -303,12 +322,9 @@ export function qualifierView(id, qid, key) {
     return (
       header +
       `<h1>${e(s.teamNames.join(' vs. '))}</h1><div class="box"><div class="match-when"><span>${e(entry.label)} · ${e(r.label)}</span><span>${e(stamp(s.scheduledTime))}</span></div><div class="score-head"><div class="side-head">${crest(sides[0])}${e(sides[0].name)}</div><button class="series-score concealed" data-scores><strong>${state.scores ? e((s.score || []).join(' : ')) : 'Show Results'}</strong></button><div class="side-head right">${crest(sides[1])}${e(sides[1].name)}</div></div></div>` +
-      empty('Verified team IDs and player lineups are unavailable in this open qualifier record.') +
+      empty('The organizer did not identify team IDs for this open qualifier. Unidentified map sides are shown as Radiant and Dire.') +
       recentMeetings({ team: null, opponent: null }) +
-      (s.gameIds?.length
-        ? sect('Games') +
-          `<div class="list-links">${s.gameIds.map((g, i) => `<a href="#game/${Number(g)}">Game ${i + 1}<small>${Number(g)}</small></a>`).join('')}</div>`
-        : '') +
+      seriesGameCards(s.gameIds, null) +
       `<p class="section-source">${external(entry.officialUrl || entry.url, 'Open qualifier record')}</p>`
     );
   }
@@ -336,12 +352,8 @@ export function qualifierView(id, qid, key) {
   return (
     header +
     `<h1>${e(sides.map((t) => t.tag).join(' vs. '))}</h1><div class="box"><div class="match-when"><span>${e(stamp(s.scheduledTime || s.startTime))}</span><span>${e(s.label || s.round)}</span></div><div class="score-head"><div class="side-head">${crest(sides[0])}${e(sides[0].name)}</div><button class="series-score concealed" data-scores><strong>${state.scores ? e(s.score.join(' : ')) : 'Show Results'}</strong><small>Best of ${e(s.bestOf)}</small></button><div class="side-head right">${crest(sides[1])}${e(sides[1].name)}</div></div></div>` +
-    empty('A verified map lineup is unavailable in this qualifier record.') +
     recentMeetings({ team: s.teamIds[0], leagueId: Number(id), opponent: s.teamIds[1] || null, before: s.startTime || s.scheduledTime, games: s.gameIds }) +
-    (s.gameIds.length
-      ? sect('Games') +
-        `<div class="list-links">${s.gameIds.map((g, i) => `<a href="#game/${Number(g)}">Game ${i + 1}<small>${Number(g)}</small></a>`).join('')}</div>`
-      : '') +
+    seriesGameCards(s.gameIds, Number(id), s.teamIds) +
     `<a class="show-all" href="${back}">${e(item.title)}</a>`
   );
 }

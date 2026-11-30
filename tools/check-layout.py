@@ -85,6 +85,7 @@ def check(engine, base, channel, local_only):
         assert response and response.ok, path
         if path not in ('directory/', 'credits/'):
             expect(page.locator('main[data-route]')).to_be_attached(timeout=60000)
+            assert page.evaluate('document.baseURI') == base, path
         expect(page.locator('main ' + selector).first).to_be_attached(timeout=15000)
         assert page.locator('main h1').first.inner_text() not in ('Page unavailable','Coverage unavailable'), path
 
@@ -95,11 +96,13 @@ def check(engine, base, channel, local_only):
         if path == 'archive/':
             expect(page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Archive')).to_have_attribute('aria-current','page')
             expect(page.get_by_role('link', name='Browse tournaments')).to_have_attribute('href', base + 'archive/march-2022/events/')
+            expect(page.locator('#archive-tournaments a[data-app-route="league/20208"]')).to_have_text('BLAST SLAM IX')
         if path in ('series/gf-1/', 'matches/archive/498035/', 'partidas/4986133311/'):
             draft = page.locator('.draft-pair').first
             expect(draft.locator('.draft-side h4')).to_have_text(['Picks', 'Bans', 'Picks', 'Bans'])
             expect(draft.locator('.picks .hero-cell b')).to_have_count(10)
         if path == '':
+            expect(page.locator('#home-events a[data-app-route="league/20208"]')).to_have_count(0)
             expect(page.locator('.current-feature h2')).to_be_visible()
             expect(page.locator('.current-feature .feature-action')).to_be_visible()
             page.get_by_role('link', name='All Dota 2 news').click()
@@ -116,6 +119,14 @@ def check(engine, base, channel, local_only):
             cards = page.locator('#official-news .bulletin')
             assert cards.locator('strong').all_inner_texts() == [r['title'] for r in published[1:]]
             assert cards.evaluate_all("links => links.map(a => a.href)") == [r['url'] for r in published[1:]]
+            # A failed catalog request must not erase the announcements bundled in this release.
+            pattern = '**/data/published/news.json*'
+            page.route(pattern, lambda route: route.abort())
+            visit('news/', '.current-feature h2 a')
+            expect(page.locator('#official-news [data-catalog="news"]')).to_contain_text('Saved edition')
+            expect(page.locator('.current-feature h2 a')).to_have_attribute('href', published[0]['url'])
+            expect(page.locator('#official-news .bulletin strong')).to_have_text([r['title'] for r in published[1:]])
+            page.unroute(pattern)
         for width in WIDTHS:
             page.set_viewport_size({'width': width, 'height': 900})
             metrics = page.evaluate("""() => {
@@ -248,11 +259,128 @@ def check(engine, base, channel, local_only):
     page.locator('.listing-tools [data-scores]').click()
 
     visit('matches/archive/498459/', 'h1')
-    expect(page.locator('main')).to_contain_text('No map draft was preserved')
+    expect(page.locator('main')).to_contain_text('The archived fixture was cancelled. No played map is recorded.')
+    expect(page.locator('.series-game')).to_have_count(0)
+
+    assert not page.evaluate("performance.getEntriesByType('resource').some(r => r.name.endsWith('/march-drafts.json'))")
+    draft_url = '**/data/march-drafts.json'
+    page.route(draft_url, lambda route: route.abort())
+    visit('matches/archive/490843/', '.match-head')
+    expect(page.locator('main h1')).to_have_text('Liquid vs. OG')
+    expect(page.locator('main')).to_contain_text('The archived draft data could not be loaded')
+    page.unroute(draft_url)
+    page.locator('main [data-retry]').click()
+    recovered = page.locator('main .series-game')
+    expect(recovered).to_have_count(2)
+    expect(recovered.nth(0).locator('.draft-side h3')).to_have_text(['Liquid', 'OG'])
+    expect(recovered.nth(0).locator('.picks b')).to_have_text(
+        ['Grimstroke', 'Spiritbreaker', 'Ember Spirit', 'Weaver', 'Luna', 'Razor', 'Mars', 'Puck', 'Wraith King', 'Snapfire'])
+    for panel in recovered.all():
+        expect(panel.locator('.picks a small')).to_have_count(10)
+        expect(panel.locator('.ban-line a')).to_have_count(14)
+    expect(recovered.nth(1).locator('.picks small').first).to_have_text('INSaNIA')
+
+    visit('matches/archive/496087/', '.series-game')
+    expect(page.locator('.series-game')).to_have_count(3)
+    awarded = page.locator('.series-game').nth(2)
+    expect(awarded).to_contain_text('This map was awarded by default; no played draft is recorded.')
+    expect(awarded.get_by_role('link', name='Original map ruling')).to_have_attribute('href', re.compile(r'/matches/496087-'))
+    expect(awarded.locator('.hero-cell')).to_have_count(0)
+
+    visit('matches/archive/489199/', '.earlier-lobby')
+    corrected = page.locator('.series-game').nth(1)
+    expect(corrected.locator('.draft-log li')).to_have_count(24)
+    expect(corrected.locator('.draft-pair').first.locator('.picks b')).to_contain_text(['Razor'])
+    earlier = corrected.locator('.earlier-lobby')
+    earlier.locator('summary').click()
+    expect(earlier.locator('.picks b')).to_contain_text(['Shadow Shaman'])
+    expect(earlier.locator('.ban-line .hero-cell')).to_have_count(0)
+
+    for match_id, left, right, count in ((497371,'Chicken Fighters','Winter Bear',3),
+                                         (498431,'M Y','UD Vessuwan',2), (498527,'Resurgence','KOBOLDS',2)):
+        visit(f'matches/archive/{match_id}/', '.series-game')
+        sections = page.locator('.series-game')
+        expect(sections).to_have_count(count)
+        for i, game in enumerate(sections.all()):
+            expect(game.locator('.draft-side h3 > span').first).to_contain_text(left)
+            expect(game.locator('.draft-side h3 > span').last).to_contain_text(right)
+            expect(game.locator('.picks .hero-cell')).to_have_count(10)
+            expect(game.locator('.scoreboard tbody tr')).to_have_count(10)
+            no_bans = match_id == 497371 and i == 0
+            expect(game.locator('.ban-line .hero-cell')).to_have_count(0 if no_bans else 14)
+            expect(game.locator('.draft-log li')).to_have_count(0 if no_bans else 24)
+            if no_bans:
+                expect(game).to_contain_text('Scored map 6483430009 used All Pick and has no recorded bans.')
+                game.locator('.prior-draft summary').click()
+                expect(game.locator('.prior-draft li')).to_have_count(24)
+                expect(game.locator('.prior-draft li').first).to_be_visible()
+                expect(game.get_by_role('link',name='Draft for lobby 6483389726')).to_have_attribute(
+                    'href', 'https://www.opendota.com/matches/6483389726')
+
+    # A direct bookmark uses the same historical names, order, and source-backed map as its sheet.
+    visit('?view=game/6481083229/13902', '.draft-log')
+    expect(page.locator('main h1')).to_have_text('Entropy Gaming vs. plan-B esports')
+    expect(page.locator('.draft-log li')).to_have_count(24)
+    expect(page.locator('a[data-app-route="history/match/493103"]').first).to_be_visible()
+    expect(page.locator('#top-nav a[data-app-route="archive"]')).to_have_attribute('aria-current','location')
+
+    if local_only:
+        # Existing browsers can have a KDA-only copy from before a preserved draft was added.
+        board = dict(games['6077053276'], picks_bans=[])
+        page.evaluate("""game => localStorage.setItem('jd.observations.1.game/'+game.match_id,
+            JSON.stringify({asOf:game.valveChecked, game}))""", board)
+    visit('?view=qualifier/13256/qualifier-china/453', '.draft-log')
+    qualifiers = page.locator('[data-series-game]')
+    expect(qualifiers).to_have_count(2)
+    for index, panel in enumerate(qualifiers.all()):
+        expect(panel.locator('.draft-log li')).to_have_count(24)
+        expect(panel.locator('.draft-side h3')).to_have_text(
+            ['Elephant' + ('Radiant' if index == 0 else 'Dire'), 'Team MagMa' + ('Dire' if index == 0 else 'Radiant')])
+    qualifiers.nth(1).locator('..').locator('a.show-all').click()
+    expect(page.locator('main h1')).to_have_text('Elephant vs. Team MagMa')
+    expect(page.locator('.draft-log li')).to_have_count(24)
+    visit('?view=qualifier/10749/qualifier-southeast-asia/open-0-R03-M001', '.draft-log')
+    expect(page.locator('[data-series-game] .draft-log li')).to_have_count(44)
+    expect(page.locator('.series-game a.show-all').first).to_have_attribute('data-app-route', 'game/4882743749')
+    page.locator('.series-game a.show-all').first.click()
+    expect(page.locator('main h1')).to_have_text('Radiant vs. Dire')
+    expect(page.locator('main')).to_contain_text('The map record does not identify both teams.')
+    expect(page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Archive')).to_have_attribute('aria-current','location')
+    expect(page.locator('main a[data-app-route="qualifier/10749/qualifier-southeast-asia/open-0-R03-M001"]')).to_have_text('Team Jinesbrus vs. 496 Gaming')
 
     visit('?view=fixture/schedule-1816502', '[data-series-game] .draft-log')
     expect(page.locator('[data-series-game]')).to_have_count(5)
     expect(page.locator('[data-series-game] .draft-log li')).to_have_count(120)
+    global_scores = page.locator('.listing-tools [data-scores]').first
+    global_scores.focus()
+    page.keyboard.press('Enter')
+    expect(page.locator('.game-meta strong')).to_have_count(5)
+    expect(global_scores).to_be_focused()
+    page.keyboard.press('Enter')
+    expect(page.locator('.game-meta strong')).to_have_count(0)
+    last_stats = page.locator('[data-series-game] .game-stats').last
+    last_stats.locator('summary').click()
+    local_scores = last_stats.get_by_role('switch', name='Show kills, deaths and assists')
+    local_scores.focus()
+    page.keyboard.press('Space')
+    expect(local_scores).to_be_checked()
+    assert last_stats.locator('[data-stat-value]').evaluate_all('cells => cells.every(c => c.textContent === c.dataset.statValue)')
+    assert set(page.locator('[data-series-game]').first.locator('[data-stat-value]').all_text_contents()) == {'–'}
+    expect(page.locator('.game-meta strong')).to_have_count(0)
+    for width in WIDTHS:
+        page.set_viewport_size({'width':width,'height':844})
+        teams = last_stats.locator('.table-wrap').evaluate_all("""tables => tables.map(t => {
+            const r = t.getBoundingClientRect(); return [r.left, r.right, r.top, t.scrollWidth - t.clientWidth];
+        })""")
+        a, b = teams
+        assert 0 <= a[0] < a[1] <= b[0]+1 and b[1] <= width and abs(a[2]-b[2]) <= 1 and max(a[3], b[3]) <= 1, (width, teams)
+    page.keyboard.press('Space')
+    expect(local_scores).not_to_be_checked()
+    expect(local_scores).to_be_focused()
+    if local_only:
+        page.evaluate("() => { window.checkedMapSwitch = document.activeElement; dispatchEvent(new Event('online')); }")
+        page.wait_for_function("!window.checkedMapSwitch.isConnected")
+        expect(local_scores).to_be_focused()
     visit('?view=fixture/od-9111239590', '.draft-log')
     expect(page.locator('.draft-log li')).to_have_count(24)
 
@@ -275,6 +403,8 @@ def check(engine, base, channel, local_only):
     expect(page.locator('main h1')).to_have_text('Archive')
     page.get_by_role('link', name='Browse matches').click()
     expect(page.locator('main')).to_have_attribute('data-route','#matches/2022')
+    assert page.evaluate('document.baseURI') == base
+    assert page.locator('footer a[href="directory/"]').evaluate('a => a.href') == base + 'directory/'
     page.go_back()
     expect(page.locator('main h1')).to_have_text('Archive')
     page.locator('[data-menu]').click()
@@ -283,6 +413,12 @@ def check(engine, base, channel, local_only):
     page.locator('[data-mobile-pane-button="recent"]').click()
     expect(page.locator('[data-pane="recent"]')).to_be_visible()
     expect(page.locator('[data-pane="upcoming"]')).to_be_hidden()
+    if local_only:
+        recent_button = page.locator('[data-mobile-pane-button="recent"]')
+        recent_button.focus()
+        page.evaluate("() => { window.checkedPaneButton = document.activeElement; dispatchEvent(new Event('online')); }")
+        page.wait_for_function("!window.checkedPaneButton.isConnected")
+        expect(recent_button).to_be_focused()
     page.locator('[data-search]').click()
     page.locator('#global-search').fill('Liquid')
     expect(page.locator('dialog a').first).to_be_visible()
@@ -290,6 +426,19 @@ def check(engine, base, channel, local_only):
     expect(page.locator('dialog')).to_be_hidden()
     assert not errors, errors
     if local_only:
+        fallback = context.new_page()
+        missing = '**/data/tournament.json*'
+        fallback.route(missing, lambda route: route.abort())
+        fallback.goto(base + 'news/', wait_until='domcontentloaded')
+        expect(fallback.locator('#retry-startup')).to_be_visible()
+        expect(fallback.locator('#news-snapshot li a').first).to_be_visible()
+        fallback.get_by_role('navigation', name='Coverage pages').get_by_role('link', name='Archive').click()
+        expect(fallback.locator('#retry-startup')).to_be_visible()
+        expect(fallback.get_by_role('link', name='March 2022 tournaments')).to_be_visible()
+        fallback.unroute(missing)
+        fallback.locator('#retry-startup').click()
+        expect(fallback.locator('main')).to_have_attribute('data-route', '#archive')
+        fallback.close()
         context.unroute_all(behavior='wait')
     browser.close()
     print(f'{len(PAGES)} page checks at {len(WIDTHS)} widths, including tournament and mobile interactions.')

@@ -1,11 +1,11 @@
 import { additionalLobbyRecords, roundKey } from './league.js';
 import { knownCatalog, newsImage, officialNews } from './catalogs.js';
 import { resultMaps } from './feeds.js';
-import { recentMeetings } from './team-history.js';
-import { draftSide, seriesGameCards } from './coverage.js';
+import { isPastLeague, recentMeetings } from './team-history.js';
+import { draftSide } from './coverage.js';
 import { blastFinals } from './spectate.js';
 import { mapPlayer, eventRoster, lineupPair, playerImage } from './rosters.js';
-import { eventDates, eventExtra, tournamentBanner } from './event-page.js';
+import { eventDates, eventExtra, tournamentBanner, seriesGameCards } from './event-page.js';
 import {
   $,
   state,
@@ -386,14 +386,15 @@ export function feature() {
     icon('next') + '</a></div></article>';
 }
 export function homeEvents() {
-  const today = dateKey(Date.now() / 1000);
+  const today = new Date().toISOString().slice(0, 10);
   const scheduled = new Map((state.feeds?.upcoming?.events || []).map(ev => [ev.leagueId || ev.name, ev]));
-  for (const item of Object.values(state.extras?.events || {})) {
+  for (const {leagueId} of Object.values(state.extras?.events || {})) {
+    const item = eventExtra(leagueId);
     const { startDate, endDate } = item.facts;
     if (startDate <= today && endDate >= today)
       scheduled.set(item.leagueId, { leagueId:item.leagueId, name:item.title, startDate, endDate });
   }
-  const cards = [...scheduled.values()].filter(ev => ev.endDate >= today)
+  const cards = [...scheduled.values()].filter(ev => ev.endDate >= today && !isPastLeague(ev.leagueId, today))
     .sort((a,b) => a.startDate.localeCompare(b.startDate)).slice(0,2).map(ev => {
       const item = ev.leagueId && eventExtra(ev.leagueId);
       const name = item?.title || ev.name;

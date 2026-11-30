@@ -30,6 +30,7 @@ export function entryTeam(row, side) {
 
 const revealed = new Map();
 export const resetRevealed = () => revealed.clear();
+export const isRevealed = id => revealed.get(String(id)) ?? state.scores;
 export function setRevealed(id, show) {
   revealed.set(String(id), show);
 }
@@ -74,7 +75,7 @@ export function matchStatus(row, key) {
     if (row.disputedWinner) return 'Result pending';
     const displayValue = matchResult(row);
     if (!displayValue) return 'Finished';
-    const show = revealed.get(String(key)) ?? state.scores;
+    const show = isRevealed(key);
     const kind = row.status === 'defwin' ? 'Walkover score' : seriesResult(row) ? 'Series score' : 'Map winner';
     return `<button class="row-score" type="button" data-row-score="${e(key)}" data-value="${e(displayValue)}" aria-pressed="${show}" aria-description="${kind} for ${e(row.teamA)} vs. ${e(row.teamB)}" title="${kind}">${show ? e(displayValue) : 'Show result'}</button>`;
   }

@@ -1133,23 +1133,23 @@ td {
 .scoreboard th {
   padding: 5px 4px;
 }
-.draft-log {
+:is(.draft-log, .prior-draft) {
   margin-top: 20px;
 }
-.draft-log summary {
+:is(.draft-log, .prior-draft) summary {
   cursor: pointer;
 }
-.draft-log ol {
+:is(.draft-log, .prior-draft) ol {
   columns: 2;
   column-gap: 30px;
   padding-left: 25px;
 }
-.draft-log li {
+:is(.draft-log, .prior-draft) li {
   break-inside: avoid;
   margin-bottom: 5px;
   font-size: 0.83rem;
 }
-.draft-log b {
+:is(.draft-log, .prior-draft) b {
   color: var(--gold);
   margin: 0 5px;
 }
@@ -1575,7 +1575,7 @@ dialog input {
   .scoreboard {
     font-size: 0.82rem;
   }
-  .draft-log ol {
+  :is(.draft-log, .prior-draft) ol {
     columns: 1;
   }
   .series-score strong {
@@ -2480,6 +2480,32 @@ dialog input {
 .stat-tables :is(td, th) {
   padding: 5px;
 }
+.scoreboard td:nth-child(-n+2) { white-space: normal; overflow-wrap: anywhere; }
+.game-stats .score-switch { min-height: 44px; }
+.scoreboard-faction { font: inherit; }
+.scoreboard-faction::before { content: '· '; }
+.stat-tables > .table-wrap { container-type: inline-size; }
+@container (max-width: 340px) {
+  .scoreboard, .scoreboard caption, .scoreboard tbody { display: block; }
+  .scoreboard caption { overflow-wrap: anywhere; }
+  .scoreboard-faction { display: block; color: var(--gold); }
+  .scoreboard-faction::before { content: none; }
+  .scoreboard thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .scoreboard tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0,1fr));
+    gap: 2px;
+    padding: 7px 4px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .scoreboard td { border: 0; padding: 0; background: transparent; text-align: left; }
+  .scoreboard td:nth-child(-n+2) { grid-column: 1 / -1; line-height: 1.35; }
+  .scoreboard td:first-child { font-weight: 700; }
+  .scoreboard td[data-stat-value] { color: var(--gold); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .scoreboard td:nth-child(3)::before { content: 'K '; }
+  .scoreboard td:nth-child(4)::before { content: 'D '; }
+  .scoreboard td:nth-child(5)::before { content: 'A '; }
+}
 .profile-head > .mark {
   width: 75px;
   height: 75px;
@@ -2490,10 +2516,10 @@ dialog input {
     height: 55px;
     margin-right: 10px;
   }
-  .group-tables,
-  .stat-tables {
+  .group-tables {
     grid-template-columns: minmax(0, 1fr);
   }
+  .stat-tables { gap: 6px; }
   .series-game,
   .matches-pane {
     scroll-margin-top: 70px;

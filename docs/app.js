@@ -38,10 +38,10 @@ import {
 } from './profiles.js';
 import { leagueView, remoteGameView, fillSeriesGames, calendarView, currentPlayerView, checkedSeriesView, checkedQualifierView } from './other-events.js';
 
-import { archiveView, coveragesView, coverageResults, coverageFilter, loadMarchArchive, historyView } from './listings.js';
-import { openQualifierGrid } from './event-page.js';
+import { archiveTournaments, archiveView, coveragesView, coverageResults, coverageFilter, loadMarchArchive, historyView } from './listings.js';
+import { openQualifierGrid, qualifierForMap } from './event-page.js';
 import { relativeTime, setRevealed, resetRevealed } from './match-list.js';
-import { rememberLeague } from './team-history.js';
+import { isPastLeague, rememberLeague } from './team-history.js';
 import { historyLeagueIds, loadLeague, readRelay, reconcileSeriesGames } from './league.js';
 import { loadTiers, toggleTier, tierFor } from './tiers.js';
 import { loadTeamMarks, refreshFeedMarks } from './marks.js';
@@ -255,7 +255,7 @@ async function render({ navigate = false } = {}) {
         html = await checkedQualifierView(a, b, c);
         break;
       case 'history':
-        html = historyView(a, b, c);
+        html = await historyView(a, b, c);
         break;
       case 'calendar':
         html = calendarView(a, b);
@@ -314,12 +314,15 @@ async function render({ navigate = false } = {}) {
     x: el.scrollLeft, zoom: el.firstElementChild.style.zoom,
     fit: el.closest('.bracket-shell').querySelector('[data-bracket-fit]').getAttribute('aria-pressed') === 'true'
   })) : [];
-  const focused = document.activeElement;
-  const focusKey = sameView && main.contains(focused) &&
-    ['data-node', 'data-row-score', 'data-bracket-fit', 'data-zoom'].find(key => focused.hasAttribute(key));
+  const focused = sameView && main.contains(document.activeElement) ? document.activeElement : null;
+  const focusedMap = focused?.closest('[data-series-game]')?.dataset.seriesGame;
+  const scoreFocus = focused?.hasAttribute('data-scores') ? [...main.querySelectorAll('[data-scores]')].indexOf(focused) : -1;
   main.innerHTML = html;
   main.dataset.route = route;
-  fillSeriesGames(main, mapDisclosures);
+  fillSeriesGames(main, mapDisclosures, panel => {
+    if (focusedMap === panel.dataset.seriesGame && document.activeElement === document.body)
+      replacementControl(panel, focused)?.focus({preventScroll: true});
+  });
   if (sameView) {
     const details = main.querySelectorAll('details');
     disclosures.forEach((open, i) => {
@@ -338,17 +341,16 @@ async function render({ navigate = false } = {}) {
         }
       }
     });
-    if (focusKey) main.querySelector('[' + focusKey + '="' + CSS.escape(focused.getAttribute(focusKey)) + '"]')?.focus({preventScroll: true});
+    if (focused && !focusedMap) (scoreFocus >= 0 ? main.querySelectorAll('[data-scores]')[scoreFocus] : replacementControl(main, focused))?.focus({preventScroll: true});
     window.scrollTo(0, viewportY);
   }
-  const archiveId = page === 'game' ? Number(b) : Number(a);
-  const pastLeague = archiveId === 10749 || state.archiveLeagues.some(league =>
-    league.id === archiveId && league.endTime && league.endTime * 1000 < Date.now());
+  const archiveId = page === 'game' ? qualifierForMap(Number(a))?.event.leagueId || Number(b) : Number(a);
+  const pastLeague = archiveId === 10749 || isPastLeague(archiveId);
   const archived = ['archive', 'event', 'series', 'history', 'story', 'team', 'player'].includes(page) ||
     (['matches', 'coverages'].includes(page) && a) ||
     (['league','qualifier','teams','players','game'].includes(page) && pastLeague) ||
     (['teams', 'players'].includes(page) && a?.startsWith('march-')) ||
-    (page === 'game' && state.games.has(Number(a)));
+    (page === 'game' && (state.games.has(Number(a)) || state.march?.mapSheets.has(Number(a))));
   const section = archived ? 'archive' : ['league', 'calendar', 'qualifier'].includes(page) ? 'coverages' :
     ['fixture', 'game'].includes(page) ? 'matches' : ['rankings','teams','players','proteam','proplayer'].includes(page) ?
       'rankings/players' : page === 'hero' ? 'heroes' : page;
@@ -507,7 +509,7 @@ function searchPanel() {
 }
 function updateMatchLists() {
   const [p, a] = parts();
-  if (['home', 'news'].includes(p) && $('#home-ticker')) $('#home-ticker').innerHTML = matchWidget();
+  if (['home', 'news'].includes(p) && $('#home-ticker')) replaceCatalogLinks($('#home-ticker'), matchWidget());
   const rosters = $('#home-rosters');
   if (rosters) {
     const html = homeRosters();
@@ -515,7 +517,7 @@ function updateMatchLists() {
     rosterMarkup = html;
   }
   if (p === 'matches' && !a && $('#matches-body')) {
-    $('#matches-body').innerHTML = matchColumns();
+    replaceCatalogLinks($('#matches-body'), matchColumns());
     $('.match-secondary .feed-note').innerHTML = matchFeedNotes();
   }
   if (p === 'coverages' && !a && $('#coverages-body'))
@@ -525,16 +527,29 @@ function updateMatchLists() {
 
 let refreshId = 0;
 let rosterMarkup;
+function replacementControl(container, previous) {
+  if (previous.matches('summary')) {
+    const matches = [...container.querySelectorAll('summary')].filter(s => s.parentElement.className === previous.parentElement.className);
+    return matches.length === 1 ? matches[0] : null;
+  }
+  const href = previous.dataset.appRoute ? '#' + previous.dataset.appRoute : previous.getAttribute('href');
+  if (href) {
+    const matches = [...container.querySelectorAll('a')].filter(a => a.getAttribute('href') === href);
+    return matches.find(a => a.className === previous.className) || matches[0];
+  }
+  const key = ['data-node','data-bracket-fit','data-zoom','data-row-score','data-map-stats','data-mobile-pane-button',
+    'data-page-key','data-tier','data-group','data-scores'].find(attr => previous.hasAttribute(attr));
+  return key && [...container.querySelectorAll('[' + key + ']')].find(el =>
+    el.getAttribute(key) === previous.getAttribute(key) && el.dataset.page === previous.dataset.page);
+}
 function replaceCatalogLinks(container, html, fallbackFocus) {
   const active = container.contains(document.activeElement) ? document.activeElement : null;
-  const href = active?.dataset.appRoute ? '#' + active.dataset.appRoute : active?.getAttribute('href');
   const expanded = container.querySelector('details')?.open;
   container.innerHTML = html;
   const details = container.querySelector('details');
   if (details && expanded) details.open = true;
   if (active) {
-    const link = href && [...container.querySelectorAll('a')].find(a => a.getAttribute('href') === href);
-    (link || details?.querySelector('summary') || fallbackFocus)?.focus({preventScroll:true});
+    (replacementControl(container, active) || details?.querySelector('summary') || fallbackFocus || container.querySelector('button, a'))?.focus({preventScroll:true});
   }
 }
 async function refreshCatalogViews(run) {
@@ -575,7 +590,7 @@ async function refresh(connectionChanged = false) {
         const hadLiveSeries = state.feeds.series?.matches.length;
         state.feeds = { ...state.feeds, [key]: section };
         updateMatchLists();
-          if (key === 'upcoming' && $('#home-events')) replaceCatalogLinks($('#home-events'), homeEvents(), null);
+        if (key === 'upcoming' && $('#home-events')) replaceCatalogLinks($('#home-events'), homeEvents(), null);
         if (key === 'series' && (hadLiveSeries || section.matches.length) && parts()[0] === 'league') render();
       }
     }), refreshCatalogViews(run)]);
@@ -606,6 +621,8 @@ async function refresh(connectionChanged = false) {
     ]);
     if (run !== refreshId) return;
     updateMatchLists();
+    if ($('#home-events')) replaceCatalogLinks($('#home-events'), homeEvents(), null);
+    if ($('#archive-tournaments')) replaceCatalogLinks($('#archive-tournaments'), archiveTournaments(), null);
     if (['fixture', 'calendar', 'rankings', 'game', 'proteam', 'proplayer', 'league'].includes(parts()[0])) await render();
   } finally {
     if (run === refreshId) refresh.running = false;
@@ -753,6 +770,14 @@ function bindInteractions() {
         button.setAttribute('aria-pressed', String(button === hit));
       return;
     }
+    if (hit.hasAttribute('data-map-stats')) {
+      const show = hit.getAttribute('aria-checked') !== 'true';
+      setRevealed(hit.dataset.mapStats, show);
+      hit.setAttribute('aria-checked', String(show));
+      for (const cell of hit.closest('.game-stats').querySelectorAll('[data-stat-value]'))
+        cell.textContent = show ? cell.dataset.statValue : '–';
+      return;
+    }
     if (hit.hasAttribute('data-row-score')) {
       const show = hit.getAttribute('aria-pressed') !== 'true';
       setRevealed(hit.dataset.rowScore, show);
@@ -803,15 +828,11 @@ function bindInteractions() {
       state.scores = !state.scores;
       resetRevealed();
       writePref('scores', String(state.scores));
-      if (panel.open) settingsPanel();
-      const parent = hit.closest('[data-pane]');
-      render().then(() => {
-        if (hit.classList.contains('score-switch'))
-          (parent
-            ? document.querySelector('[data-pane="' + parent.dataset.pane + '"] .score-switch')
-            : document.querySelector('.score-switch')
-          )?.focus({ preventScroll: true });
-      });
+      if (panel.open) {
+        settingsPanel();
+        panel.querySelector('[data-scores]').focus();
+      }
+      render();
       return;
     }
     const shell = hit.closest('.bracket-shell');
@@ -959,7 +980,6 @@ async function start() {
       loadTeamMarks(), data('rankings').catch(() => null), organizer('blast')
     ]);
     state.teamCoverage = teamCoverage;
-    state.archiveLeagues = [...history, featuredLeague];
     for (const league of history) rememberLeague(league);
     state.extras = extras;
     loadTiers(tiers);
@@ -977,12 +997,11 @@ async function start() {
     refresh();
   } catch (failure) {
     console.error('Startup failed', failure);
-    const headlines = $('#news-snapshot');
-    $('#content').innerHTML =
-      '<h1>Unable to load tournament data</h1>' +
-      empty('The site could not download the tournament records.') +
-      '<button class="btn" type="button" id="retry-startup">Retry loading this page</button>';
-    if (headlines) $('#content').append(headlines);
+    // Keep the published headlines, archive editions and ordinary navigation usable.
+    $('#masthead').hidden = true;
+    $('#footer').hidden = true;
+    $('#content').insertAdjacentHTML('beforeend', '<p role="status">Interactive match data could not be loaded.</p>' +
+      '<button class="btn" type="button" id="retry-startup">Retry loading this page</button>');
     $('#retry-startup').addEventListener('click', () => location.reload());
   }
 }
