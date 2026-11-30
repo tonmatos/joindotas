@@ -7,10 +7,21 @@ import { resultMaps } from '../docs/feeds.js';
 import { loadTiers } from '../docs/tiers.js';
 import { state } from '../docs/core.js';
 import { inPlayScore, matchStatus } from '../docs/match-list.js';
+import { isPastLeague, rememberLeague } from '../docs/team-history.js';
 import { feedRows, homeRosters, indexMatchSeries, upcomingRows } from '../docs/ticker.js';
 
 const json = async name => JSON.parse(await readFile(new URL('../docs/data/' + name + '.json', import.meta.url)));
 const raw = await json('published/league-20208');
+test('the actual grand final decides archive placement even if the organizer date is unavailable', async () => {
+  const league = await json('league-20208');
+  const final = league.series.find(s => s.bracket === 'Final' && s.roundLabel === 'Grand final');
+  const ticketOnly = { ...league, endDate: null };
+  rememberLeague({ ...ticketOnly, series: [{ ...final, status: 'started', winnerId: null, scoreA: 2, scoreB: 2 }] });
+  assert.equal(isPastLeague(league.id, '2026-11-29'), false);
+  rememberLeague(ticketOnly);
+  assert.equal(isPastLeague(league.id, '2026-11-29'), true);
+  assert.equal(isPastLeague(league.id, '2026-11-28'), false);
+});
 loadTiers(await json('tiers'));
 const now = Math.floor(Date.now() / 1000);
 const league = normalizeLeague(raw, 20208, now - 3600);

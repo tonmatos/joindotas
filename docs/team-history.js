@@ -11,6 +11,23 @@ export function rememberLeague(d) {
   if (saved?.asOf > d.asOf && d.state === 'snapshot') return;
   leagues.set(d.id, d);
 }
+export function isPastLeague(id, today = new Date().toISOString().slice(0, 10)) {
+  const league = leagues.get(Number(id));
+  if (!league) return false;
+  // Organizer dates cover the event; Valve's ticket can stay open after the final.
+  const end = league.endDate || (league.endTime && new Date(league.endTime * 1000).toISOString().slice(0, 10));
+  const finals = league.series.filter(s => s.bracket === 'Final' && s.roundLabel === 'Grand final');
+  if (finals.length === 1 && finals[0].status === 'finished' && finals[0].winnerId) {
+    const played = finals[0].startTime;
+    if (played && new Date(played * 1000).toISOString().slice(0, 10) <= today) return true;
+    if (end === today) return true;
+  }
+  return Boolean(end && end < today);
+}
+export function pastLeagues() {
+  const today = new Date().toISOString().slice(0, 10);
+  return [...leagues.values()].filter(league => isPastLeague(league.id, today));
+}
 export function seriesForMap(id) {
   for (const league of leagues.values()) {
     const series = league.series.find(s => s.gameIds?.includes(id));

@@ -1,8 +1,10 @@
 __pycache__/
+.wrangler/
 *.pyc
 /docs/**/index.html
 !/docs/credits/index.html
 /docs/index.html
 /docs/routes.js
+/docs/news-edition.js
 /docs/sitemap.xml
 /docs/robots.txt

@@ -16,9 +16,11 @@ SITE=Path(__file__).resolve().parents[1]/'docs'
 
 class Head(HTMLParser):
     def __init__(self):
-        super().__init__();self.canonical=None;self.heading=False;self.noindex=False
+        super().__init__();self.canonical=None;self.base=None;self.location_script=None;self.heading=False;self.noindex=False
     def handle_starttag(self,tag,attrs):
         values=dict(attrs)
+        if tag=='base':self.base=values['href']
+        if tag=='script' and 'site-location.js' in values.get('src',''):self.location_script=values['src']
         if tag=='link' and values.get('rel')=='canonical':self.canonical=values.get('href')
         if tag=='h1':self.heading=True
         if tag=='meta' and values.get('name')=='robots' and 'noindex' in values.get('content',''):self.noindex=True
@@ -27,8 +29,71 @@ class Head(HTMLParser):
 def record(file):return json.loads((SITE/file).read_text(encoding='utf-8'))
 
 
+def check_archived_drafts(march):
+    edition = record('data/march-drafts.json')
+    originals = {str(m['id']):m for m in record('data/march-rosters.json')['matches']}
+    originals.update({str(m['id']):m for m in march['matches']})
+    assert set(edition['matches']) == {key for key, sheet in originals.items() if sheet.get('hasDrafts')}
+    heroes = record('data/heroes.json') + record('data/published/heroes.json')['rows']
+    def normalize(name):
+        return re.sub('[^a-z0-9]', '', name.lower())
+    names = {normalize(h['name']) for h in heroes} | {'outworlddevourer'}
+    referenced = set()
+    for key, detail in edition['matches'].items():
+        sheet = originals[key]
+        source = sheet.get('sourceUrl') or sheet.get('archiveUrl')
+        assert source.startswith('https://web.archive.org/') and f'/matches/{key}' in source, key
+        games = detail['games']
+        assert (sheet.get('mapIds') or []) == [g['mapId'] for g in games if g.get('mapId')], key
+        numbers = [g['number'] for g in games]
+        assert numbers and numbers == sorted(set(numbers)) and min(numbers) >= 1, key
+        for game in games:
+            if game.get('note') and not game.get('teams') and not game.get('mapId'):
+                assert 'default' in game['note'].lower() and game['sourceUrl'] == source, (key, game['number'])
+                continue
+            if 'mapId' in game:
+                gid = str(game['mapId'])
+                board = edition['maps'][gid]
+                assert gid not in referenced and board['match_id'] == game['mapId'], (key, gid)
+                referenced.add(gid)
+                urls = [board.get('valveSource') or '', board.get('statsSource') or '']
+                assert any(u.startswith('https://') and gid in u for u in urls), gid
+                assert complete_lineup(board['players']), gid
+                assert all(type(p.get(k)) is int and p[k] >= 0 for p in board['players'] for k in ('kills','deaths','assists')), gid
+                if detail.get('mapTeamIds'):
+                    assert set(detail['mapTeamIds']) == {board['radiant_team_id'], board['dire_team_id']}, gid
+                if board.get('picks_bans'):
+                    assert board['picks_bans'] == verified_draft(board['picks_bans'], board['players']), gid
+                if not game.get('teams'):
+                    continue
+                assert 0 < board['earlierSheetLobby'] < board['match_id'] and board['disagreement'] == source, gid
+            assert game.get('winnerSide') in (None, 0, 1) and len(game['teams']) == 2, (key, game['number'])
+            used = []
+            for side, club in zip(game['teams'], sheet['teams']):
+                assert normalize(side['name']) in {normalize(club['name']), normalize(club['tag'])}, key
+                assert len(side['picks']) <= 5 and all(p.get('player') for p in side['picks']), key
+                used.extend(normalize(p['hero']) for p in side['picks'])
+                used.extend(normalize(hero) for hero in side['bans'])
+            assert used and len(set(used)) == len(used) and set(used) <= names, (key, game['number'])
+    assert referenced == set(edition['maps'])
+    for boards in (edition['maps'], march['maps']):
+        for gid, board in boards.items():
+            if board.get('priorDraftId'):
+                prior = board['priorDraft']
+                assert not board.get('picks_bans') and 0 < board['priorDraftId'] < int(gid), gid
+                assert prior and prior == verified_draft(prior, board['players']), gid
+
+
 def check_scoreboard_fallback():
-    raw = record('data/featured-games.json')['games']['9109105100']
+    games = record('data/featured-games.json')['games']
+    for gid, entry in games.items():
+        game = entry.get('primary', entry)
+        assert str(game['match_id']) == gid and game['leagueid'] > 0, gid
+        assert complete_lineup(game['players']), gid
+        assert all(type(p.get(k)) is int and p[k] >= 0 for p in game['players'] for k in ('kills','deaths','assists')), gid
+        if game.get('picks_bans'):
+            assert game['picks_bans'] == verified_draft(game['picks_bans'], game['players']), gid
+    raw = games['9109105100']
     result = dict(matchId=raw['match_id'], leagueId=raw['leagueid'], time=raw['start_time'], duration=raw['duration'],
                   teamAId=raw['radiant_team_id'], teamBId=raw['dire_team_id'], teamA=raw['radiant_team']['name'],
                   teamB=raw['dire_team']['name'], league=raw['league']['name'], scoreA=raw['radiant_score'],
@@ -37,6 +102,7 @@ def check_scoreboard_fallback():
     assert len(valid['players']) == 10 and len(valid['picks_bans']) == len(raw['picks_bans'])
     wrong_side = [dict(p,team=1-p['team']) if p['is_pick'] else p for p in raw['picks_bans']]
     assert not verified_draft(wrong_side, raw['players'])
+    assert not verified_draft(raw['picks_bans'], [dict(p,player_slot=127) if p['player_slot']==0 else p for p in raw['players']])
     with TemporaryDirectory() as folder:
         path = Path(folder)/'board.json'
         routes = {'/api/opendota-game/'+str(raw['match_id']): {'file':path.name}}
@@ -143,12 +209,33 @@ def main():
     tour=record('data/tournament.json'); march=record('data/march-2022.json')
     assert len(tour['games'])+len(tour['groupGames'])==193 and len(tour['players'])==90
     assert len(march['matches'])==48 and len(march['coverages'])==35 and len(record('data/heroes.json'))>=127
+    check_archived_drafts(march)
+    for sheet in march['matches']:
+        map_ids = [g['mapId'] for g in sheet.get('detail', {}).get('games', []) if g.get('mapId')]
+        if not map_ids:
+            continue
+        left, right = sheet['detail']['mapTeamIds']
+        wins = []
+        for gid in map_ids:
+            game = march['maps'][str(gid)]
+            assert gid == game['match_id'] and {left, right} == {game['radiant_team_id'], game['dire_team_id']}
+            assert complete_lineup(game['players']) and game['valveChecked'] > 0
+            assert game['valveSource'].endswith(f"league_id={game['leagueid']}&match_id={gid}")
+            assert all(p['name'] and all(type(p[k]) is int and p[k] >= 0 for k in ('kills','deaths','assists')) for p in game['players'])
+            if game.get('picks_bans'):
+                assert game['picks_bans'] == verified_draft(game['picks_bans'], game['players'])
+            wins.append(game['radiant_team_id'] if game['radiant_win'] else game['dire_team_id'])
+        if sheet.get('score') and len(map_ids) == len(sheet['detail']['games']):
+            assert [wins.count(left), wins.count(right)] == list(map(int, sheet['score'].split(':')))
     urls=[n.text for n in ElementTree.parse(SITE/'sitemap.xml').findall('.//{*}loc')]
     assert len(urls)==len(set(urls)) and len(urls)>1000
     for url in urls:
         assert url.startswith(BASE)
         path=SITE/url.removeprefix(BASE)/'index.html';head=Head();head.feed(path.read_text(encoding='utf-8'))
         assert head.canonical and urljoin(url,head.canonical)==url and head.heading and not head.noindex,path
+        for mount in ('https://example.test/', 'https://example.test/joindotas/'):
+            entry=urljoin(mount,url.removeprefix(BASE))
+            assert head.location_script and urljoin(urljoin(entry,head.base or ''),head.location_script)==mount+'site-location.js',path
     assert not any(p.suffix.lower() in ('.zip','.sqlite','.env','.pyw','.toml') or p.name=='.git' for p in SITE.rglob('*'))
     print(f'{len(urls)} crawlable pages, {len(manifest)} validated source records, 5 boards, complete archive counts passed.')
 

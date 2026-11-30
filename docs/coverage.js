@@ -23,7 +23,7 @@ import {
 import { bracket, eventExtra, eventTeamMark, tournamentPage, coverageHead, teamTiles } from './event-page.js';
 import { recentMeetings } from './team-history.js';
 import { eventRoster, mapPlayer, lineupPair } from './rosters.js';
-import { crest } from './match-list.js';
+import { crest, isRevealed } from './match-list.js';
 
 export const seriesTitle = (s) => tag(s.teamIds[0]) + ' vs. ' + tag(s.teamIds[1]);
 export const roundName = (s) =>
@@ -185,7 +185,7 @@ export function roster(p) {
     '</small></span></a>'
   );
 }
-export function draftSide(team, name, picks, bans, won, faction = '') {
+export function draftSide(team, name, picks, bans, won, faction = '', noBans = 'Not reported') {
   const hero = ({ id, name, player }) => {
     const label = name || state.hero.get(Number(id))?.name || (id ? 'Hero ' + id : 'Unknown hero');
     const caption = '<span><b>' + e(label) + '</b>' + (player ? '<small>' + e(player) + '</small>' : '') + '</span>';
@@ -195,7 +195,7 @@ export function draftSide(team, name, picks, bans, won, faction = '') {
   return '<section class="draft-side"' + (faction ? ' data-faction="' + e(faction) + '"' : '') + '><h3>' + crest(team) + '<span>' + e(name) +
     (faction ? '<small>' + e(faction) + '</small>' : '') + '</span>' + (won ? icon('trophy') : '') + '</h3>' +
     '<h4>Picks</h4><div class="picks">' + (picks.map(hero).join('') || 'Not reported') + '</div>' +
-    '<h4>Bans</h4><div class="ban-line">' + (bans.map(hero).join('') || 'Not reported') + '</div></section>';
+    '<h4>Bans</h4><div class="ban-line">' + (bans.map(hero).join('') || e(noBans)) + '</div></section>';
 }
 function gameContent(g, names, useArchive = true, order = null) {
   const sides = [g.radiantTeamId, g.direTeamId],
@@ -218,18 +218,21 @@ function gameContent(g, names, useArchive = true, order = null) {
     const team = useArchive
       ? eventTeamMark(10749, state.teams.get(sides[i]))
       : eventTeamMark(g.leagueId, { id: sides[i], name: names[i], logo: g.logos?.[i] });
-    return draftSide(team, names[i], picks, bans, state.scores && winner === i, i ? 'Dire' : 'Radiant');
+    return draftSide(team, names[i], picks, bans, state.scores && winner === i, i ? 'Dire' : 'Radiant',
+      g.priorDraftId ? 'None in this scored lobby' : undefined);
   }
   const first = order?.[0] && order[0] === sides[1] ? 1 : 0;
+  const statsKey = 'stats/' + g.id;
+  const showStats = isRevealed(statsKey);
   const stats = [first, 1 - first]
     .map(
       (i) =>
-        `<div class="table-wrap"><table class="scoreboard"><caption>${e(names[i])} · ${i ? 'Dire' : 'Radiant'}</caption><thead><tr><th>Player</th><th>Hero</th><th>Kills</th><th>Deaths</th><th>Assists</th></tr></thead><tbody>${roster(
+        `<div class="table-wrap"><table class="scoreboard"><caption>${e(names[i])} <small class="scoreboard-faction">${i ? 'Dire' : 'Radiant'}</small></caption><thead><tr><th>Player</th><th>Hero</th><th>Kills</th><th>Deaths</th><th>Assists</th></tr></thead><tbody>${roster(
           i
         )
           .map(
             (p) =>
-              `<tr><td>${player(p)}</td><td><a href="#hero/${Number(p.heroId)}">${e(state.hero.get(Number(p.heroId))?.name || 'Unknown')}</a></td>${['kills', 'deaths', 'assists'].map((k) => '<td>' + e(state.scores ? (p[k] ?? '–') : '–') + '</td>').join('')}</tr>`
+              `<tr><td>${player(p)}</td><td><a href="#hero/${Number(p.heroId)}">${e(state.hero.get(Number(p.heroId))?.name || 'Unknown')}</a></td>${['kills', 'deaths', 'assists'].map(k => '<td data-stat-value="' + e(p[k] ?? '–') + '">' + e(showStats ? (p[k] ?? '–') : '–') + '</td>').join('')}</tr>`
           )
           .join('')}</tbody></table></div>`
     )
@@ -246,20 +249,27 @@ function gameContent(g, names, useArchive = true, order = null) {
     (observed ? ' · ' + saved + 'Checked ' + checkedTime(observed) : !useArchive ? ' · Bundled game record' : '') +
     (g.summarySource ? ' · ' + external(g.summarySource, (g.summaryProvider || 'OpenDota') + ' map summary') + ' · ' +
       (g.summarySaved || g.saved ? 'Saved · ' : '') + checkedTime(g.summaryChecked) : '') +
-    (g.disagreement ? ' · ' + external(g.disagreement, 'Sources disagree on this map') : '') +
+    (g.disagreement ? ' · ' + external(g.disagreement, g.earlierSheetLobby ? 'Original joinDOTA match sheet' : 'Sources disagree on this map') : '') +
     (g.supplements || []).map(s => ' · ' + external(s.url, s.name + ' ' + s.fields) + ' · ' +
       (s.saved ? 'Saved · ' : '') + checkedTime(s.checked)).join('') +
-    (!useArchive && !draft.length ? ' · Draft order unavailable.' : '') +
+    (!useArchive && !draft.length && !g.priorDraftId ? ' · Draft order unavailable.' : '') +
     (!useArchive && g.players.some(p => p.kills == null || p.deaths == null || p.assists == null) ? ' · Some player statistics are unpublished.' : '');
-  const log = draft.length
-    ? `<details class="draft-log"><summary>Draft order · ${draft.length} picks and bans</summary><ol>${draft.map((p) => `<li><span>${e(names[p.side ?? sides.indexOf(p.teamId)])}</span><b>${p.isPick ? 'Pick' : 'Ban'}</b><a href="#hero/${Number(p.heroId)}">${e(state.hero.get(Number(p.heroId))?.name || 'Unknown')}</a></li>`).join('')}</ol></details>`
+  const draftLog = (moves, label, css) => moves?.length
+    ? `<details class="${css}"><summary>${e(label)} · ${moves.length} picks and bans</summary><ol>${moves.map((p) => `<li><span>${e(names[p.side ?? sides.indexOf(p.teamId)])}</span><b>${p.isPick ? 'Pick' : 'Ban'}</b><a href="#hero/${Number(p.heroId)}">${e(state.hero.get(Number(p.heroId))?.name || 'Unknown')}</a></li>`).join('')}</ol></details>`
     : '';
+  const log = draftLog(draft, 'Draft order', 'draft-log') + (g.priorDraftId ?
+    '<p class="source-line">Scored map ' + e(g.id) + ' used All Pick and has no recorded bans. A separate, earlier lobby recorded the same ten team picks: ' +
+    external('https://www.opendota.com/matches/' + g.priorDraftId, 'Draft for lobby ' + g.priorDraftId) + '.</p>' +
+    draftLog(g.priorDraft, 'Earlier lobby ' + g.priorDraftId, 'prior-draft') : '') +
+    (g.earlierSheetLobby ? '<p class="source-line">The original joinDOTA sheet used picks from ' +
+      external('https://www.opendota.com/matches/' + g.earlierSheetLobby, 'earlier lobby ' + g.earlierSheetLobby) +
+      '. The draft and player statistics shown here are from the scored map.</p>' : '');
   const kills = [g.radiantScore, g.direScore];
   const mapScore = state.scores && kills.every(Number.isInteger)
     ? '<span>Map kills · ' + e(names[first]) + ' ' + kills[first] + ' : ' + kills[1 - first] + ' ' + e(names[1 - first]) + '</span>' : '';
   return (
     '<div class="draft-pair">' + half(first) + half(1 - first) + '</div>' +
-    `<div class="game-meta"><span>${e(stamp(g.startTime))}</span><span>${icon('clock')} ${duration(g.duration)}</span>${mapScore}${state.scores && winner >= 0 ? '<strong>' + e(names[winner]) + ' win</strong>' : ''}</div>${log}<details class="game-stats"><summary>Player statistics</summary><div class="stat-tables">${stats}</div></details><p class="source-line">${source}</p>`
+    `<div class="game-meta"><span>${e(stamp(g.startTime))}</span><span>${icon('clock')} ${duration(g.duration)}</span>${mapScore}${state.scores && winner >= 0 ? '<strong>' + e(names[winner]) + ' win</strong>' : ''}</div>${log}<details class="game-stats"><summary>Player statistics</summary><button class="score-switch" type="button" role="switch" data-map-stats="${e(statsKey)}" aria-checked="${showStats}"><span aria-hidden="true"></span>Show kills, deaths and assists</button><div class="stat-tables">${stats}</div></details><p class="source-line">${source}</p>`
   );
 }
 export function remoteGameContent(g, names, order = null) {
@@ -285,13 +295,6 @@ function checkedArchiveMap(record, current) {
       const confirmed = people.get(p.id);
       return { ...p, kills:confirmed.kills ?? p.kills, deaths:confirmed.deaths ?? p.deaths, assists:confirmed.assists ?? p.assists };
     }) };
-}
-export function seriesGameCards(ids, leagueId, teams) {
-  if (!ids?.length) return empty('No map IDs or drafts have been published for this series yet.');
-  const href = id => '#game/' + Number(id) + (leagueId ? '/' + Number(leagueId) : '');
-  const links = ids.map((id, i) => `<a href="${href(id)}">Game ${i + 1}</a>`).join('');
-  return `<div class="listing-tools"><nav class="game-jump" aria-label="Games in this series">${links}</nav>${toggleScores()}</div>` +
-    ids.map((id, i) => `<section class="series-game">${sect('Game ' + (i + 1) + ' Details')}<div class="box game-detail" data-series-game="${Number(id)}" data-league="${Number(leagueId) || ''}" data-team-a="${Number(teams[0]) || ''}" data-team-b="${Number(teams[1]) || ''}"><p role="status">Loading map record…</p></div><a class="show-all" href="${href(id)}">Open map ${Number(id)}</a></section>`).join('');
 }
 export function seriesView(id, gameId, current) {
   const s = state.series.get(id);
