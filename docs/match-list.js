@@ -58,12 +58,7 @@ export function inPlayScore(row) {
 export function relativeTime(time, now = Date.now() / 1000) {
   if (!time) return 'TBA';
   if (state.timeDisplay === 'absolute') return stamp(time);
-  const mins = Math.floor((time - now) / 60);
-  if (mins < 0) return 'Due';
-  if (mins < 60) return mins + 'm';
-  if (mins < 1440) return Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm';
-  if (mins < 14 * 1440) return Math.floor(mins / 1440) + 'd ' + Math.floor((mins % 1440) / 60) + 'h';
-  return dateKey(time);
+  return time - now >= 14 * 86400 ? dateKey(time) : countdown(time, now);
 }
 export function matchStatus(row, key) {
   if (inPlay(row)) return inPlayScore(row);

@@ -1,5 +1,6 @@
 import {
   state,
+  searchKey,
   data,
   e,
   sect,
@@ -19,12 +20,17 @@ import { draftSide } from './coverage.js';
 import { renderApiGame } from './other-events.js';
 import { feedNote, feedRows } from './ticker.js';
 
-export const coverageFilter = { text: '', host: '', layout: 'grid' };
+export const coverageFilter = { text: '', host: '', layout: 'grid', open: false };
 const originalTeamId = (url) => Number(String(url || '').match(/\/teams\/(\d+)(?:-|\/|$)/)?.[1]) || 0;
 const originalPlayerId = url => Number(String(url || '').match(/\/players\/(\d+)(?:-|\/|$)/)?.[1]) || 0;
 const clubHref = (coverage, team) => '#history/team/' + Number(coverage) + '/' + Number(team);
 const realName = (name) => name && !/^(?:tbd|to be (?:determined|decided)|unknown team)$/i.test(name);
-export function loadMarchArchive(raw, supplement) {
+export async function loadMarchArchive() {
+  if (state.march) return true;
+  const files = await Promise.all([data('march-2022'), data('march-rosters')]).catch(() => null);
+  if (!files) return false;
+  if (state.march) return true;
+  const [raw, supplement] = files;
   const coverages = new Map(raw.coverages.map((c) => [Number(c.id), c]));
   const rows = raw.matches.map((m) => ({
     id: String(m.id),
@@ -163,6 +169,7 @@ export function loadMarchArchive(raw, supplement) {
       recent: rows.filter((r) => r.list === 'finished')
     }
   };
+  return true;
 }
 const historyHref = (m) => '#history/match/' + encodeURIComponent(m.id);
 const historyCoverage = (id) => '#history/coverage/' + encodeURIComponent(id);
@@ -271,10 +278,11 @@ function card(c) {
 }
 export function coverageResults(source) {
   const f = coverageFilter;
+  const term = searchKey(f.text);
   const items = eventRows(source).filter(
     (c) =>
       matchesTier(c.tier) &&
-      (c.name || '').toLowerCase().includes(f.text.toLowerCase()) &&
+      searchKey(c.name).includes(term) &&
       (!f.host || c.host === f.host)
   );
   return [
@@ -313,7 +321,7 @@ export function coveragesView(source = '') {
         .filter(Boolean)
     )
   ].sort();
-  return `<div class="listing-heading"><h1 class="listing-title">Tournaments</h1>${source === '2022' ? '<span>20 March 2022 archive</span>' : ''}</div><div class="coverage-options">${tierControl()}</div><div class="original-list-bar"><button class="list-filter-toggle" data-filter-toggle aria-expanded="false" aria-label="Filters">${icon('filter')}</button><div class="original-filters"><label class="list-filter"><span class="sr-only">Search tournaments</span><input id="coverage-search" type="search" placeholder="Search tournaments" value="${e(coverageFilter.text)}"></label><label class="list-filter"><span class="sr-only">Host/Series</span><select id="coverage-host"><option value="">Host/Series</option>${hosts.map((h) => `<option ${h === coverageFilter.host ? 'selected' : ''} value="${e(h)}">${e(h)}</option>`).join('')}</select></label></div>${modeButtons(coverageFilter.layout, 'coverages')}</div><div id="coverages-body">${coverageResults(source)}</div><div class="listing-tools"><nav aria-label="Coverage source"><a href="#archive">Archive</a><a href="#coverages">Current tournaments</a></nav></div>`;
+  return `<div class="listing-heading"><h1 class="listing-title">Tournaments</h1>${source === '2022' ? '<span>20 March 2022 archive</span>' : ''}</div><div class="coverage-options">${tierControl()}</div><div class="original-list-bar${coverageFilter.open ? ' filters-open' : ''}"><button class="list-filter-toggle" data-filter-toggle aria-expanded="${coverageFilter.open}" aria-label="Filters">${icon('filter')}</button><div class="original-filters"><label class="list-filter"><span class="sr-only">Search tournaments</span><input id="coverage-search" type="search" placeholder="Search tournaments" value="${e(coverageFilter.text)}"></label><label class="list-filter"><span class="sr-only">Host/Series</span><select id="coverage-host"><option value="">Host/Series</option>${hosts.map((h) => `<option ${h === coverageFilter.host ? 'selected' : ''} value="${e(h)}">${e(h)}</option>`).join('')}</select></label></div>${modeButtons(coverageFilter.layout, 'coverages')}</div><div id="coverages-body">${coverageResults(source)}</div><div class="listing-tools"><nav aria-label="Coverage source"><a href="#archive">Archive</a><a href="#coverages">Current tournaments</a></nav></div>`;
 }
 function historicalLogo(name) {
   const t = state.march.byName.get((name || '').toLowerCase());
@@ -348,7 +356,8 @@ function historicPicks(match, boards = state.march.raw.maps) {
     if (board) {
       const teams = { ids: [board.radiant_team_id, board.dire_team_id], names: [board.radiant_team.name, board.dire_team.name] };
       const order = match.detail.mapTeamIds || [teams.ids[teams.names.indexOf(match.teamA)]];
-      content = renderApiGame(board, null, order, teams);
+      content = renderApiGame(board, null, order, teams) +
+        '<a class="show-all" href="#game/' + Number(g.mapId) + '">Open map ' + e(g.mapId) + '</a>';
       if (board.earlierSheetLobby && g.teams?.length)
         content += '<details class="game-stats earlier-lobby"><summary>Earlier lobby picks from the original match sheet</summary>' +
           preservedDraft(g, false) + '</details>';

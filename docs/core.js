@@ -8,6 +8,10 @@ export { publicArt as art } from './public-media.js';
 import { publicArt as art } from './public-media.js';
 export const shortText = (text, max = 28) =>
   String(text).length > max ? String(text).slice(0, max - 1) + '…' : String(text);
+export function searchKey(value) {
+  const text = String(value ?? '').trim().toLowerCase();
+  return text.normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '') || text;
+}
 export function readPref(key, fallback) {
   try {
     return localStorage.getItem('jd.' + key) ?? fallback;
@@ -45,11 +49,11 @@ try {
 }
 const bundledRecords = new Map();
 export async function data(name) {
-  if (window.JD_DATA?.[name]) return window.JD_DATA[name];
-  if (name.startsWith('league-') && window.JD_DATA?.leagues?.[name.slice(7)])
-    return window.JD_DATA.leagues[name.slice(7)];
+  if (globalThis.JD_DATA?.[name]) return globalThis.JD_DATA[name];
+  if (name.startsWith('league-') && globalThis.JD_DATA?.leagues?.[name.slice(7)])
+    return globalThis.JD_DATA.leagues[name.slice(7)];
   if (!bundledRecords.has(name)) {
-    const request = fetch('data/' + name + '.json', { cache: 'no-cache' }).then(response => {
+    const request = fetch('data/' + name + '.json', { cache: 'no-cache', signal: AbortSignal.timeout(9000) }).then(response => {
       if (!response.ok) throw Error('Unable to read ' + name);
       return response.json();
     }).catch(error => { bundledRecords.delete(name); throw error; });

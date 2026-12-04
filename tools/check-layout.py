@@ -28,6 +28,7 @@ PAGES = (
     ('matches/', '.matches-pair'), ('matches/march-2022/', '.match-row'),
     ('matches/archive/498035/', 'h1'), ('series/gf-1/', '.match-head'), ('partidas/4986133311/', '.scoreboard'),
     ('?view=league/20208/series/32', '.match-head'), ('partidas/6227105229/', '.scoreboard'),
+    ('partidas/6481083229/', '.draft-log'),
     ('teams/', '.team-directory'), ('teams/2163/', '.profile-head'), ('?view=proteam/2163', '.team-title'),
     ('players/', '#directory-list'), ('players/111620041/', '.profile-head'), ('heroes/', '.hero-grid'),
     ('heroes/1/', 'h1'), ('rankings/teams/', '.ranking-table'), ('rankings/players/europe/', '.ranking-table'),
@@ -57,6 +58,90 @@ def local_site():
         finally:
             server.shutdown()
             worker.join()
+
+
+def check_discovery(page, base, visit):
+    page.set_viewport_size({'width': 390, 'height': 844})
+    visit('heroes/', '.hero-grid')
+    page.locator('[data-search]').click()
+    field = page.locator('#global-search')
+    first = page.locator('dialog .dialog-results a').first
+    for query, key in [('Io', 'hero/91'), ('anti mage', 'hero/1'), ('TI9', 'event/overview'),
+                       ('Team Liquid vs OG', 'series/gf-1'), ('490843', 'history/match/490843'),
+                       ('4986133311', 'game/4986133311'), ('6481083229', 'game/6481083229')]:
+        field.fill(query)
+        expect(first).to_have_attribute('data-app-route', key)
+    field.press('ArrowDown')
+    expect(first).to_be_focused()
+    page.keyboard.press('ArrowUp')
+    expect(field).to_be_focused()
+    field.press('Enter')
+    expect(page.locator('main h1')).to_have_text('Entropy Gaming vs. plan-B esports')
+    expect(page.locator('.draft-log li')).to_have_count(24)
+    assert page.url == base + 'partidas/6481083229/'
+    page.locator('main a[data-app-route="history/match/493103"]').first.click()
+    expect(page.get_by_role('link', name='Open map 6481083229')).to_have_attribute('href', base + 'partidas/6481083229/')
+
+    visit('archive/march-2022/events/', '.coverage-tile')
+    page.locator('[data-filter-toggle]').click()
+    page.locator('#coverage-search').fill('Dota Pro Circuit')
+    page.locator('[data-mode="list"]').click()
+    expect(page.locator('#coverage-search')).to_be_visible()
+    entry = page.locator('.cover-list tbody a').first
+    entry.click()
+    expect(page.locator('main')).to_have_attribute('data-route', re.compile('^#history/coverage/'))
+    page.go_back()
+    expect(page.locator('#coverage-search')).to_have_value('Dota Pro Circuit')
+    expect(page.locator('#coverage-search')).to_be_visible()
+    expect(entry).to_be_focused()
+
+    for kind, prefix in [('teams', 'proteam/'), ('players', 'proplayer/')]:
+        visit(kind + '/', '.team-directory')
+        rows = page.request.get(base + 'data/published/' + kind + '.json').json()['rows']
+        links = page.locator('.team-directory a')
+        pages = page.locator('.directory-summary [data-page]')
+        pages.last.click()
+        start = ((len(rows) - 1) // 100) * 100
+        expect(links).to_have_count(len(rows) - start)
+        assert links.evaluate_all('links => links.map(a => a.dataset.appRoute)') == [
+            prefix + str(row['id']) for row in rows[start:]]
+        expect(page.locator('.directory-summary .result-count')).to_be_focused()
+        last = links.last
+        route = last.get_attribute('data-app-route')
+        last.click()
+        expect(page.locator('main')).to_have_attribute('data-route', '#' + route, timeout=30000)
+        page.go_back()
+        expect(page.locator('main')).to_have_attribute('data-route', '#' + kind)
+        expect(last).to_be_focused()
+        expect(last).to_have_attribute('data-app-route', route)
+        search = page.locator('#directory-search')
+        search.fill(str(rows[0]['id']))
+        expect(links.first).to_have_attribute('data-app-route', prefix + str(rows[0]['id']))
+        search.fill('')
+        expect(pages.first).to_have_attribute('aria-current', 'page')
+
+    visit('archive/ti9/matches/', '.match-row')
+    page.locator('.match-secondary summary').click()
+    team = page.locator('#match-team1')
+    team.fill('  Liquid  ')
+    expect(page.locator('.match-row')).to_have_count(15)
+    detail = page.locator('.match-row .match-details-link').nth(10)
+    detail.click()
+    expect(page.locator('.match-head')).to_be_visible()
+    page.go_back()
+    expect(team).to_have_value('  Liquid  ')
+    expect(detail).to_be_focused()
+    expect(detail).to_be_in_viewport()
+    page.locator('#match-team2').fill('OG')
+    expect(page.locator('.match-row')).to_have_count(1)
+    expect(page.locator('.row-score')).to_have_text('Show result')
+    page.locator('#match-from').fill('2019-08-26')
+    page.locator('#match-to').fill('2019-08-24')
+    expect(page.locator('#matches-body')).to_contain_text('The end of the date range must follow the start.')
+    page.locator('[data-clear-filters]').click()
+    expect(team).to_have_value('')
+    expect(page.locator('.match-row')).to_have_count(24)
+    expect(page.locator('[data-clear-filters]')).to_be_focused()
 
 
 def check(engine, base, channel, local_only):
@@ -105,6 +190,13 @@ def check(engine, base, channel, local_only):
             expect(page.locator('#home-events a[data-app-route="league/20208"]')).to_have_count(0)
             expect(page.locator('.current-feature h2')).to_be_visible()
             expect(page.locator('.current-feature .feature-action')).to_be_visible()
+            if local_only:
+                page.wait_for_function("""() => {
+                    const lead = document.querySelector('.current-feature-art img');
+                    return lead?.src.endsWith('/assets/team-stage.jpg') && lead.naturalWidth > 0;
+                }""")
+                page.wait_for_function("""() => [...document.querySelectorAll('.bulletin-art img')]
+                    .every(i => !i.getClientRects().length || i.naturalWidth > 0)""")
             page.get_by_role('link', name='All Dota 2 news').click()
             expect(page.locator('main')).to_have_attribute('data-route','#news')
             page.go_back()
@@ -424,6 +516,22 @@ def check(engine, base, channel, local_only):
     expect(page.locator('dialog a').first).to_be_visible()
     page.keyboard.press('Escape')
     expect(page.locator('dialog')).to_be_hidden()
+    check_discovery(page, base, visit)
+    if local_only:
+        # An unavailable archive must leave news usable and allow a later retry in place.
+        missing_files = ['**/data/' + name + '.json' for name in ('league-19102','march-rosters','team-coverage','heroes','release')]
+        for pattern in missing_files:
+            page.route(pattern, lambda route: route.abort())
+        visit('news/', '#official-news .bulletin')
+        expect(page.locator('#retry-records')).to_be_visible()
+        assert not page.evaluate("""performance.getEntriesByType('resource').some(r =>
+            ['march-2022.json', 'march-rosters.json', 'rankings.json'].some(file => r.name.endsWith('/' + file)))""")
+        visit('matches/archive/490843/', '[data-retry]')
+        for pattern in missing_files:
+            page.unroute(pattern)
+        page.locator('main [data-retry]').click()
+        expect(page.locator('main h1')).to_have_text('Liquid vs. OG')
+        expect(page.locator('.series-game')).to_have_count(2)
     assert not errors, errors
     if local_only:
         fallback = context.new_page()

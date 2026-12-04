@@ -229,6 +229,8 @@ def main():
             assert [wins.count(left), wins.count(right)] == list(map(int, sheet['score'].split(':')))
     urls=[n.text for n in ElementTree.parse(SITE/'sitemap.xml').findall('.//{*}loc')]
     assert len(urls)==len(set(urls)) and len(urls)>1000
+    march_ids = set(march['maps']) | set(record('data/march-drafts.json')['maps'])
+    assert {f'{BASE}partidas/{gid}/' for gid in march_ids} <= set(urls)
     for url in urls:
         assert url.startswith(BASE)
         path=SITE/url.removeprefix(BASE)/'index.html';head=Head();head.feed(path.read_text(encoding='utf-8'))

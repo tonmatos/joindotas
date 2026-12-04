@@ -1,8 +1,10 @@
 # joindotas
 
-[Open the full site](https://joindotas.pages.dev/). Version 0.4.16, published edition for 2026-11-29 (America/Bogota).
+[Open the full site](https://joindotas.pages.dev/). Version 0.4.17, published edition for 2026-12-03 (America/Bogota).
 
 An independent, noncommercial reconstruction of joinDOTA’s 2019–2022 website. The original application powers the home page, matchticker, search, filters, tournament brackets, draft and scoreboard views, player and team profiles, hero directory and rankings. The [Archive](https://joindotas.pages.dev/archive/) holds the dated historical editions, separate from current news, matches and events. Completed match results stay behind score-reveal controls. It uses licensed editorial images and open fonts. [Credits](https://joindotas.pages.dev/credits/)
+
+Search puts exact names and IDs first. Try a hero, a team pairing, a March 2022 match number or a recorded map ID. The arrow keys move through results and Enter opens a result. The player and team directories include every page of the published OpenDota lists. Back restores the filters, page and selected link when returning from a profile or match.
 
 OpenDota and Spectate supply current matches from the browser. Valve publishes the regional player boards, brackets and additional map records. GitHub Pages publishes checked copies of those records on an hourly schedule, with their observation times. OpenDota supplies team ratings. The team ranking view also links to E-Rankings’ monthly standings. The additional datdota lobby listing opens on its publisher’s website.
 
@@ -22,7 +24,7 @@ Open directories, hero pages, news and search pick up new published observations
 
 Tournament overviews put dates, prize, organizer, location, matches and participants together. Current team marks come from tournament organizers or the team registry. Historical coverage uses event-specific artwork where available. The site displays the team's initials when its image cannot be loaded.
 
-Supplementary March 2022 drafts load only when a reader opens the match or a linked game. Original match sheets retain their game numbering and distinguish default wins from played maps. Where a separate earlier lobby is documented, its draft is labelled separately from the scored game's picks, bans and player statistics.
+The March 2022 listings and rosters load when a reader opens the relevant archive, a directory with edition choices or search. Supplementary drafts load only when a reader opens the match or a linked game. All 45 preserved March scoreboards have direct links. Original match sheets retain their game numbering and distinguish default wins from played maps. Where a separate earlier lobby is documented, its draft is labelled separately from the scored game's picks, bans and player statistics.
 
 GitHub Pages builds and publishes the hourly edition. The public address, **joindotas.pages.dev**, serves that same publication without a second data refresh. Old GitHub Pages bookmarks forward to the matching page, including match queries and fragments. `PUBLIC_SITE_URL` sets the canonical and sitemap origin; `PAGES_URL` identifies the underlying GitHub Pages edition used for data recovery. If the public forwarding layer changes, deploy it from `hosting/` with `npx wrangler@4.72.0 pages deploy --branch main`.
 

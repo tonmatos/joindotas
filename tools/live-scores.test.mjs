@@ -5,13 +5,26 @@ import { normalizeLeague, reconcileSeriesGames } from '../docs/league.js';
 import { reportedLive } from '../docs/spectate.js';
 import { resultMaps } from '../docs/feeds.js';
 import { loadTiers } from '../docs/tiers.js';
-import { state } from '../docs/core.js';
-import { inPlayScore, matchStatus } from '../docs/match-list.js';
+import { searchKey, state } from '../docs/core.js';
+import { inPlayScore, matchStatus, relativeTime } from '../docs/match-list.js';
 import { isPastLeague, rememberLeague } from '../docs/team-history.js';
 import { feedRows, homeRosters, indexMatchSeries, upcomingRows } from '../docs/ticker.js';
 
 const json = async name => JSON.parse(await readFile(new URL('../docs/data/' + name + '.json', import.meta.url)));
 const raw = await json('published/league-20208');
+test('directory and match filters ignore accents, spacing and punctuation but preserve non-Latin names', () => {
+  assert.equal(searchKey('  Anti-Mage '), searchKey('anti mage'));
+  assert.equal(searchKey('São Paulo'), searchKey('Sao Paulo'));
+  assert.equal(searchKey('医者watson`'), '医者watson');
+  assert.equal(searchKey('...'), '...');
+});
+test('the matchticker counts the final minute until the scheduled instant', () => {
+  const start = 1800000000;
+  assert.equal(relativeTime(start, start - 3599), '1h 0m');
+  assert.equal(relativeTime(start, start - 1), '1m');
+  assert.equal(relativeTime(start, start), 'Due');
+  assert.equal(relativeTime(null, start), 'TBA');
+});
 test('the actual grand final decides archive placement even if the organizer date is unavailable', async () => {
   const league = await json('league-20208');
   const final = league.series.find(s => s.bracket === 'Final' && s.roundLabel === 'Grand final');
