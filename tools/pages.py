@@ -70,9 +70,14 @@ def build():
     coverage_names={c['id']:c['name'] for c in march['coverages']}
     for c in march['coverages']:
         cid=c['id'];add(f'history/coverage/{cid}',f'events/archive/{cid}/',c['name'],f"Historical tournament coverage for {c['name']}, including its recorded participants and matches.",'Historical events')
+    march_maps = set()
     for m in march['matches']+history['matches']:
         sid=m['id'];teams=' vs. '.join(t['name'] for t in m['teams']); event=m.get('coverageName') or coverage_names.get(m.get('coverageId')) or m.get('competition') or 'Archived tournament';stage=m.get('stage') or 'Match'
         add(f'history/match/{sid}',f'matches/archive/{sid}/',teams+' · '+event, f'{stage}, {event}. {date(m.get("time"))}. Archived match sheet with any preserved lineups and drafts.', 'Historical matches')
+        for gid in m.get('mapIds') or [g['mapId'] for g in m.get('detail', {}).get('games', []) if g.get('mapId')]:
+            march_maps.add(gid)
+            add(f'game/{gid}', f'partidas/{gid}/', f'{teams} · Game {gid}',
+                f'{event}. {date(m.get("time"))}. Archived map, draft and scoreboard from the March 2022 edition.', 'Games')
     for t in history['players']:
         last=t.get('url','').rstrip('/').split('/')[-1].split('-')[0]
         if last.isdigit():add('history/player/'+last,'players/archive/'+last+'/',t['name']+' · Historical player','Archived professional match and roster records for '+t['name']+'.','Historical players')
@@ -104,7 +109,8 @@ def build():
         if path not in groups['Games']:add(key,path,title,f'{ev or "Dota 2"}, {date(stamp)}. Match {gid}, its teams, public map record and available scoreboard.','Games')
         if key not in routes and 'game/'+str(gid) in routes:routes[key]=routes['game/'+str(gid)]
         if key in routes:routes.setdefault('game/'+str(gid),routes[key])
-    (SITE/'routes.js').write_text('export const routes = '+json.dumps(routes,ensure_ascii=False,separators=(',',':'))+';\n',encoding='utf-8')
+    (SITE/'routes.js').write_text('export const routes = '+json.dumps(routes,ensure_ascii=False,separators=(',',':'))+';\n'
+        'export const marchMaps = new Set('+json.dumps(sorted(march_maps))+');\n',encoding='utf-8')
     news = data('published/news')
     edition = dict(data=news, asOf=data('published/index')['routes']['/api/catalog/news']['asOf'], saved=True)
     (SITE/'news-edition.js').write_text('export default '+json.dumps(edition,ensure_ascii=False,separators=(',',':'))+';\n',encoding='utf-8')

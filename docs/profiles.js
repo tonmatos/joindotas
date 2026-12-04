@@ -1,15 +1,15 @@
 import { recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
-import { state, e, art, heroPic, teamMark, tName, tag, sect, crumb, empty, external, stamp, indexHeroes } from './core.js';
+import { state, e, art, heroPic, teamMark, tName, tag, sect, crumb, empty, external, stamp, indexHeroes, searchKey } from './core.js';
 import { seriesList, teamCards, roster, countryRole } from './coverage.js';
 import { eventRoster, rosterBlock, rosterList, playerImage } from './rosters.js';
 import { teamTile, eventExtra } from './event-page.js';
 import { eventClubs, historicClubTile, archivePlayers } from './listings.js';
-import { catalog, catalogStamp, knownCatalog, observed } from './catalogs.js';
+import { catalog, catalogStamp, directoryRows, knownCatalog, observed } from './catalogs.js';
 import { dota, positiveId, read } from './providers.js';
 import { resolveTeamMark } from './marks.js';
-import { crest } from './match-list.js';
+import { crest, pager } from './match-list.js';
 
-const catalogs = {
+export const directoryFilters = {
   heroes: { text: '', category: '' },
   players: { text: '', category: '' },
   teams: { text: '', category: '' }
@@ -81,7 +81,7 @@ function editionPicker(kind, selected) {
     e(label) +
     '</option>';
   const featured = Object.values(state.extras.events).map((x) => option(String(x.leagueId), x.title));
-  const archive = [...state.march.coverages.values()]
+  const archive = [...(state.march?.coverages.values() || [])]
     .filter((c) => eventClubs(c.id).length)
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((c) => option('march-' + c.id, c.name));
@@ -91,10 +91,10 @@ function editionDirectory(kind, f) {
   const old = f.edition.startsWith('march-');
   const id = Number(old ? f.edition.slice(6) : f.edition);
   const teams = old ? eventClubs(id) : eventExtra(id)?.teams || [];
-  const query = f.text.trim().toLowerCase();
+  const query = searchKey(f.text);
   let count = 0,
     body = '';
-  const search = (parts) => parts.filter(Boolean).join(' ').toLowerCase().includes(query);
+  const search = parts => parts.some(value => searchKey(value).includes(query));
   for (const team of [...teams].sort((a, b) => a.name.localeCompare(b.name))) {
     const roster = old ? null : eventRoster(id, team.id);
     const names = old
@@ -137,27 +137,32 @@ function editionDirectory(kind, f) {
   );
 }
 export function directoryContent(kind) {
-  const f = catalogs[kind],
-    q = f.text.toLowerCase().trim();
+  const f = directoryFilters[kind],
+    q = searchKey(f.text);
   let body, count;
   if (kind !== 'heroes' && f.edition === 'current') {
     const feed = knownCatalog(kind);
     if (!feed) return empty('The OpenDota directory is currently unavailable.');
     const players = kind === 'players';
-    const rows = feed.data.rows.filter(row => !q || [row.name, players ? row.team : row.tag, row.id].join(' ').toLowerCase().includes(q));
-    const entries = rows.slice(0, 100).map(row => '<a href="#' + (players ? 'proplayer/' : 'proteam/') + row.id +
+    const rows = directoryRows(kind, f.text);
+    const size = 100;
+    const page = Math.min(f.page || 1, Math.max(1, Math.ceil(rows.length / size)));
+    const start = (page - 1) * size;
+    const entries = rows.slice(start, start + size).map(row => '<a href="#' + (players ? 'proplayer/' : 'proteam/') + row.id +
       '">' + (players ? playerImage(row, true, 'directory-photo') : crest(resolveTeamMark(row))) + '<span><strong>' + e(row.name) + '</strong><small>' +
       e(players ? row.team : row.tag) + '</small></span></a>');
-    return '<p class="result-count" aria-live="polite">' + rows.length + ' ' + kind +
-      (rows.length > 100 ? ' · Showing the first 100 by last recorded match. Search to narrow the list.' : '') +
-      '</p>' + (entries.length ? '<div class="list-links team-directory">' + entries.join('') + '</div>' : empty('No entries match this search.'));
+    const range = rows.length > size ? (start + 1) + '–' + (start + entries.length) + ' of ' : '';
+    const pages = pager(rows.length, page, kind, size);
+    return '<div class="directory-summary"><p class="result-count" tabindex="-1" aria-live="polite">' +
+      range + rows.length + ' ' + kind + ' · By last recorded match</p>' + pages + '</div>' +
+      (entries.length ? '<div class="list-links team-directory">' + entries.join('') + '</div>' + pages : empty('No entries match this search.'));
   }
   if (kind !== 'heroes' && f.edition && f.edition !== '10749') return editionDirectory(kind, f);
   if (kind === 'heroes') {
     const list = state.heroes.filter(
       (h) =>
         (!f.category || h.attribute === f.category) &&
-        [h.name, ...h.roles, h.attribute].join(' ').toLowerCase().includes(q)
+        [h.name, ...h.roles, h.attribute].some(value => searchKey(value).includes(q))
     );
     count = list.length;
     body = '<div class="hero-grid">' + list.map((h) => heroTile(h)).join('') + '</div>';
@@ -166,7 +171,7 @@ export function directoryContent(kind) {
       .filter(
         (p) =>
           (!f.category || p.role === Number(f.category)) &&
-          [p.name, p.fullName, tName(p.teamId), p.country].join(' ').toLowerCase().includes(q)
+          [p.name, p.fullName, tName(p.teamId), p.country].some(value => searchKey(value).includes(q))
       )
       .sort(
         (a, b) =>
@@ -204,9 +209,7 @@ export function directoryContent(kind) {
         (t) =>
           (!f.category || t.region === f.category) &&
           [t.name, t.tag, t.region, ...t.playerIds.map((id) => state.players.get(id)?.name)]
-            .join(' ')
-            .toLowerCase()
-            .includes(q)
+            .some(value => searchKey(value).includes(q))
       )
       .sort((a, b) => (state.scores ? a.placement - b.placement : a.name.localeCompare(b.name)));
     count = list.length;
@@ -222,7 +225,7 @@ export function directoryContent(kind) {
   );
 }
 export async function directoryView(kind, edition = 'current') {
-  const f = catalogs[kind],
+  const f = directoryFilters[kind],
     title = kind[0].toUpperCase() + kind.slice(1);
   if (kind !== 'heroes') f.edition = edition;
   if (kind === 'heroes') await refreshHeroes();
@@ -285,9 +288,6 @@ export async function directoryView(kind, edition = 'current') {
     directoryContent(kind) +
     '</div>'
   );
-}
-export function updateDirectory(kind, field, value) {
-  catalogs[kind][field] = value;
 }
 export async function profileObservation(kind, value) {
   const id = positiveId(value);

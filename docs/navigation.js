@@ -25,7 +25,7 @@ export function setPageMetadata(route, heading) {
   document.querySelector('meta[name=description]').content = routes[route]?.[2] || document.title;
 }
 
-export function bindRoutes(changed) {
+export function bindRoutes(changed, leaving) {
   let previous = currentRoute();
   function notify() {
     const route = currentRoute();
@@ -54,6 +54,7 @@ export function bindRoutes(changed) {
     if (!a || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || a.target) return;
     event.preventDefault();
     if (a.dataset.appRoute !== currentRoute()) {
+      leaving(a);
       history.pushState(null, '', a.href);
       notify();
     }

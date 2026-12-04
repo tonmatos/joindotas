@@ -1,5 +1,5 @@
 import { read } from './providers.js';
-import { loadTeamAliases } from './core.js';
+import { data, loadTeamAliases } from './core.js';
 import { artworkUrl, availableImages, teamArtwork } from './public-media.js';
 import { catalog as loadCatalog, knownCatalog, organizer } from './catalogs.js';
 
@@ -19,14 +19,9 @@ const named = (row, value) =>
 export async function loadTeamMarks() {
   if (!loading) {
     loading = (async () => {
-      let data = globalThis.JD_DATA?.['team-marks'];
-      if (!data) {
-        const response = await fetch('data/team-marks.json');
-        if (!response.ok) throw Error('Team artwork catalogue unavailable');
-        data = await response.json();
-      }
-      if (!Array.isArray(data.marks)) throw Error('Invalid team artwork catalogue');
-      catalog = data.marks;
+      const { marks } = await data('team-marks');
+      if (!Array.isArray(marks)) throw Error('Invalid team artwork catalogue');
+      catalog = marks;
       loadTeamAliases(catalog);
     })().catch(() => {
       loading = null;

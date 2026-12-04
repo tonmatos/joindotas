@@ -1,4 +1,4 @@
-import { e, external, icon, sect, stamp, empty } from './core.js';
+import { e, external, icon, sect, stamp, empty, searchKey } from './core.js';
 import { readRelay } from './providers.js';
 import { availableImages, gameArtwork } from './public-media.js';
 
@@ -22,6 +22,19 @@ export async function catalog(key) {
 }
 
 export const knownCatalog = key => observations.get(key);
+
+// A refreshed catalog replaces its rows. Let the old search keys expire with them.
+const directoryKeys = new WeakMap();
+export function directoryRows(kind, query) {
+  const rows = knownCatalog(kind)?.data.rows || [];
+  const term = searchKey(query);
+  if (!term) return rows;
+  return rows.filter(row => {
+    if (!directoryKeys.has(row))
+      directoryKeys.set(row, [row.name, row.tag, row.team, row.id].filter(Boolean).map(searchKey));
+    return directoryKeys.get(row).some(key => key.includes(term));
+  });
+}
 
 export async function organizer(key) {
   try {
@@ -58,7 +71,7 @@ export function catalogStamp(key) {
 export function newsImage(item, lead = false) {
   const mirror = item.image?.startsWith('https://clan.fastly.steamstatic.com/') ?
     item.image.replace('clan.fastly.','clan.akamai.') : '';
-  const [src,...rest] = availableImages([item.image, mirror, lead && gameArtwork]);
+  const [src,...rest] = availableImages([item.image, mirror, lead && gameArtwork, lead && 'assets/team-stage.jpg']);
   return src ? '<img data-news-art data-image-fallbacks="' + e(rest.join('\n')) + '" src="' + e(src) + '" alt="" ' +
     (lead ? 'fetchpriority="high"' : 'loading="lazy"') + '>' : '';
 }
@@ -67,7 +80,7 @@ export function officialNews(full = false) {
   const rows = feed?.data.rows.slice(1, full ? undefined : 3) || [];
   const link = item => '<a class="bulletin" href="' + e(item.url) + '" target="_blank" rel="noopener noreferrer"><span class="bulletin-art">' +
     (item.patch && item.image === feed.data.rows[0].image ? '<b class="patch-version">' + icon('patch') + e(item.patch) + '</b>' :
-      newsImage(item) || icon(item.patch ? 'patch' : 'content')) +
+      newsImage(item) + icon(item.patch ? 'patch' : 'content')) +
     '</span><span><small>' + e(stamp(item.posted,'date')) + '</small><strong>' + e(item.title) + '</strong>' +
     (full && item.excerpt ? '<span class="bulletin-excerpt">' + e(item.excerpt) + '</span>' : '') + '</span></a>';
   return (rows.length ? sect('More from Valve') + '<div class="bulletin-grid">' + rows.map(link).join('') + '</div>' : '') +

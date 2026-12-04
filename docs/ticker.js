@@ -9,6 +9,7 @@ import { eventDates, eventExtra, tournamentBanner, seriesGameCards } from './eve
 import {
   $,
   state,
+  searchKey,
   teamKey,
   teamOrder,
   validSeriesScore,
@@ -31,18 +32,18 @@ import {
 import { crest, entryTeam, inPlay, inPlayScore, matchPane, matchResult, matchTable, modeButtons, playBadge, scoreSwitch } from './match-list.js';
 import { rowTier, sameTournament, tierControl, tierFor, matchesTier } from './tiers.js';
 
+const fields = { from: 'From', to: 'To', team1: 'Team 1', team2: 'Team 2', coverage: 'Coverage', player: 'Player' };
 export const tickerFilter = {
-  from: '',
-  to: '',
-  coverage: '',
-  team1: '',
-  team2: '',
-  player: '',
   layout: 'list',
   mobilePanes: {},
   advanced: false,
   pages: {}
 };
+export function clearMatchFields() {
+  for (const key of Object.keys(fields)) tickerFilter[key] = '';
+  tickerFilter.pages = {};
+}
+clearMatchFields();
 let grouped = false;
 function sameLiveMatch(game, series) {
   if (game.leagueId && series.leagueId && game.leagueId !== series.leagueId) return false;
@@ -331,7 +332,7 @@ export function matchWidget() {
     (a.time || 0) - (b.time || 0)).slice(0, 7);
   const recent = results
     .filter(r => included(r) && matchResult(r) && (!r.disagreement || r.scoreType === 'series'))
-    .sort((a,b) => Math.floor(b.time / 86400) - Math.floor(a.time / 86400) ||
+    .sort((a,b) => dateKey(b.time).localeCompare(dateKey(a.time)) ||
       Number(b.scoreType === 'series') - Number(a.scoreType === 'series') || tier(a) - tier(b) || b.time - a.time)
     .slice(0, Math.max(4, 10 - current.length));
   function widgetRows(rows, title) {
@@ -538,7 +539,7 @@ function lobbyList() {
       ? 'Game ' + r.matchId : r.teamA + ' vs. ' + r.teamB)) +
       '</a>' + (r.advanced ? ' · Clock advanced' : '') + '</li>').join('') + '</ul></details>';
 }
-function matchSets(source) {
+export function matchSets(source) {
   if (source === 'archive') return [[], archiveRows()];
   if (source === '2022') return [state.march.matches.upcoming, state.march.matches.recent];
   const live = liveRows();
@@ -546,30 +547,25 @@ function matchSets(source) {
 }
 const rowHref = (r) =>
   r.historical ? '#history/match/' + encodeURIComponent(r.id) : r.archive ? '#series/' + r.id : feedHref(r);
-export function matchColumns(source = '') {
+export function matchColumns(source = '', sets = matchSets(source)) {
   const f = tickerFilter;
   const notice = f.from && f.to && f.from > f.to ? 'The end of the date range must follow the start.' : '';
-  const [current, recent] = matchSets(source).map((rows) =>
+  const [t1, t2, coverage, player] = [f.team1, f.team2, f.coverage, f.player].map(searchKey);
+  const [current, recent] = sets.map((rows) =>
     rows.filter((r) => {
       if (!matchesTier(rowTier(r))) return false;
-      const day = dateKey(r.time);
-      const team = (side) => {
+      if (f.from || f.to) {
+        const day = dateKey(r.time);
+        if (!day || f.from && day < f.from || f.to && day > f.to) return false;
+      }
+      if (coverage && !searchKey(r.league).includes(coverage)) return false;
+      if (player && !r.players?.some(p => searchKey(p.name).includes(player))) return false;
+      if (!t1 && !t2) return true;
+      const [a, b] = ['A', 'B'].map(side => {
         const t = entryTeam(r, side);
-        return [t.name, t.tag, r['team' + side]].join(' ').toLowerCase();
-      };
-      const teams = [team('A'), team('B')],
-        t1 = f.team1.toLowerCase(),
-        t2 = f.team2.toLowerCase();
-      const namesMatch =
-        (teams[0].includes(t1) && teams[1].includes(t2)) || (teams[1].includes(t1) && teams[0].includes(t2));
-      return (
-        namesMatch &&
-        (!f.coverage || (r.league || '').toLowerCase().includes(f.coverage.toLowerCase())) &&
-        (!f.from || (day && day >= f.from)) &&
-        (!f.to || (day && day <= f.to)) &&
-        (!f.player ||
-          (r.players || []).some((p) => (p.name || '').toLowerCase().includes(f.player.toLowerCase())))
-      );
+        return [t.name, t.tag, r['team' + side]].map(searchKey).join(' ');
+      });
+      return a.includes(t1) && b.includes(t2) || b.includes(t1) && a.includes(t2);
     })
   );
   const pane = f.mobilePanes[source] || (current.length || !recent.length ? 'upcoming' : 'recent');
@@ -593,56 +589,42 @@ export function matchColumns(source = '') {
   if (source === 'archive') return matchPane('TI9 results', recent, rowHref, f, 'recent', notice || (!recent.length && recentEmpty), false);
   const upcomingTitle = source === '2022' ? 'Live & upcoming at capture' : 'Live & upcoming';
   const recentTitle = source === '2022' ? 'Results at capture' : 'Recent results';
-  const tabs = [['upcoming', upcomingTitle], ['recent', recentTitle]];
+  const tabs = [['upcoming', upcomingTitle, current.length], ['recent', recentTitle, recent.length]];
   return `<div class="matches-pair" data-mobile-pane="${pane}">
-    <nav class="mobile-panes" aria-label="Match lists">${tabs.map(([key, label]) =>
-      `<button type="button" data-mobile-pane-button="${key}" aria-pressed="${key === pane}">${label}</button>`).join('')}</nav>
+    <nav class="mobile-panes" aria-label="Match lists">${tabs.map(([key, label, count]) =>
+      `<button type="button" data-mobile-pane-button="${key}" aria-pressed="${key === pane}">${label} (${count})</button>`).join('')}</nav>
     ${matchPane(upcomingTitle, current, rowHref, f, 'upcoming', notice || (!current.length && upcomingEmpty), !source, scheduleStatus.join(' '))}
     ${matchPane(recentTitle, recent, rowHref, f, 'recent', notice || (!recent.length && recentEmpty), !source, resultStatus)}</div>${source ? '' : lobbyList()}`;
 }
-export function matchesView(source = '') {
-  const f = tickerFilter,
-    rows = matchSets(source).flat();
-  const fields = [
-    ['from', 'From'],
-    ['to', 'To'],
-    ['coverage', 'Coverage'],
-    ['team1', 'Team 1'],
-    ['team2', 'Team 2'],
-    ['player', 'Player']
-  ];
+export function matchChoices(sets) {
+  const rows = sets.flat();
   const choices = {
-    coverage: rows.map((r) => r.league),
-    team1: rows.flatMap((r) => [r.teamA, r.teamB]),
-    player: rows.flatMap((r) => (r.players || []).map((p) => p.name))
+    coverage: rows.map(r => r.league),
+    team: rows.flatMap(r => [r.teamA, r.teamB]),
+    player: rows.flatMap(r => (r.players || []).map(p => p.name))
   };
-  choices.team2 = choices.team1;
-  const controls = fields
-    .map(([key, label]) => {
-      const date = key === 'from' || key === 'to',
-        opts = choices[key] || [];
-      const attrs = date
-        ? 'data-date-field type="' + (f[key] ? 'date' : 'text') + '"'
-        : `type="search" list="choices-${key}" autocomplete="off"`;
-      return `<label class="list-filter ${date ? 'date-field' : 'pick-field'}"><span class="sr-only">${label}</span><input id="match-${key}" data-match-filter="${key}" ${attrs} placeholder="${label}" value="${e(f[key])}">${
-        date
-          ? ''
-          : `<datalist id="choices-${key}">${[...new Set(opts.filter(Boolean))]
-              .sort()
-              .map((t) => `<option value="${e(t)}"></option>`)
-              .join('')}</datalist>`
-      }</label>`;
-    })
-    .join('');
+  return Object.entries(choices).map(([key, opts]) =>
+    `<datalist id="choices-${key}">${[...new Set(opts.filter(Boolean))].sort()
+      .map(t => `<option value="${e(t)}"></option>`).join('')}</datalist>`).join('');
+}
+export function matchesView(source = '') {
+  const f = tickerFilter, sets = matchSets(source);
+  const controls = Object.entries(fields).map(([key, label]) => {
+    const date = key === 'from' || key === 'to';
+    const attrs = date
+      ? 'type="date"'
+      : `type="search" list="choices-${key.startsWith('team') ? 'team' : key}" autocomplete="off"`;
+    return `<label class="list-filter ${date ? 'date-field' : 'pick-field'}"><span>${label}</span><input id="match-${key}" data-match-filter="${key}" ${attrs} value="${e(f[key])}"></label>`;
+  }).join('');
   return `<div class="match-lobby"><header class="match-controls">
     <div class="listing-heading"><h1 class="listing-title">Matches</h1>${source ? '<a href="#archive">Archive</a>' : ''}</div>
     ${source ? '<p class="edition-date">' + (source === '2022' ? 'Archive · 20 March 2022' : 'Archive · The International 2019') + '</p>' : ''}
     <div class="match-options">${tierControl()}${scoreSwitch()}</div>
     <details class="match-secondary" ${f.advanced ? 'open' : ''}><summary>Filters &amp; display</summary>
-      <div class="original-filters">${controls}</div>
-      <div class="listing-tools">${modeButtons(f.layout, 'matches')}<button data-settings>${icon('clock')} ${e(state.zone)}</button>${source ? '' : '<button data-refresh>Refresh feeds</button>'}</div>
+      <div class="original-filters">${controls}</div><div id="match-choices" hidden>${matchChoices(sets)}</div>
+      <div class="listing-tools">${modeButtons(f.layout, 'matches')}<button data-clear-filters>Clear fields</button><button data-settings>${icon('clock')} ${e(state.zone)}</button>${source ? '' : '<button data-refresh>Refresh feeds</button>'}</div>
       ${source ? '' : '<p class="feed-note">' + matchFeedNotes() + '</p>'}
-    </details></header><div id="matches-body">${matchColumns(source)}</div></div>`;
+    </details></header><div id="matches-body">${matchColumns(source, sets)}</div></div>`;
 }
 
 export function matchFeedNotes() {
