@@ -15,7 +15,7 @@ import {
 import { rankingsView } from './rankings.js';
 import { loadFeedSeed, loadFeeds, resultMaps } from './feeds.js';
 import {
-  homeView, homeEvents, homeRosters, feature,
+  homeView, feature,
   storyView,
   matchesView,
   matchWidget,
@@ -37,7 +37,7 @@ import {
 } from './profiles.js';
 import { leagueView, remoteGameView, fillSeriesGames, calendarView, currentPlayerView, checkedSeriesView, checkedQualifierView } from './other-events.js';
 
-import { archiveTournaments, archiveView, coveragesView, coverageResults, coverageFilter, loadMarchArchive, historyView } from './listings.js';
+import { archiveTournaments, archiveView, homeEvents, coveragesView, coverageResults, coverageFilter, loadMarchArchive, historyView } from './listings.js';
 import { openQualifierGrid, qualifierForMap } from './event-page.js';
 import { relativeTime, setRevealed, resetRevealed } from './match-list.js';
 import { isPastLeague, rememberLeague } from './team-history.js';
@@ -209,7 +209,7 @@ async function render({ navigate = false } = {}) {
       case 'home':
       case 'news':
         await catalog('news');
-        html = page === 'home' ? homeView() : '<h1>Dota 2 news</h1><div class="news-page"><div id="features">' +
+        html = page === 'home' ? homeView(homeEvents()) : '<h1>Dota 2 news</h1><div class="news-page"><div id="features">' +
           feature() + '</div><section id="official-news">' + officialNews(true) + '</section></div>';
         break;
       case 'story':
@@ -462,12 +462,6 @@ function searchPanel() {
 function updateMatchLists() {
   const [p, a] = parts();
   if (['home', 'news'].includes(p) && $('#home-ticker')) replaceCatalogLinks($('#home-ticker'), matchWidget());
-  const rosters = $('#home-rosters');
-  if (rosters) {
-    const html = homeRosters();
-    if (html !== rosterMarkup) replaceCatalogLinks(rosters, html, null);
-    rosterMarkup = html;
-  }
   if (p === 'matches' && !a && $('#matches-body')) {
     const sets = matchSets();
     replaceCatalogLinks($('#matches-body'), matchColumns('', sets));
@@ -480,7 +474,6 @@ function updateMatchLists() {
 }
 
 let refreshId = 0;
-let rosterMarkup;
 function replacementControl(container, previous) {
   if (previous.id) return document.getElementById(previous.id);
   if (previous.matches('summary')) {

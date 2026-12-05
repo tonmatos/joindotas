@@ -1,11 +1,11 @@
 import { additionalLobbyRecords, roundKey } from './league.js';
 import { knownCatalog, newsImage, officialNews } from './catalogs.js';
 import { resultMaps } from './feeds.js';
-import { isPastLeague, recentMeetings } from './team-history.js';
-import { draftSide } from './coverage.js';
+import { recentMeetings } from './team-history.js';
+import { archiveSeriesRow, draftSide } from './coverage.js';
 import { blastFinals } from './spectate.js';
 import { mapPlayer, eventRoster, lineupPair, playerImage } from './rosters.js';
-import { eventDates, eventExtra, tournamentBanner, seriesGameCards } from './event-page.js';
+import { seriesGameCards } from './event-page.js';
 import {
   $,
   state,
@@ -25,12 +25,11 @@ import {
   external,
   heroPic,
   duration,
-  crumb,
-  listedTime
+  crumb
 } from './core.js';
 
 import { crest, entryTeam, inPlay, inPlayScore, matchPane, matchResult, matchTable, modeButtons, playBadge, scoreSwitch } from './match-list.js';
-import { rowTier, sameTournament, tierControl, tierFor, matchesTier } from './tiers.js';
+import { rowTier, sameTournament, tierControl, matchesTier, tournamentRef } from './tiers.js';
 
 const fields = { from: 'From', to: 'To', team1: 'Team 1', team2: 'Team 2', coverage: 'Coverage', player: 'Player' };
 export const tickerFilter = {
@@ -135,10 +134,7 @@ export const feedHref = (row) =>
     : row.matchId && row.status === 'finished'
       ? '#game/' + Number(row.matchId) + (row.leagueId ? '/' + Number(row.leagueId) : '')
       : '#fixture/' + encodeURIComponent(row.id));
-export const leagueHref = (row) =>
-  Number(row.leagueId) > 0
-    ? '#league/' + Number(row.leagueId)
-    : '#calendar/' + encodeURIComponent(row.league);
+export const leagueHref = row => tournamentRef(row).href;
 
 const leagueResults = new Map();
 const schedules = new Map();
@@ -316,7 +312,7 @@ function liveScorecard(row) {
     playBadge(row) + '<span>' + e(row.league) + '</span></div><div class="scorecard-versus">' +
     ['A','B'].map(side => {
       const team = entryTeam(row, side);
-      const lineup = row.lineups?.[side] || (row.status === 'live' && row.players?.filter(p => p.side === side)) || [];
+      const lineup = observedPlayers(row, side);
       return '<div class="scorecard-team">' + crest(team, 'mark', true) + '<strong>' + e(team.name) +
         '</strong>' + (lineup.length ? '<span class="scorecard-lineup" role="img" aria-label="' + e(lineup.map(p=>p.name).join(', ')) + '">' +
           lineup.slice(0,5).map(p => playerImage(p, true)).join('') + '</span>' : '') + '</div>';
@@ -386,61 +382,15 @@ export function feature() {
     '<a class="feature-action" href="' + e(url) + '">' + (item.patch ? 'Read patch notes' : 'Read announcement') +
     icon('next') + '</a></div></article>';
 }
-export function homeEvents() {
-  const today = new Date().toISOString().slice(0, 10);
-  const scheduled = new Map((state.feeds?.upcoming?.events || []).map(ev => [ev.leagueId || ev.name, ev]));
-  for (const {leagueId} of Object.values(state.extras?.events || {})) {
-    const item = eventExtra(leagueId);
-    const { startDate, endDate } = item.facts;
-    if (startDate <= today && endDate >= today)
-      scheduled.set(item.leagueId, { leagueId:item.leagueId, name:item.title, startDate, endDate });
-  }
-  const cards = [...scheduled.values()].filter(ev => ev.endDate >= today && !isPastLeague(ev.leagueId, today))
-    .sort((a,b) => a.startDate.localeCompare(b.startDate)).slice(0,2).map(ev => {
-      const item = ev.leagueId && eventExtra(ev.leagueId);
-      const name = item?.title || ev.name;
-      return [name, eventDates(ev.startDate, ev.endDate), tournamentBanner(name, item?.banner),
-        ev.leagueId ? '#league/' + Number(ev.leagueId) : '#calendar/' + encodeURIComponent(ev.name)];
-    });
-  if (!cards.length) return sect('Events') + empty('No upcoming tournaments in the published schedule.') +
-    '<a class="outline-link" href="#coverages">Go to events</a>';
-  return sect('Events') + '<div class="split">' + cards.map(([name,dates,img,url]) =>
-    '<a class="event-card home-event" href="' + e(url) + '">' + (img ? '<img data-event-art src="' + e(img) +
-    '" alt="" loading="lazy">' : '') + '<div class="box"><h3>' + e(name) + '</h3><small>' + icon('start') + ' ' +
-    e(dates) + '</small></div></a>').join('') + '</div><a class="outline-link" href="#coverages">Go to events</a>';
-}
-export function homeRosters() {
-  const clubs = knownCatalog('organizer/blast')?.data.clubs || {};
-  const [active, recent] = matchSets('');
-  for (const row of [...active.filter(inPlay), ...recent]) {
-    if (!row.teamAId || !row.teamBId || row.teamAId === row.teamBId || !matchesTier(rowTier(row))) continue;
-    const lineups = ['A','B'].map(side => row.lineups?.[side] || (row.status === 'live' && row.players?.filter(p => p.side === side)) || []);
-    const observed = lineups.every(side => side.length === 5 && side.every(p => p.accountId && p.name)) &&
-      new Set(lineups.flat().map(p => p.accountId)).size === 10;
-    const squads = [clubs[row.teamAId],clubs[row.teamBId]];
-    if (!observed && !squads.every(team => team && Object.keys(team.players).length)) continue;
-    const cards = ['A','B'].map((side,i) => {
-      const team = entryTeam(row,side);
-      const players = observed ? lineups[i] : Object.entries(squads[i].players).map(([id,p]) => ({accountId:Number(id),name:p.name}));
-      return '<article><a class="roster-club" href="#proteam/' + Number(row['team'+side+'Id']) + '">' + crest(team) +
-        '<h3>' + e(team.name) + '</h3>' + icon('next') + '</a><div class="roster-faces">' +
-        players.map(p => '<a href="#proplayer/' + Number(p.accountId) + '">' + playerImage(p,true) +
-          '<span>' + e(p.name) + '</span></a>').join('') + '</div></article>';
-    });
-    return sect(observed ? 'Players in game' : 'Team rosters') + '<div class="current-clubs">' + cards.join('') + '</div>';
-  }
-  return '';
-}
-export function homeView() {
+export function homeView(events) {
   return (
     '<h1 class="sr-only">joindotas · Dota 2 news and matches</h1>' +
     '<div class="home-grid home-lead"><div id="features">' +
     feature() +
     '</div><div id="home-ticker">' +
     matchWidget() +
-    '</div><section id="official-news">' + officialNews() + '</section><div class="home-coverage-more"><section id="home-rosters">' +
-    homeRosters() + '</section></div></div>' +
-    '<section id="home-events">' + homeEvents() + '</section>' +
+    '</div><section id="official-news">' + officialNews() + '</section>' +
+    '<section id="home-events">' + events + '</section></div>' +
     sect('Livestreams') + '<div class="split"><div class="box">' +
     external('https://www.twitch.tv/dota2ti', 'The International · Dota 2') + '</div><div class="box">' +
     external('https://www.twitch.tv/blastdota', 'BLAST Dota') + '</div></div>'
@@ -463,27 +413,10 @@ export function storyView() {
 export function archiveRows() {
   return [...state.series.values()]
     .map((s) => ({
-      id: s.id,
-      time: listedTime(s),
-      leagueId: state.tour.leagueId,
-      teamAId: s.teamIds[0],
-      teamBId: s.teamIds[1],
-      teamA: state.teams.get(s.teamIds[0])?.name,
-      teamB: state.teams.get(s.teamIds[1])?.name,
+      ...archiveSeriesRow(s),
       players: s.teamIds.flatMap((id) =>
         (state.teams.get(id)?.playerIds || []).map((pid) => state.players.get(pid)).filter(Boolean)
-      ),
-      league: state.tour.name,
-      status: 'finished',
-      scoreA: s.score[0],
-      scoreB: s.score[1],
-      scoreType: 'series',
-      format: 'Bo' + s.bestOf,
-      stage:
-        state.rounds.get(s.round)?.label ||
-        state.tour.groups.find((g) => g.id === s.round)?.label ||
-        'Group stage',
-      archive: true
+      )
     }))
     .sort((a, b) => b.time - a.time);
 }
@@ -698,7 +631,7 @@ export function fixtureView(id) {
     [entryTeam(r, 'A'), entryTeam(r, 'B')]
        .map((t,i) => {
         const id = i ? r.teamBId : r.teamAId;
-        const label = crest(t) + '<strong>' + e(t.tag || t.name) + '</strong>';
+        const label = crest(t) + '<strong>' + e(t.name) + '</strong>';
         const cls = ' class="side-head' + (i ? ' right' : '') + '"';
         return id && r.leagueId ? '<a' + cls + ' href="#league/' + r.leagueId + '/team/' + id + '">' + label + '</a>' : '<div' + cls + '>' + label + '</div>';
       })

@@ -6,7 +6,7 @@ import { seriesResult } from './match-list.js';
 
 const leagues = new Map();
 export function rememberLeague(d) {
-  if (!d?.series?.length) return;
+  if (!d?.series || (!d.series.length && !(d.startDate && d.endDate))) return;
   const saved = leagues.get(d.id);
   if (saved?.asOf > d.asOf && d.state === 'snapshot') return;
   leagues.set(d.id, d);
@@ -24,9 +24,9 @@ export function isPastLeague(id, today = new Date().toISOString().slice(0, 10)) 
   }
   return Boolean(end && end < today);
 }
-export function pastLeagues() {
+export function listedLeagues(past) {
   const today = new Date().toISOString().slice(0, 10);
-  return [...leagues.values()].filter(league => isPastLeague(league.id, today));
+  return [...leagues.values()].filter(league => isPastLeague(league.id, today) === past);
 }
 export function seriesForMap(id) {
   for (const league of leagues.values()) {
@@ -36,10 +36,18 @@ export function seriesForMap(id) {
 }
 export function leagueRow(d, s) {
   const a = d.teams.find(t => t.id === s.teamA), b = d.teams.find(t => t.id === s.teamB);
+  const matchId = s.scoreType === 'game result' && s.gameIds?.length === 1 ? s.gameIds[0] : null;
+  // OpenDota records the side even when neither club has a registered team ID.
+  const winner = s.winnerId && s.winnerId === s.teamA ? 'A' : s.winnerId && s.winnerId === s.teamB ? 'B'
+    : s.scoreA === 1 && s.scoreB === 0 ? 'A' : s.scoreB === 1 && s.scoreA === 0 ? 'B' : null;
   return {
-    id: d.id + '-' + s.id, href: '#league/' + d.id + '/series/' + encodeURIComponent(s.id),
+    id: d.id + '-' + s.id, matchId,
+    href: matchId ? '#game/' + matchId + '/' + d.id : '#league/' + d.id + '/series/' + encodeURIComponent(s.id),
+    winner: matchId ? winner : null,
     time: s.startTime || s.scheduledTime, league: d.name, leagueId: d.id,
-    teamAId: s.teamA, teamBId: s.teamB, teamA: a?.name || 'TBD', teamB: b?.name || 'TBD',
+    teamAId: s.teamA, teamBId: s.teamB,
+    teamA: a?.name || s.teamAName || (matchId ? 'Radiant' : 'TBD'),
+    teamB: b?.name || s.teamBName || (matchId ? 'Dire' : 'TBD'),
     teamALogo: a?.logo, teamBLogo: b?.logo, scoreA: s.scoreA, scoreB: s.scoreB,
     status: s.status, label: s.status === 'unassigned' ? 'Unassigned' : '',
     lastUpdate: s.lastUpdate, scoreAsOf: s.scoreAsOf, scoreSource: s.scoreSource,
