@@ -17,7 +17,7 @@ export function availableImages(urls) {
   const now = Date.now();
   return [...new Set(urls.filter(Boolean))].filter(url => !(failed.get(url) > now));
 }
-export const lightMark = url => lightMarks.has(url);
+export const lightMark = url => lightMarks.has(url) || /[_-]lightmode\.[a-z]+(?:\?|$)/i.test(url);
 export function steamAvatar(value) {
   if (!value) return '';
   try {
@@ -36,22 +36,24 @@ export function initialsImage(label) {
   const name = String(label || 'Dota 2');
   if (badges.has(name)) return badges.get(name);
   const picture = document.createElement('canvas');
-  picture.width = 160;
-  picture.height = 100;
+  picture.width = picture.height = 128;
   const pen = picture.getContext('2d');
   let hue = 0;
   for (const c of name) hue = (hue * 31 + c.codePointAt(0)) % 360;
-  pen.fillStyle = `hsl(${hue}, 24%, 20%)`;
-  pen.fillRect(0, 0, 160, 100);
-  pen.fillStyle = `hsl(${hue}, 65%, 66%)`;
-  pen.fillRect(0, 92, 160, 8);
+  pen.beginPath();
+  pen.roundRect(4, 4, 120, 120, 26);
+  pen.fillStyle = `hsl(${hue}, 35%, 22%)`;
+  pen.fill();
+  pen.lineWidth = 5;
+  pen.strokeStyle = `hsl(${hue}, 45%, 62%)`;
+  pen.stroke();
   pen.fillStyle = '#fff';
   pen.textAlign = 'center';
   pen.textBaseline = 'middle';
-  pen.font = 'bold 40px system-ui, sans-serif';
   const words = name.split(/[\s./_-]+/).filter(Boolean);
-  const letters = words.length > 1 ? words.slice(0, 3).map(word => word[0]).join('') : name.slice(0, 3);
-  pen.fillText(letters.toUpperCase(), 80, 48, 142);
+  const letters = words.length > 1 ? words.slice(0, 3).map(word => [...word][0]).join('') : [...name].slice(0, 3).join('');
+  pen.font = 'bold ' + (letters.length > 2 ? 46 : 58) + 'px system-ui, sans-serif';
+  pen.fillText(letters.toUpperCase(), 64, 65, 105);
   const src = picture.toDataURL('image/png');
   badges.set(name, src);
   return src;
@@ -65,6 +67,11 @@ export function publicArt(path) {
 
 export function artworkUrl(path) {
   return publicImages[String(path).replace(/^assets\//, '')]?.[1] || '';
+}
+export function marchArtwork(id, logo) {
+  const match = artworkUrl(logo);
+  // A club can change its name and emblem between tours, e.g. Thunder Predator.
+  return verifiedMark(match) ? match : artworkUrl('march-2022/club-' + id) || match;
 }
 export function teamArtwork(id, name) {
   const record = publicImages['teams/' + id + '.webp'];
@@ -82,7 +89,7 @@ export function replaceMissingImage(event) {
   const next = availableImages((img.dataset.imageFallbacks || '').split('\n')).filter(url => url !== source);
   const replacement = next.shift();
   img.dataset.imageFallbacks = next.join('\n');
-  if (img.hasAttribute('data-news-art')) {
+  if (img.hasAttribute('data-news-art') || img.hasAttribute('data-event-art')) {
     if (replacement) img.src = replacement;
     else img.hidden = true;
     return;
@@ -104,10 +111,6 @@ export function replaceMissingImage(event) {
   if (img.dataset.team) {
     img.toggleAttribute('data-light-mark', lightMark(replacement));
     img.src = replacement || initialsImage(img.dataset.team);
-    return;
-  }
-  if (img.hasAttribute('data-event-art')) {
-    img.hidden = true;
     return;
   }
   const record = Object.values(publicImages).find(([, url]) => url && (url === source || url === img.src));

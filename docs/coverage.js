@@ -12,7 +12,6 @@ import {
   crumb,
   empty,
   tName,
-  tag,
   teamMark,
   heroPic,
   external,
@@ -23,9 +22,9 @@ import {
 import { bracket, eventExtra, eventTeamMark, tournamentPage, coverageHead, teamTiles } from './event-page.js';
 import { recentMeetings } from './team-history.js';
 import { eventRoster, mapPlayer, lineupPair } from './rosters.js';
-import { crest, isRevealed } from './match-list.js';
+import { crest, isRevealed, matchTable } from './match-list.js';
 
-export const seriesTitle = (s) => tag(s.teamIds[0]) + ' vs. ' + tag(s.teamIds[1]);
+export const seriesTitle = (s) => s.teamIds.map(tName).join(' vs. ');
 export const roundName = (s) =>
   state.rounds.get(s.round)?.label || state.tour.groups.find((g) => g.id === s.round)?.label || 'Group stage';
 const eventTabs = [
@@ -51,34 +50,18 @@ export function eventCard() {
   const x = eventExtra(10749);
   return `<aside>${sect('Related Content')}<a class="related-event" href="#event/overview">${coverageHead(x)}<h3>${e(x.title)}</h3></a></aside>`;
 }
+export function archiveSeriesRow(s) {
+  return {
+    id: s.id, archive: true, leagueId: state.tour.leagueId, league: state.tour.name,
+    href: '#series/' + s.id, time: listedTime(s), stage: roundName(s), format: 'Bo' + s.bestOf,
+    teamAId: s.teamIds[0], teamBId: s.teamIds[1],
+    teamA: tName(s.teamIds[0]), teamB: tName(s.teamIds[1]),
+    scoreA: s.score[0], scoreB: s.score[1], scoreType: 'series', status: 'finished',
+    bracket: !s.round.startsWith('group')
+  };
+}
 export function seriesList(rows, limit = rows.length) {
-  return (
-    '<div class="series-list">' +
-    rows
-      .slice(0, limit)
-      .map(
-        (s) =>
-          '<a href="#series/' +
-          e(s.id) +
-          '"><div class="series-when">' +
-          e(stamp(listedTime(s), 'day')) +
-          '<small>' +
-          e(stamp(listedTime(s), 'clock')) +
-          '</small></div><span>' +
-          teamMark(s.teamIds[0]) +
-          e(tag(s.teamIds[0])) +
-          '</span><b>' +
-          score(...s.score) +
-          '</b><span>' +
-          teamMark(s.teamIds[1]) +
-          e(tag(s.teamIds[1])) +
-          '</span><small>' +
-          e(roundName(s)) +
-          '</small></a>'
-      )
-      .join('') +
-    '</div>'
-  );
+  return matchTable(rows.slice(0, limit).map(archiveSeriesRow), row => row.href);
 }
 function teamCards(teams) {
   return teamTiles(10749, teams);
@@ -155,21 +138,7 @@ export function eventView(tab = 'overview', section) {
     );
   const item = eventExtra(10749);
   const records = [...state.series.values()].sort((a, b) => b.startTime - a.startTime);
-  const rows = records.map((s) => ({
-    id: 'ti9-' + s.id,
-    leagueId: 10749,
-    href: '#series/' + s.id,
-    time: listedTime(s),
-    teamAId: s.teamIds[0],
-    teamBId: s.teamIds[1],
-    teamA: tName(s.teamIds[0]),
-    teamB: tName(s.teamIds[1]),
-    scoreA: s.score[0],
-    scoreB: s.score[1],
-    stage: roundName(s),
-    bracket: !s.round.startsWith('group'),
-    status: 'finished'
-  }));
+  const rows = records.map(archiveSeriesRow);
   return tournamentPage(item, bracketBoard, rows, t.groups, section);
 }
 export function roster(p) {
@@ -323,7 +292,7 @@ export function seriesView(id, gameId, current) {
     '">' +
     teamMark(id) +
     '<span><strong>' +
-    e(tag(id)) +
+    e(tName(id)) +
     '</strong><small>' +
     e(state.teams.get(id)?.region || '') +
     '</small></span></a>';

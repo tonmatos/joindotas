@@ -50,13 +50,21 @@ const ti10Names = {
   8260983: ['Team Undying', 'Undying']
 };
 const eventDetails = {
-  20395: { startDate: '2026-10-22', endDate: '2026-11-01', prizePool: 250000,
+  20682: { startDate:'2027-02-16', endDate:'2027-02-28', host:'BLAST', location:'Online · Playoffs in Malta',
+    format:'Four groups of four · Six-team double-elimination playoffs',
+    prizePool:550000, url:'https://blast.tv/dota/news/blast-slam-2027-news' },
+  20635: { name:'DreamLeague Season 30', startDate:'2026-12-02', endDate:'2026-12-13', host:'ESL', prizePool:562500,
+    format:'Swiss stage · Double-elimination playoffs',
+    url:'https://pro.eslgaming.com/dreamleague/' },
+  20486: { startDate:'2026-11-07', endDate:'2026-11-18', host:'BASED Esports', location:'Online · Europe', format:'Play-in and main event',
+    prizePool:200000, url:'https://liquipedia.net/dota2/1win_Essence/3' },
+  20395: { host:'FISSURE', startDate: '2026-10-22', endDate: '2026-11-01', prizePool: 250000,
     url: 'https://fissure.pro/news/pari-universe-by-fissure-kicks-off-this-october' },
-  10725: { startDate: '2019-05-28', endDate: '2019-06-02', location: 'Birmingham, UK', prizePool: 300000,
+  10725: { host:'ESL', startDate: '2019-05-28', endDate: '2019-06-02', location: 'Birmingham, UK', prizePool: 300000,
     url: 'https://esl.com/article/dota-2-is-coming-home-esl-one-birmingham-2019-confirmed-2/' },
-  13503: { startDate: '2021-09-06', endDate: '2021-09-10', prizePool: 275000,
+  13503: { host:'One Game Agency', startDate: '2021-09-06', endDate: '2021-09-10', prizePool: 275000,
     url: 'https://www.dotapit.com/sapphire-oga-dota-pit-invitational/' },
-  19102: { startDate: '2026-09-29', endDate: '2026-10-11', prizePool: 750000,
+  19102: { host:'BLAST', startDate: '2026-09-29', endDate: '2026-10-11', prizePool: 750000,
     url: 'https://blast.tv/dota/tournaments/blast-slam-viii/series' },
   13256: {
     startDate: '2021-10-07',
@@ -388,6 +396,7 @@ export function normalizeLeague(data, id, asOf, fixtures = []) {
     tier: tierNames[info.tier] || '',
     startTime: positive(info.start_timestamp),
     endTime: positive(info.end_timestamp),
+    ticket: !eventDetails[id],
     startDate: isoDay(info.start_timestamp),
     endDate: isoDay(info.end_timestamp),
     prizePool: positive(data.prize_pool?.total_prize_pool),
@@ -551,6 +560,8 @@ async function openDotaResults(id, league, recent = [], enrich) {
       roundLabel: 'Completed game',
       teamA,
       teamB,
+      teamAName: game.radiant_team_name,
+      teamBName: game.dire_team_name,
       scoreA: Number(game.radiant_win),
       scoreB: Number(!game.radiant_win),
       scoreType: 'game result',
@@ -577,7 +588,7 @@ async function retrieve(id, fixtures, recent, enrich) {
     try {
       const [{data,asOf}, event] = await Promise.all([readRelay('/api/league/' + id), id === 20208 ? organizer('blast') : null]);
       league = normalizeLeague(data, id, asOf, fixtures);
-      if (event?.data.leagueId === id) Object.assign(league, {startDate:event.data.startDate, endDate:event.data.endDate,
+      if (event?.data.leagueId === id) Object.assign(league, {ticket:false, startDate:event.data.startDate, endDate:event.data.endDate,
         location:event.data.location, url:event.data.url, organizerChecked:event.asOf});
       if (league.state === 'current') {
         const unknown = league.teams.filter((t) => t.name === `Team ${t.id}`);
@@ -636,11 +647,13 @@ export async function loadLeague(value, fixtures = [], recent, enrich = true) {
     const previous = lastVerified.get(id) || savedObservation('league/' + id);
     if (previous && (league.state === 'unavailable' || previous.asOf > league.asOf || (league.state === 'snapshot' && previous.asOf === league.asOf) ||
         (previous.stages?.length && !league.stages?.length && league.state === 'results-only'))) {
-      const saved = { ...previous, state: 'snapshot', note: 'Saved tournament record.',
+      league = { ...previous, state: 'snapshot', note: 'Saved tournament record.',
         series: previous.series.map(s => ({ ...s })) };
-      applyFixtureTimes(saved, fixtures);
-      return saved;
+      applyFixtureTimes(league, fixtures);
     }
+    // Keep the same published event dates for Valve, OpenDota, and saved records.
+    if (eventDetails[id] && league.state !== 'unavailable' && !league.organizerChecked)
+      Object.assign(league, eventDetails[id], { ticket:false });
     if (['current', 'results-only'].includes(league.state) && league.series.length) {
       lastVerified.set(id, league);
       if (!historyLeagueIds.includes(id) && !bundled.has(id)) saveObservation('league/' + id, league, 6);

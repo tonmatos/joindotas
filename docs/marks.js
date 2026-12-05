@@ -55,15 +55,17 @@ export function resolveTeamMark({ leagueId, id, name, tag, logo } = {}) {
   const scope = numberId(leagueId),
     teamId = numberId(id);
   const edition = ({10725: 10749, 13503: 13256})[scope] || scope;
-  const scoped = catalog.filter(row => row.leagueId === edition && (scope === edition || named(row, name)));
+  const scoped = catalog.filter(row => row.leagueId === scope || (row.leagueId === edition && named(row, name)));
   const historical = edition === 10749 || edition === 13256;
   const unknown = !name || /^(tbd|to be (decided|determined|announced)|unknown)$/i.test(String(name).trim());
   const tbd = !teamId && unknown;
   let record = null;
   if (!tbd) {
-    record = teamId
-      ? scoped.find((row) => row.id === teamId)
-      : unique(scoped.filter((row) => named(row, name)));
+    if (teamId) {
+      // Forward Gaming and Newbee shared a Steam ID between the TI9 qualifier and finals.
+      const matches = scoped.filter(row => row.id === teamId);
+      record = matches.find(row => named(row, name)) || matches[0];
+    } else record = unique(scoped.filter(row => named(row, name)));
     if (!record && !historical) {
       const candidates = catalog.filter(
         (row) => row.current && (!teamId || row.id === teamId) && (unknown || named(row, name))

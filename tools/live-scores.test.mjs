@@ -4,11 +4,11 @@ import test from 'node:test';
 import { normalizeLeague, reconcileSeriesGames } from '../docs/league.js';
 import { reportedLive } from '../docs/spectate.js';
 import { resultMaps } from '../docs/feeds.js';
-import { loadTiers } from '../docs/tiers.js';
+import { loadTiers, tournamentRef } from '../docs/tiers.js';
 import { searchKey, state } from '../docs/core.js';
 import { inPlayScore, matchStatus, relativeTime } from '../docs/match-list.js';
-import { isPastLeague, rememberLeague } from '../docs/team-history.js';
-import { feedRows, homeRosters, indexMatchSeries, upcomingRows } from '../docs/ticker.js';
+import { isPastLeague, leagueRow, rememberLeague } from '../docs/team-history.js';
+import { feedRows, fixtureView, indexMatchSeries, upcomingRows } from '../docs/ticker.js';
 
 const json = async name => JSON.parse(await readFile(new URL('../docs/data/' + name + '.json', import.meta.url)));
 const raw = await json('published/league-20208');
@@ -36,6 +36,23 @@ test('the actual grand final decides archive placement even if the organizer dat
   assert.equal(isPastLeague(league.id, '2026-11-28'), false);
 });
 loadTiers(await json('tiers'));
+test('DreamLeague calendar and live aliases open one event, without folding qualifiers into it', () => {
+  const official = tournamentRef({name:'DreamLeague Season 30'});
+  assert.equal(official.href, '#league/20635');
+  assert.deepEqual(tournamentRef({league:'DreamLeague S30', leagueId:20635}), official);
+  assert.deepEqual(tournamentRef({league:'DreamLeague Season 30 2026'}), official);
+  assert.equal(tournamentRef({league:'DreamLeague S30 Qualifiers', leagueId:20359}).href, '#league/20359');
+});
+test('single map records open the map and never present a series score', () => {
+  const d = {id:20635, teams:[{id:1, name:'Blue'}, {id:2, name:'Red'}]};
+  const row = leagueRow(d, {teamA:1, teamB:2, gameIds:[77], scoreType:'game result',
+    scoreA:0, scoreB:1, winnerId:2, status:'finished'});
+  assert.equal(row.href, '#game/77/20635');
+  assert.match(matchStatus(row, row.href), /data-value="Red won"/);
+  const unnamed = leagueRow(d, {gameIds:[78], scoreType:'game result', scoreA:0, scoreB:1, status:'finished'});
+  assert.deepEqual([unnamed.teamA, unnamed.teamB], ['Radiant', 'Dire']);
+  assert.match(matchStatus(unnamed, unnamed.href), /data-value="Dire won"/);
+});
 const now = Math.floor(Date.now() / 1000);
 const league = normalizeLeague(raw, 20208, now - 3600);
 const final = record => record.series.find(s => s.id === 32);
@@ -191,10 +208,13 @@ test('the live series covers its lobby and completed maps while a separate meeti
 });
 
 test('a new tournament uses observed live players and merges matching calendar fixtures without a stored event mapping', t => {
-  const nav = Object.getOwnPropertyDescriptor(globalThis,'navigator'), oldFeeds = state.feeds;
+  const nav = Object.getOwnPropertyDescriptor(globalThis,'navigator');
+  const { feeds, extras, tour } = state;
+  state.extras = { events: {} };
+  state.tour = { leagueId: 10749 };
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{onLine:true}});
   t.after(() => {
-    state.feeds=oldFeeds;
+    Object.assign(state, { feeds, extras, tour });
     if (nav) Object.defineProperty(globalThis,'navigator',nav); else delete globalThis.navigator;
   });
   const leagueId=91221, name='Winter Cup', start=now+3600;
@@ -211,6 +231,6 @@ test('a new tournament uses observed live players and merges matching calendar f
     {id:19,teamA:91,teamB:92,status:'upcoming',scheduledTime:start+86400,scheduleSource:'Valve'}]});
   const schedule=upcomingRows().filter(r=>r.leagueId===leagueId);
   assert.deepEqual(schedule.map(r=>[r.leagueNodeId,r.time]),[[17,start],[19,start+86400]]);
-  const html=homeRosters();
-  assert.match(html,/Players in game/i);assert.equal((html.match(/href="#proplayer\//g)||[]).length,10);
+  const html=fixtureView(lobby.id);
+  assert.match(html,/Observed lobby players/i);assert.equal((html.match(/href="#proplayer\//g)||[]).length,10);
 });

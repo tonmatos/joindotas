@@ -1,6 +1,7 @@
 import { e, empty, searchKey, stamp, state, tag, tName } from './core.js';
 import { directoryRows } from './catalogs.js';
 import { feedHref, feedRows } from './ticker.js';
+import { tournamentRef } from './tiers.js';
 import { qualifierForMap } from './event-page.js';
 import { seriesForMap } from './team-history.js';
 import { routes } from './routes.js';
@@ -60,10 +61,13 @@ export function searchResults(query) {
           (team ? '#proteam/' : '#proplayer/') + row.id, row.tag, row.id);
       }
     }
-    for (const event of state.feeds?.upcoming.events || [])
-      add(event.name, 'Scheduled tournament', event.leagueId ? '#league/' + event.leagueId : '#calendar/' + encodeURIComponent(event.name));
+    for (const event of state.feeds?.upcoming.events || []) {
+      const ref = tournamentRef(event);
+      add(ref.name, 'Scheduled tournament', ref.href, event.name);
+    }
     for (const row of feedRows(numeric)) {
-      add(row.league, 'Coverage', row.leagueId ? '#league/' + row.leagueId : '#calendar/' + encodeURIComponent(row.league), row.leagueId);
+      const ref = tournamentRef(row);
+      add(ref.name, 'Coverage', ref.href, row.league, row.leagueId);
       if (!(row.matchId === id && found.has('#game/' + id)))
         match(row.teamA, row.teamB, row.league, feedHref(row), row.matchId);
       for (const side of ['A', 'B']) {

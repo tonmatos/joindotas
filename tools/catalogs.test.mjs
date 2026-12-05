@@ -6,6 +6,7 @@ import { catalog, newsImage } from '../docs/catalogs.js';
 import { loadTeamMarks, resolveTeamMark } from '../docs/marks.js';
 import { teamOrder } from '../docs/core.js';
 import { playerImage } from '../docs/rosters.js';
+import { lightMark, marchArtwork, verifiedMark } from '../docs/public-media.js';
 
 test('an open catalog keeps its verified bytes and date through a publication change', async t => {
   let time = Math.floor(Date.now() / 1000);
@@ -69,7 +70,24 @@ test('team marks honor the tournament edition and use a registered logo when its
   const historical = resolveTeamMark({leagueId:13256, id:15, name:'PSG.LGD'});
   assert.equal(new URL(current.src).hostname, 'assets.blast.tv');
   assert.ok(historical.src && historical.src !== current.src);
+  const forward = resolveTeamMark({ leagueId:10725, id:6214538, name:'Forward Gaming' });
+  const newbee = resolveTeamMark({ leagueId:10749, id:6214538, name:'Newbee' });
+  assert.ok(forward.src && newbee.src && forward.src !== newbee.src);
+  assert.equal(forward.name, 'Forward Gaming');
+  assert.equal(newbee.name, 'Newbee');
+  assert.equal(resolveTeamMark({leagueId:10749, id:6214538, name:'Forward Gaming'}).src, forward.src);
   assert.equal(resolveTeamMark({leagueId:20208, name:'TBD', logo}).src, '');
+});
+
+test('March artwork honors period marks, handles generic thumbnails and supplies contrast for dark crests', () => {
+  const mark = marchArtwork(21960, 'march-2022/roster-team-a5eab0a5ffa8b0a0.webp');
+  assert.match(verifiedMark(mark).url, /\/7391077\.png$/);
+  assert.notEqual(mark, marchArtwork(21960));
+  assert.match(marchArtwork(31411, 'march-2022/team-edb_team_default_50-e4c4622c49.webp'), /Ravens\.png$/);
+  assert.equal(marchArtwork(0, 'march-2022/team-edb_team_default_50-e4c4622c49.webp'), '');
+  assert.ok(lightMark(verifiedMark(marchArtwork(529)).url));
+  assert.ok(lightMark('https://cdn-api.pandascore.co/images/team/image/136531/109px_team_lynx_lightmode.png'));
+  assert.ok(!lightMark('https://cdn-api.pandascore.co/images/team/image/136140/1121px_team_tidebound_allmode.png'));
 });
 
 test('the primary artwork keeps a separate delivery host and current players can use a verified account portrait', () => {

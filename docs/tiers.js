@@ -27,6 +27,20 @@ export function tierFor({ matchId, gameId, coverageId, leagueId, name, competiti
   const exact = d.records[d.matches[matchId] || d.games?.[gameId]] || names.get(normalize(competition));
   return exact || d.records[d.coverages[coverageId] || d.leagues[leagueId]] || names.get(normalize(name));
 }
+// Calendar and spectator names can differ from the registered league name.
+export function tournamentRef({ leagueId, league, name = league }) {
+  const tier = tierFor({ leagueId, name });
+  if (tier?.kind === 'tournament') {
+    name = tier.name;
+    if (!leagueId) {
+      const ids = Object.keys(state.tiers.leagues).filter(id => tierFor({leagueId:id}) === tier);
+      if (ids.length === 1) leagueId = Number(ids[0]);
+    }
+  }
+  const href = leagueId === 10749 ? '#event/overview' : leagueId ? '#league/' + Number(leagueId)
+    : name ? '#calendar/' + encodeURIComponent(name) : '';
+  return { name, leagueId, tier, href };
+}
 export function sameTournament(a, b) {
   if (a.leagueId && b.leagueId) return a.leagueId === b.leagueId;
   if (a.league && b.league && normalize(a.league) === normalize(b.league)) return true;

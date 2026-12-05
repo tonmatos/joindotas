@@ -1,7 +1,7 @@
 import { state, e, icon, stamp, countdown, dateKey, sect, empty } from './core.js';
 import { resolveTeamMark } from './marks.js';
-import { artworkUrl, availableImages, initialsImage, lightMark, verifiedMark } from './public-media.js';
-import { rowTier, tierLabel } from './tiers.js';
+import { marchArtwork, availableImages, initialsImage, lightMark, verifiedMark } from './public-media.js';
+import { rowTier, tierLabel, tournamentRef } from './tiers.js';
 
 export function crest(team, className = 'mark', eager = false) {
   const label = team.tag || team.name;
@@ -17,7 +17,7 @@ export function entryTeam(row, side) {
     const raw = row['mark' + side],
       club = state.march?.clubs.get(Number(row.coverageId) + '/' + Number(row['team' + side + 'Id']));
     const mark = raw && !/default/i.test(raw) ? raw : club?.logo || raw;
-    return { name, tag: row['tag' + side] || name, src: artworkUrl(mark) || artworkUrl(club?.logo) || artworkUrl('march-2022/club-' + row['team' + side + 'Id']) };
+    return { name, tag: row['tag' + side] || name, src: marchArtwork(row['team' + side + 'Id'], mark || club?.logo) };
   }
   const t = resolveTeamMark({
     leagueId: row.leagueId,
@@ -62,6 +62,8 @@ export function relativeTime(time, now = Date.now() / 1000) {
 }
 export function matchStatus(row, key) {
   if (inPlay(row)) return inPlayScore(row);
+  if (row.status === 'postponed') return 'Postponed';
+  if (['canceled', 'cancelled'].includes(row.status)) return 'Cancelled';
   if (row.label && !['finished', 'defwin', 'live', 'upcoming'].includes(row.status)) return e(row.label);
   if (row.status === 'ongoing') return '<span data-heartbeat="' + Number(row.lastUpdate) + '">Series in progress</span>';
   if (row.status === 'live')
@@ -81,31 +83,25 @@ export function matchStatus(row, key) {
     const frozen = Date.parse(row.capturedAt || state.march.raw.capturedAt) / 1000;
     return e(relativeTime(row.time, frozen));
   }
-  if (row.status === 'postponed') return 'postp.';
-  if (['canceled', 'cancelled'].includes(row.status)) return 'canc.';
   if (row.status === 'tba' || row.status === 'unassigned') return 'TBA';
   return `<time datetime="${row.time ? new Date(row.time * 1000).toISOString() : ''}" data-list-time="${Number(row.time || 0)}">${e(relativeTime(row.time))}</time>`;
 }
-function teamCell(row, side, href, fullName = false) {
+function teamCell(row, side, href) {
   const t = entryTeam(row, side);
-  return `<a class="table-team ${side === 'B' ? 'away' : ''}" href="${e(href)}" title="${e(t.name)} · Match details">${crest(t, 'mark', true)}<span>${e(fullName ? t.name : t.tag || t.name)}</span></a>`;
+  return `<a class="table-team ${side === 'B' ? 'away' : ''}" href="${e(href)}">${crest(t, 'mark', true)}<span>${e(t.name)}</span></a>`;
 }
 function detailsLink(row, href) {
   const label = row.matchId && row.scoreType !== 'series' ? 'Map details' : 'Match details';
-  return `<a class="match-details-link" href="${e(href)}">${label}<span class="sr-only"> · ${e(row.teamA)} vs. ${e(row.teamB)}</span></a>`;
+  return `<a class="match-details-link" href="${e(href)}" title="${label}" aria-label="${label} · ${e(row.teamA)} vs. ${e(row.teamB)}"><span>${label}</span>${icon('next')}</a>`;
 }
 function tournamentLink(r, compact = false) {
-  const url = r.coverageId
-    ? '#history/coverage/' + Number(r.coverageId)
-    : r.leagueId
-      ? '#league/' + Number(r.leagueId)
-      : r.league
-        ? '#calendar/' + encodeURIComponent(r.league)
-        : '';
+  const event = r.historical ? null : tournamentRef(r);
+  const url = r.coverageId ? '#history/coverage/' + Number(r.coverageId) :
+    event?.href || (r.league ? '#calendar/' + encodeURIComponent(r.league) : '');
   if (!url) return '';
   const tier = tierLabel(rowTier(r));
   const title = [r.league, r.stage, tier].filter(Boolean).join(' · ');
-  const label = compact && r.detail?.competition ? r.detail.competition : r.league;
+  const label = compact && r.detail?.competition ? r.detail.competition : event?.name || r.league;
   return `<a class="match-event-link" href="${e(url)}" aria-label="${e(title)}" title="${e(title)}">${tier ? '<b>' + e(compact ? tier.replace('Tier ', 'T') : tier) + '</b> ' : ''}${e(label)}</a>`;
 }
 export function matchTable(rows, hrefFor, layout = 'list', showEvent = false, dated = false) {
@@ -116,22 +112,26 @@ export function matchTable(rows, hrefFor, layout = 'list', showEvent = false, da
       rows
         .map((r) => {
           const url = hrefFor(r);
-          return `<article class="match-tile">${teamCell(r, 'A', url)}<div>${showEvent ? tournamentLink(r) : '<a href="' + e(url) + '">' + e(r.league || '') + '</a>'}${matchStatus(r, url)}${detailsLink(r, url)}<small>${e(r.time ? stamp(r.time) : '')}</small></div>${teamCell(r, 'B', url)}</article>`;
+          const context = [r.time && stamp(r.time), r.stage || r.format].filter(Boolean).join(' · ');
+          return `<article class="match-tile">${showEvent ? tournamentLink(r) : ''}${teamCell(r, 'A', url)}<div>${matchStatus(r, url)}</div>${teamCell(r, 'B', url)}<footer><small>${e(context)}</small>${detailsLink(r, url)}</footer></article>`;
         })
         .join('') +
       '</div>'
     );
-  return `<table class="archive-match-table"><colgroup><col><col><col></colgroup><thead><tr><th>Team 1</th><th>Status</th><th>Team 2</th></tr></thead><tbody>${rows
+  return `<div class="match-list"><table class="archive-match-table"><colgroup><col><col><col><col></colgroup><thead><tr><th>Team 1</th><th>Status</th><th>Team 2</th><th><span class="sr-only">Details</span></th></tr></thead><tbody>${rows
     .map((r) => {
       const href = hrefFor(r);
       const title = [r.time ? stamp(r.time) : '', r.league].filter(Boolean).join(' · ');
       const value = dated && r.status === 'upcoming' && r.time
         ? `<time datetime="${new Date(r.time * 1000).toISOString()}">${e(stamp(r.time, 'zoned'))}</time>`
         : matchStatus(r, href);
-      const detail = dated ? r.stage || r.format : '';
-      return `<tr class="match-row" data-match-id="${e(r.id)}"><td>${teamCell(r, 'A', href, dated)}</td><td title="${e(title)}">${value.startsWith('<button') ? value + detailsLink(r, href) : `<a class="table-status" href="${e(href)}">${value}<span class="sr-only"> · ${e(r.teamA)} vs. ${e(r.teamB)}</span></a>`}${detail ? '<small>' + e(detail) + '</small>' : ''}${showEvent ? tournamentLink(r, true) : ''}</td><td>${teamCell(r, 'B', href, dated)}</td></tr>`;
+      const detail = r.archive && !showEvent
+        ? [stamp(r.time, 'day'), stamp(r.time, 'clock'), r.stage].join(' · ')
+        : (dated || r.scoreType === 'game result') && r.matchId && r.time ? stamp(r.time, 'clock') + ' · Map'
+        : dated ? r.stage || r.format : '';
+      return `<tr class="match-row" data-match-id="${e(r.id)}"><td>${teamCell(r, 'A', href)}</td><td class="table-status" title="${e(title)}">${value}${detail ? '<small>' + e(detail) + '</small>' : ''}${showEvent ? tournamentLink(r, true) : ''}</td><td>${teamCell(r, 'B', href)}</td><td>${detailsLink(r, href)}</td></tr>`;
     })
-    .join('')}</tbody></table>`;
+    .join('')}</tbody></table></div>`;
 }
 
 export function modeButtons(mode, scope) {
@@ -170,8 +170,9 @@ function datedMatches(rows, hrefFor, layout) {
     const first = group.rows[0];
     const date = first.time ? `<time datetime="${dateKey(first.time)}">${e(stamp(first.time, 'date'))}</time>` : 'Live now';
     const credit = [first.provider, first.supplement && 'Additional fields from ' + first.supplement.provider,
-      first.disagreement && 'Sources disagree'].filter(Boolean).map(e).join(' · ');
-    return `<section class="dated-matches"><header>${date}${tournamentLink(first)}</header>${credit ? '<p class="section-source">' + credit + '</p>' : ''}${first.savedAsOf ? '<p class="section-source">Saved result · ' + e(stamp(first.savedAsOf)) + '</p>' : ''}${first.reportedAsOf ? '<p class="section-source">Maps listed by Spectate · ' + e(stamp(first.reportedAsOf)) + '</p>' : ''}${matchTable(group.rows, hrefFor, layout, false, true)}</section>`;
+      first.disagreement && 'Sources disagree', first.savedAsOf && 'Saved result · ' + stamp(first.savedAsOf),
+      first.reportedAsOf && 'Maps listed by Spectate · ' + stamp(first.reportedAsOf)].filter(Boolean).join(' · ');
+    return `<section class="dated-matches"><header>${date}${tournamentLink(first)}${credit ? '<small>' + e(credit) + '</small>' : ''}</header>${matchTable(group.rows, hrefFor, layout, false, true)}</section>`;
   }).join('');
 }
 
@@ -180,5 +181,8 @@ export function matchPane(title, rows, hrefFor, filter, key, notice, dated, stat
   const page = Math.min(filter.pages[key] || 1, Math.max(1, Math.ceil(rows.length / size)));
   const visible = rows.slice((page - 1) * size, page * size);
   const body = notice ? empty(notice) : dated ? datedMatches(visible, hrefFor, filter.layout) : matchTable(visible, hrefFor, filter.layout, true);
-  return `<section class="matches-pane" data-pane="${e(key)}"><div class="pane-heading">${sect(title)}</div>${statusNote ? '<p class="match-status">' + e(statusNote) + '</p>' : ''}${body}${pager(rows.length, page, key, size)}</section>`;
+  const status = !statusNote ? '' : key === 'recent' && visible.length
+    ? '<details class="match-status"><summary>Result sources and update times</summary>' + e(statusNote) + '</details>'
+    : '<p class="match-status">' + e(statusNote) + '</p>';
+  return `<section class="matches-pane" data-pane="${e(key)}"><div class="pane-heading">${sect(title)}</div>${status}${body}${pager(rows.length, page, key, size)}</section>`;
 }

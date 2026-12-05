@@ -10,11 +10,11 @@ import {
   stamp,
   external
 } from './core.js';
-import { entryTeam, crest, matchTable, modeButtons, scoreSwitch } from './match-list.js';
-import { recentMeetings, editionCutoff, isPastLeague, pastLeagues, rosterMoves } from './team-history.js';
-import { mainEventLink, eventDates, eventExtra, eventLayout, coverageHead, tournamentBanner, stageProgress, participantGrid } from './event-page.js';
-import { artworkUrl } from './public-media.js';
-import { tierFor, tierControl, tierLabel, matchesTier } from './tiers.js';
+import { entryTeam, crest, inPlay, matchTable, modeButtons, scoreSwitch } from './match-list.js';
+import { recentMeetings, editionCutoff, isPastLeague, listedLeagues, rosterMoves } from './team-history.js';
+import { mainEventLink, eventDates, eventExtra, eventLayout, coverageHead, tournamentBanner, tournamentCard, stageProgress, participantGrid } from './event-page.js';
+import { marchArtwork } from './public-media.js';
+import { tierFor, tierControl, tierLabel, matchesTier, tournamentRef } from './tiers.js';
 import { rosterList, playerCard } from './rosters.js';
 import { draftSide } from './coverage.js';
 import { renderApiGame } from './other-events.js';
@@ -175,11 +175,23 @@ const historyHref = (m) => '#history/match/' + encodeURIComponent(m.id);
 const historyCoverage = (id) => '#history/coverage/' + encodeURIComponent(id);
 const archiveLinks = items => '<div class="archive-links">' + items.map(([href, label]) =>
   '<a href="' + e(href) + '">' + e(label) + '</a>').join('') + '</div>';
+function leagueCard(league) {
+  const event = eventExtra(league.id);
+  return {
+    ...event?.facts,
+    ...league,
+    leagueId: league.id,
+    banner: event?.banner,
+    name: event?.title || league.name,
+    tier: tierFor({leagueId:league.id, name:league.name}),
+    href: mainEventLink(league.id)
+  };
+}
 export function archiveTournaments() {
-  const other = pastLeagues().filter(league => ![10749, 13256].includes(league.id))
-    .sort((a,b) => (b.endDate || '').localeCompare(a.endDate || '') || b.endTime - a.endTime)
-    .map(league => ['#league/' + league.id, league.name]);
-  return other.length ? sect('Past tournaments') + archiveLinks(other) : '';
+  const other = listedLeagues(true).filter(league => ![10749, 13256].includes(league.id))
+    .sort((a,b) => (b.endDate || '').localeCompare(a.endDate || '') || b.endTime - a.endTime);
+  return other.length ? sect('Past tournaments') + '<div class="coverage-tiles">' +
+    other.map(league => tournamentCard(leagueCard(league))).join('') + '</div>' : '';
 }
 export function archiveView() {
   const internationals = [
@@ -205,19 +217,30 @@ export function archiveView() {
       ['https://web.archive.org/web/20211024165734/https://www.joindota.com/forums/701-competitive-dota/705-teams-and-players/221545-navi-discussion-thread', 'Na’Vi discussion']
     ]);
 }
+// Archive coverage IDs are not Valve league IDs. Reuse only artwork from the same
+// tournament or series, never a nearby edition's date, prize, or participants.
+const marchArt = {
+  28823:13902, 28871:13826, 29015:14022, 29035:13957, 28058:14052, 28090:14051, 28102:14067,
+  28114:14187, 28162:14071, 28174:14041, 29111:13754, 28875:13379, 28759:13904, 29043:13572,
+  29023:13952, 28715:13940, 28863:13994, 28815:13896, 28879:13978, 28110:13709, 28170:13716,
+  28086:13741, 28655:13894, 28619:13379, 28098:13747, 28158:13712, 28054:13738, 28627:13572, 28527:13886,
+  28467:13754, 28360:13647, 28555:13809, 28346:13379, 28447:13809, 28290:13762
+};
+function archivedTournament(c) {
+  return {
+    ...c, title:c.name, artId:marchArt[c.id], banner:c.header || c.banner, href:historyCoverage(c.id),
+    tier:tierFor({coverageId:c.id, name:c.name}), host:c.detail?.host || '', location:c.detail?.location,
+    displayPrize:c.detail?.prizePool, active:c.list === 'live_upcoming'
+  };
+}
 function eventRows(source) {
-  if (source === '2022') return [...state.march.coverages.values()].map((c) => ({
-    ...c,
-    href: historyCoverage(c.id),
-    tier: tierFor({ coverageId: c.id, name: c.name }),
-    host: c.detail?.host || '',
-    active: c.list === 'live_upcoming'
-  }));
+  if (source === '2022') return [...state.march.coverages.values()].map(archivedTournament);
   const calendar = state.feeds?.upcoming;
   const today = new Date().toISOString().slice(0, 10);
   const all = feedRows();
   const feed = all.filter(r => ['upcoming', 'live', 'ongoing', 'listed'].includes(r.status) && !isPastLeague(r.leagueId, today));
-  const scheduled = (calendar?.events || []).filter(c => c.endDate >= today && !isPastLeague(c.leagueId, today));
+  const scheduled = (calendar?.events || []).map(c => ({ ...c, ...tournamentRef(c) }))
+    .filter(c => c.endDate >= today && !isPastLeague(c.leagueId, today));
   const checked = calendar?.asOf ? (calendar.state === 'snapshot' ? 'Saved calendar' : 'Calendar issued') + ' · ' + stamp(calendar.asOf) : '';
   const activityNote = r => r.status === 'listed' ? 'OpenDota spectator selection · ' + stamp(r.lastUpdate)
     : r.status === 'ongoing' ? 'Series in progress · ' + stamp(r.lastUpdate)
@@ -231,7 +254,7 @@ function eventRows(source) {
     const listed = scheduled.some(c => c.leagueId === x.leagueId);
     const withinDates = x.facts.endDate >= today && !isPastLeague(leagueId, today);
     return {
-      id: x.leagueId, name: x.title, tier,
+      ...x.facts, id: x.leagueId, leagueId: x.leagueId, name: x.title, tier,
       href: mainEventLink(x.leagueId), host: x.facts.host, startDate: x.facts.startDate,
       endDate: x.facts.endDate, banner: x.banner,
       active: observation || listed ? true : withinDates ? 'unverified' : false,
@@ -241,40 +264,39 @@ function eventRows(source) {
   const active = new Map();
   for (const c of scheduled) {
     if (curated.some(x => sameEvent(c, x.id, x.tier))) continue;
-    active.set(c.leagueId || c.name, { ...c, tier: tierFor({ name: c.name }), href: '#calendar/' + encodeURIComponent(c.name),
-      active: true, note: checked });
+    active.set(c.leagueId || c.name, { ...c, id:c.leagueId, active:true, note:checked });
   }
   for (const r of feed) {
     if (!r.league || curated.some(x => sameEvent(r, x.id, x.tier))) continue;
-    const event = scheduled.find(c => c.leagueId && r.leagueId ? c.leagueId === r.leagueId :
-      c.name === r.league || c.name + ' ' + c.startDate.slice(0, 4) === r.league);
-    const key = event?.leagueId || event?.name || r.leagueId || r.league;
-    if (active.has(key)) continue;
-    active.set(key, {
-      id: r.leagueId, name: r.league, tier: tierFor({ leagueId: r.leagueId, name: r.league }), active: true,
-      note: activityNote(r),
-      href: r.leagueId ? '#league/' + Number(r.leagueId) : '#calendar/' + encodeURIComponent(r.league)
-    });
+    const ref = tournamentRef(r);
+    const key = ref.leagueId || ref.name;
+    const event = active.get(key);
+    if (!event || inPlay(r)) active.set(key, { ...ref, id:ref.leagueId, ...event, active:true, note:activityNote(r) });
+  }
+  for (const league of listedLeagues(false)) {
+    if (curated.some(c => c.id === league.id) || !league.startDate || !league.endDate || league.endDate < today) continue;
+    const event = active.get(league.id);
+    active.set(league.id, { ...leagueCard(league), active:league.ticket ? 'unverified' : true,
+      note:league.ticket ? 'Valve league window · Schedule unconfirmed' : 'Organizer dates', ...event });
   }
   const leagues = new Set([...curated, ...active.values()].map(c => c.id).filter(Boolean));
   for (const r of all.filter(r => r.status === 'finished' && r.time >= Date.now() / 1000 - 7 * 86400)) {
     if (!r.leagueId || leagues.has(r.leagueId)) continue;
-    active.set(r.leagueId, { id: r.leagueId, name: r.league, href: '#league/' + r.leagueId, active:'recent', lastPlayed:r.time,
+    const item = eventExtra(r.leagueId);
+    active.set(r.leagueId, { ...item?.facts, banner:item?.banner, leagueId:r.leagueId, id: r.leagueId, name: item?.title || r.league, href: '#league/' + r.leagueId, active:'recent', lastPlayed:r.time,
       tier: tierFor({ leagueId: r.leagueId, name: r.league }), note: 'Recorded game · ' + stamp(r.time) });
     leagues.add(r.leagueId);
   }
   return [...curated, ...active.values()];
 }
-function card(c) {
-  const img = tournamentBanner(c.name, c.banner);
-  const dates = eventDates(c.startDate,c.endDate);
-  const date = Date.parse(c.startDate || c.endDate);
-  const calendar = Number.isFinite(date) ? '<span>' + new Date(date).toLocaleDateString('en-GB',{month:'short',timeZone:'UTC'}) +
-    '</span><b>' + new Date(date).getUTCDate() + '</b>' : icon('trophy');
-  const meta = [tierLabel(c.tier), c.host].filter(Boolean).join(' · ');
-  return `<a class="coverage-tile" href="${e(c.href)}"><div class="tile-art" aria-hidden="true">${calendar}${img ? `<img data-event-art loading="lazy" src="${e(img)}" alt="">` : ''}</div>
-    <div class="coverage-tile-info">${meta ? '<small class="tile-tier">' + e(meta) + '</small>' : ''}<h3>${e(c.name)}</h3>
-    ${dates ? '<span class="tile-dates">' + e(dates) + '</span>' : ''}${c.note ? '<small class="coverage-status">' + e(c.note) + '</small>' : ''}</div></a>`;
+export function homeEvents() {
+  const events = eventRows().filter(c => c.active === true || c.active === 'unverified')
+    .sort((a,b) => Number(b.active === true) - Number(a.active === true) ||
+      (a.startDate || '').localeCompare(b.startDate || '')).slice(0, 2);
+  return sect('Events') + (events.length
+    ? '<div class="coverage-tiles">' + events.map(tournamentCard).join('') + '</div>'
+    : empty('No upcoming tournaments in the published schedule.')) +
+    '<a class="outline-link" href="#coverages">All tournaments</a>';
 }
 export function coverageResults(source) {
   const f = coverageFilter;
@@ -282,9 +304,10 @@ export function coverageResults(source) {
   const items = eventRows(source).filter(
     (c) =>
       matchesTier(c.tier) &&
-      searchKey(c.name).includes(term) &&
+      searchKey([c.name,c.host,c.location].filter(Boolean).join(' ')).includes(term) &&
       (!f.host || c.host === f.host)
   );
+  if (!items.length) return empty(f.text || f.host ? 'No tournaments match these filters.' : 'No tournaments are listed for this selection.');
   return [
     [true, source === '2022' ? 'Live & upcoming on 20 March 2022' : 'Ongoing & scheduled tournaments'],
     ['unverified', 'Published dates · status unverified'],
@@ -294,7 +317,7 @@ export function coverageResults(source) {
     .map(([active, title]) => {
       let rows = items.filter((c) => (c.active || false) === active);
       if (active === false && source !== '2022') return '';
-      if ((active === 'unverified' || active === 'recent') && !rows.length) return '';
+      if (!rows.length) return '';
       if (source !== '2022')
         rows.sort(
           (a, b) =>
@@ -304,8 +327,8 @@ export function coverageResults(source) {
         );
       const content =
         f.layout === 'list'
-          ? `<div class="cover-list"><table><thead><tr><th>Coverage</th><th>Start Date</th><th>End Date</th></tr></thead><tbody>${rows.map((c) => `<tr><td><a href="${e(c.href)}">${e(c.name)}</a>${c.note ? '<small class="coverage-status">' + e(c.note) + '</small>' : ''}</td><td>${e(c.startDate || '')}</td><td>${e(c.endDate || '')}</td></tr>`).join('')}</tbody></table></div>`
-          : `<div class="coverage-tiles">${rows.map(card).join('')}</div>`;
+          ? `<div class="cover-list"><table><thead><tr><th>Tournament</th><th>Dates</th></tr></thead><tbody>${rows.map((c) => `<tr><td><a href="${e(c.href)}">${e(c.name)}</a><small class="coverage-status">${e([tierLabel(c.tier), c.host, c.location, c.note].filter(Boolean).join(' · '))}</small></td><td>${e(eventDates(c.startDate,c.endDate) || 'Not listed')}</td></tr>`).join('')}</tbody></table></div>`
+          : `<div class="coverage-tiles">${rows.map(tournamentCard).join('')}</div>`;
       const note = active === true && source !== '2022'
         ? '<details class="coverage-feed-note"><summary>Schedule and live sources</summary><p>' +
           ['upcoming','series','live','lobbies'].map(k => e(feedNote(state.feeds?.[k]))).join('<br>') + '</p></details>' : '';
@@ -325,7 +348,7 @@ export function coveragesView(source = '') {
 }
 function historicalLogo(name) {
   const t = state.march.byName.get((name || '').toLowerCase());
-  return { name: name || 'TBD', tag: t?.tag || name || 'TBD', src: artworkUrl(t?.logo) };
+  return { name: name || 'TBD', tag: t?.tag || name || 'TBD', src: marchArtwork(originalTeamId(t?.url), t?.logo) };
 }
 const externalHistory = (url, captured) =>
   url &&
@@ -385,12 +408,12 @@ export function archivePlayers(players) {
   });
 }
 function clubMark(t) {
-  return { name: t.name, tag: t.tag, src: artworkUrl(t.logo) || artworkUrl('march-2022/club-' + t.id) };
+  return { name: t.name, tag: t.tag, src: marchArtwork(t.id, t.logo) };
 }
 export function historicClubTile(t) {
   const url = clubHref(t.coverageId, t.id),
     lineup = t.appearances[0]?.players;
-  const card = `<a class="entry-team" href="${url}">${crest(clubMark(t))}<span><strong>${e(t.tag)}</strong><span>${e(t.name)}</span></span></a>`;
+  const card = `<a class="entry-team" href="${url}">${crest(clubMark(t))}<span><span>${e(t.name)}</span></span></a>`;
   return lineup
     ? `<article class="roster-tile">${card}<details><summary>View lineup <span>${lineup.length}</span></summary>${rosterList(archivePlayers(lineup), null, true)}</details></article>`
     : card;
@@ -453,7 +476,7 @@ function historicBracket(rows) {
               `<a class="round-series" href="${e(r.href || historyHref(r))}">${['A', 'B']
                 .map((side) => {
                   const t = entryTeam(r, side);
-                  return '<span>' + crest(t) + e(t.tag) + '</span>';
+                  return '<span>' + crest(t) + e(t.name) + '</span>';
                 })
                 .join('')}<small>${e(r.detail?.score || r.scoreText || '–')}</small></a>`
           )
@@ -497,8 +520,7 @@ function historicalEvent(c, requested = 'overview') {
   if (d.prizes?.length) menu.push(['prizes', 'Prize money']);
   const selected = menu.some(([key]) => key === requested) ? requested : 'overview';
   const h = {
-    title: c.name,
-    banner: c.header || c.banner,
+    ...archivedTournament(c),
     facts: {
       startDate: c.startDate,
       endDate: c.endDate,
@@ -533,11 +555,11 @@ function historicalEvent(c, requested = 'overview') {
         })
         .join('')}</tbody></table></div>`;
   return (
-    crumb([['Coverages', '#coverages/2022'], ...(d.host ? [[d.host, '#coverages/2022']] : []), [c.name]]) +
+    crumb([['March 2022 tournaments', '#coverages/2022'], [c.name]]) +
     eventLayout({item:h, tier:tierFor({coverageId:c.id, name:c.name}), count:teams.length && teams.length + ' recorded teams',
       base, selected, menu, body:`<section data-section="${e(selected)}">${section}</section>`,
-      progress:selected === 'overview' ? stageProgress(rows.map(r => ({ ...r, bracket: playoffs.includes(r) })), base, 'bracket') : '',
-      aside:selected === 'matches' ? coverageHead(h, false) : `<div class="widget hub-ticker"><div class="ticker-head"><h2>Matches</h2>${scoreSwitch()}</div>${rows.length ? matchTable(rows.slice(0, 10), (r) => r.href || historyHref(r)) + '<a class="show-all" href="' + base + '/matches">Show tournament matches</a>' : empty('No match records in this capture.')}</div>`,
+      progress:selected === 'overview' && rows.length ? stageProgress(rows.map(r => ({ ...r, bracket: playoffs.includes(r) })), base, 'bracket') : '',
+      aside:selected === 'matches' ? coverageHead(h, false) : `<div class="widget hub-ticker"><div class="ticker-head"><h2>Matches</h2>${rows.length ? scoreSwitch() : ''}</div>${rows.length ? matchTable(rows.slice(0, 10), (r) => r.href || historyHref(r)) + '<a class="show-all" href="' + base + '/matches">Show tournament matches</a>' : empty('No match records in this capture.')}</div>`,
       source:`<p class="section-source">${external(c.archiveUrl || externalHistory(c.url, d.capturedAt), 'Original joinDOTA event coverage')}</p>`})
   );
 }
@@ -572,7 +594,7 @@ export async function historyView(type, id, section) {
   } else drafts = historicPicks(m);
   const a = entryTeam(m, 'A'),
     b = entryTeam(m, 'B'),
-    title = a.tag + ' vs. ' + b.tag,
+    title = a.name + ' vs. ' + b.name,
     c = state.march.coverages.get(Number(m.coverageId));
   const rosters = '<h3 class="lineup-sub">Listed match lineups</h3><div class="lineup-pair history-rosters">' +
     [0, 1].map(i => m.detail.rosters?.[i]?.length ? rosterList(archivePlayers(m.detail.rosters[i])) :
@@ -585,13 +607,13 @@ export async function historyView(type, id, section) {
   const side = (t, key) => {
     const id = m['team' + key + 'Id'],
       css = 'side-head' + (key === 'B' ? ' right' : '');
-    const content = crest(t) + '<strong>' + e(t.tag) + '</strong>';
+    const content = crest(t) + '<strong>' + e(t.name) + '</strong>';
     return id
       ? `<a class="${css}" href="${clubHref(m.coverageId, id)}">${content}</a>`
       : `<div class="${css}">${content}</div>`;
   };
   return (
     crumb([['Matches', '#matches/2022'], ...(c ? [[c.name, historyCoverage(c.id)]] : []), [title]]) +
-    `<h1>${e(title)}</h1><div class="detail-columns"><div><section class="box match-head"><div class="match-when"><button class="subtle" data-settings>${e(m.time ? stamp(m.time) : 'March 2022 archive')}</button><span>${e(m.stage || m.league)}</span></div><div class="score-head">${side(a, 'A')}<button class="series-score concealed" data-scores><strong>${e(result ? (state.scores ? result : 'Show Results') : m.label || m.status)}</strong><small>${e(m.format)}</small></button>${side(b, 'B')}</div>${rosters}</section>${dateNote}${recentMeetings({ team: m.teamAId, opponent: m.teamBId || null, before: m.time, archived: true, href: historyHref(m) })}${drafts}<p class="section-source">${external(m.source, 'Original joinDOTA match record')}${m.detail.capturedAt ? ' · Match page preserved ' + e(m.detail.capturedAt.slice(0, 10)) : ''}</p></div><aside>${sect('Related Content')}${c ? card({ ...c, href: historyCoverage(c.id) }) : '<a class="show-all" href="#matches/2022">March 2022 match archive</a>'}</aside></div>`
+    `<h1>${e(title)}</h1><div class="detail-columns"><div><section class="box match-head"><div class="match-when"><button class="subtle" data-settings>${e(m.time ? stamp(m.time) : 'March 2022 archive')}</button><span>${e(m.stage || m.league)}</span></div><div class="score-head">${side(a, 'A')}<button class="series-score concealed" data-scores><strong>${e(result ? (state.scores ? result : 'Show Results') : m.label || m.status)}</strong><small>${e(m.format)}</small></button>${side(b, 'B')}</div>${rosters}</section>${dateNote}${recentMeetings({ team: m.teamAId, opponent: m.teamBId || null, before: m.time, archived: true, href: historyHref(m) })}${drafts}<p class="section-source">${external(m.source, 'Original joinDOTA match record')}${m.detail.capturedAt ? ' · Match page preserved ' + e(m.detail.capturedAt.slice(0, 10)) : ''}</p></div><aside>${sect('Related Content')}${c ? tournamentCard(archivedTournament(c)) : '<a class="show-all" href="#matches/2022">March 2022 match archive</a>'}</aside></div>`
   );
 }

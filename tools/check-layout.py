@@ -60,6 +60,75 @@ def local_site():
             worker.join()
 
 
+def check_labels(page, path, width):
+    issues = page.evaluate("""() => {
+        const issues = [];
+        const labels = document.querySelectorAll(`
+            .table-team, .table-team > span:last-child, .match-event-link, .row-score, .match-details-link,
+            .entry-team, .entry-team > span:last-child, .bracket-card b, .qualifier-results a > span,
+            .round-series > span, .side-head, .team-link, .draft-side h3 > span, .coverage-tile h3,
+            .event-heading h1, .facts dd`);
+        for (const el of labels) {
+            if (el.clientWidth && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1))
+                issues.push(['clipped', el.className || el.parentElement.className, el.textContent.trim()]);
+        }
+        for (const row of document.querySelectorAll('.match-row, .match-tile')) {
+            if (!row.getClientRects().length) continue;
+            const teams = row.querySelectorAll('.table-team'), link = row.querySelector('.match-details-link');
+            if (!link?.getBoundingClientRect().width || teams.length !== 2 ||
+                [...teams].some(t => !t.innerText.trim() || t.href !== link.href)) {
+                issues.push(['missing team or details target', row.innerText]);
+                continue;
+            }
+            const score = row.querySelector('.row-score')?.getBoundingClientRect();
+            if (score && link.getBoundingClientRect().left <= score.left + score.width / 2)
+                issues.push(['details in score column', row.innerText]);
+        }
+        return issues.slice(0, 5);
+    }""")
+    assert not issues, (path, width, issues)
+
+
+def check_tournaments(page, visit, cards):
+    # Include unlisted editions as well as live and calendar cards without a static page.
+    paths = set(cards) | {f.parent.relative_to(SITE).as_posix() + '/' for f in (SITE/'events').rglob('index.html')
+                          if f.parent.name.isdigit() or f.parent.name == 'the-international-2019'}
+    sections = marks = 0
+    for path in sorted(paths):
+        visit(path, '.event-summary')
+        title = page.locator('.event-heading h1').inner_text()
+        assert title and page.locator('.event-summary').inner_text().strip(), path
+        if cards.get(path):
+            name, dates, info = cards[path]
+            facts = {v for dd in page.locator('.event-summary dd').all_text_contents() for v in dd.split(' · ')}
+            expected = {dates, *info.split(' · ')} - {None, ''}
+            assert title == name and expected <= facts, (path, cards[path], title, facts)
+        entries = page.locator('.participants .entry-team')
+        if entries.count():
+            imgs = entries.locator('img')
+            expect(imgs).to_have_count(entries.count())
+            imgs.evaluate_all("imgs => imgs.forEach(i => i.loading = 'eager')")
+            page.wait_for_function("""() => [...document.querySelectorAll('.participants .entry-team img')]
+                .every(i => i.complete && i.naturalWidth)""")
+            invalid = imgs.evaluate_all("""imgs => imgs.filter(i => Math.min(i.width, i.height) < 28 ||
+                (i.src.startsWith('data:') && i.naturalWidth !== i.naturalHeight)).map(i => i.dataset.team)""")
+            assert not invalid, (path, 'undersized crest or distorted fallback', invalid)
+            marks += imgs.count()
+        tabs = page.locator('.event-nav a:not([aria-current])').all_text_contents()
+        for label in ['Overview', *tabs]:
+            if label != 'Overview':
+                page.locator('.event-nav').get_by_role('link', name=label, exact=True).click()
+                expect(page.locator('.event-nav a[aria-current]')).to_have_text(label)
+                expect(page.locator('.event-heading h1')).to_have_text(title)
+                assert page.locator('.event-content').inner_text().strip(), (path, label, 'empty tab')
+            for width in WIDTHS:
+                page.set_viewport_size({'width': width, 'height': 900})
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (path, label, width)
+                check_labels(page, (path, label), width)
+            sections += 1
+    print(f'{len(paths)} tournaments, {sections} sections and {marks} participant marks checked.', flush=True)
+
+
 def check_discovery(page, base, visit):
     page.set_viewport_size({'width': 390, 'height': 844})
     visit('heroes/', '.hero-grid')
@@ -135,6 +204,20 @@ def check_discovery(page, base, visit):
     page.locator('#match-team2').fill('OG')
     expect(page.locator('.match-row')).to_have_count(1)
     expect(page.locator('.row-score')).to_have_text('Show result')
+    for mode in ('grid', 'list'):
+        page.locator(f'[data-mode="{mode}"]').click()
+        match = page.locator('.match-tile' if mode == 'grid' else '.match-row')
+        expect(match.locator('.table-team')).to_have_text(['OG', 'Team Liquid'])
+        expect(match.locator('.match-details-link')).to_have_accessible_name('Match details · OG vs. Team Liquid')
+        score = match.locator('.row-score')
+        score.click()
+        expect(score).to_have_text('3 : 1')
+        for width in WIDTHS:
+            page.set_viewport_size({'width': width, 'height': 844})
+            check_labels(page, mode, width)
+        score.click()
+        expect(score).to_have_text('Show result')
+    page.set_viewport_size({'width': 390, 'height': 844})
     page.locator('#match-from').fill('2019-08-26')
     page.locator('#match-to').fill('2019-08-24')
     expect(page.locator('#matches-body')).to_contain_text('The end of the date range must follow the start.')
@@ -174,6 +257,21 @@ def check(engine, base, channel, local_only):
         expect(page.locator('main ' + selector).first).to_be_attached(timeout=15000)
         assert page.locator('main h1').first.inner_text() not in ('Page unavailable','Coverage unavailable'), path
 
+    if local_only:
+        # Start before the browser caches any results. Pinned links must still identify
+        # both teams and the event when neither a feed nor a full scoreboard survives.
+        missing = ('**/data/published/**', '**/data/feeds.json*')
+        for pattern in missing:
+            page.route(pattern, lambda route: route.abort())
+        visit('partidas/9095760627/', 'h1')
+        expect(page.locator('main h1')).to_have_text('Team Spirit vs. PARIVISION')
+        expect(page.locator('main a[data-app-route="league/20486"]')).to_have_text('1win Essence III')
+        expect(page.locator('main')).to_contain_text('Saved match listing')
+        expect(page.locator('.scoreboard')).to_have_count(0)
+        for pattern in missing:
+            page.unroute(pattern)
+
+    tournaments = {}
     for path, selector in PAGES:
         visit(path, selector)
         if path in ('', 'events/'):
@@ -181,7 +279,7 @@ def check(engine, base, channel, local_only):
         if path == 'archive/':
             expect(page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Archive')).to_have_attribute('aria-current','page')
             expect(page.get_by_role('link', name='Browse tournaments')).to_have_attribute('href', base + 'archive/march-2022/events/')
-            expect(page.locator('#archive-tournaments a[data-app-route="league/20208"]')).to_have_text('BLAST SLAM IX')
+            expect(page.locator('#archive-tournaments a[data-app-route="league/20208"] h3')).to_have_text('BLAST SLAM IX')
         if path in ('series/gf-1/', 'matches/archive/498035/', 'partidas/4986133311/'):
             draft = page.locator('.draft-pair').first
             expect(draft.locator('.draft-side h4')).to_have_text(['Picks', 'Bans', 'Picks', 'Bans'])
@@ -201,9 +299,7 @@ def check(engine, base, channel, local_only):
             expect(page.locator('main')).to_have_attribute('data-route','#news')
             page.go_back()
             expect(page.locator('main')).to_have_attribute('data-route','#home')
-            if page.locator('#home-rosters .roster-club').count():
-                expect(page.locator('#home-rosters .roster-club').first).to_be_visible()
-                assert page.locator('#home-rosters a[data-app-route^="proplayer/"]').count() >= 2
+            expect(page.locator('#home-rosters, .roster-club')).to_have_count(0)
         if path == 'news/':
             published = context.request.get(base + 'data/published/news.json').json()['rows']
             expect(page.locator('.current-feature h2 a')).to_have_text(published[0]['title'])
@@ -228,6 +324,7 @@ def check(engine, base, channel, local_only):
                 return [root.scrollWidth - root.clientWidth, header ? Math.abs(left(header) - left(main)) : 0];
             }""")
             assert max(metrics) <= 1, (path, width, 'page overflow or unequal gutters', metrics)
+            check_labels(page, path, width)
             misplaced = page.locator('.score-head, .scorecard-versus, .current-clubs, .draft-pair, .lineup-pair').evaluate_all("""pairs =>
                 pairs.filter(pair => {
                     if (!pair.getBoundingClientRect().height || !pair.lastElementChild) return false;
@@ -235,9 +332,23 @@ def check(engine, base, channel, local_only):
                     return a.right > b.left + 1 || a.left < 0 || b.right > innerWidth + 1 || Math.abs(a.top - b.top) > 1;
                 }).map(pair => pair.className)""")
             assert not misplaced, (path, width, 'opponents not visible side by side', misplaced)
+        if local_only and path in ('events/', '?view=coverages/2022', 'archive/'):
+            cards = page.locator('main .coverage-tile').evaluate_all("""links => links.map(a => [
+                a.href, a.querySelector('h3').textContent, a.querySelector('.tile-dates')?.textContent,
+                a.querySelector('.tile-info')?.textContent || ''])""")
+            if path == '?view=coverages/2022':
+                assert len({c[0] for c in cards}) == len(json.loads((SITE/'data/march-2022.json').read_bytes())['coverages'])
+            for url, *card in cards:
+                tournaments[url.removeprefix(base)] = card
+        if local_only and path == 'matches/':
+            # A saved match can outlive the rolling "Recently played" tournament list.
+            for url in page.locator('main .match-event-link').evaluate_all('links => links.map(a => a.href)'):
+                tournaments.setdefault(url.removeprefix(base), None)
         print('Layout', path or '/', flush=True)
 
-    if not local_only:
+    if local_only:
+        check_tournaments(page, visit, tournaments)
+    else:
         archive_pattern = 'https://web.archive.org/**'
         for path, count in (('events/the-international-2019/', 18), ('events/13256/', 18), ('events/archive/28090/', 16)):
             if path == 'events/archive/28090/':
@@ -358,7 +469,7 @@ def check(engine, base, channel, local_only):
     draft_url = '**/data/march-drafts.json'
     page.route(draft_url, lambda route: route.abort())
     visit('matches/archive/490843/', '.match-head')
-    expect(page.locator('main h1')).to_have_text('Liquid vs. OG')
+    expect(page.locator('main h1')).to_have_text('Team Liquid vs. OG')
     expect(page.locator('main')).to_contain_text('The archived draft data could not be loaded')
     page.unroute(draft_url)
     page.locator('main [data-retry]').click()
@@ -530,7 +641,7 @@ def check(engine, base, channel, local_only):
         for pattern in missing_files:
             page.unroute(pattern)
         page.locator('main [data-retry]').click()
-        expect(page.locator('main h1')).to_have_text('Liquid vs. OG')
+        expect(page.locator('main h1')).to_have_text('Team Liquid vs. OG')
         expect(page.locator('.series-game')).to_have_count(2)
     assert not errors, errors
     if local_only:

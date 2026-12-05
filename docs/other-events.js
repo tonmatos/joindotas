@@ -24,7 +24,7 @@ import { bracket, eventExtra, eventLayout, eventTeamMark, tournamentPage, covera
 import { crest, inPlay, matchStatus, matchTable, scoreSwitch } from './match-list.js';
 import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, playerImage, photoCredit, mapPlayer, lineupPair, accountIdentity } from './rosters.js';
 import { leagueRow, seriesForMap, rememberLeague, recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
-import { tierFor } from './tiers.js';
+import { tierFor, tournamentRef, sameTournament } from './tiers.js';
 import { profileObservation } from './profiles.js';
 import { catalog, observed } from './catalogs.js';
 
@@ -37,13 +37,14 @@ const gameCache = new Map();
 export function calendarView(name, requested) {
   const calendar = state.feeds?.upcoming;
   const event = calendar?.events?.find(c => c.name === name);
-  const matches = feedRows().filter(r => r.league === name || (event && r.league === name + ' ' + event.startDate.slice(0, 4)));
+  const matches = feedRows().filter(r => sameTournament(r, {league:name}) || (event && r.league === name + ' ' + event.startDate.slice(0, 4)));
   const rows = matches.filter(r => r.status === 'upcoming');
   const other = matches.filter(r => r.status !== 'upcoming');
   const base = '#calendar/' + encodeURIComponent(name);
   const menu = [['overview', 'Overview']];
   if (matches.length) menu.push(['matches', 'Matches']);
-  const item = {title:name, facts:event || {}};
+  const dream = name === 'DreamLeague Season 30';
+  const item = {title:name, facts:{ ...event, ...(dream ? { host:'ESL', type:'Swiss stage · Double-elimination playoffs' } : {}) }};
   const selected = requested === 'matches' && matches.length ? 'matches' : 'overview';
   const scheduled = rows.length ? matchTable(rows, feedHref) : empty('No upcoming series published in this calendar.');
   const reported = other.length ? sect('Reported matches') + matchTable(other, feedHref) + '<p class="section-source">' +
@@ -54,7 +55,9 @@ export function calendarView(name, requested) {
     (rows.length ? scoreSwitch() : '') + '</div>' + scheduled + (rows.length > 3 ? '<a class="show-all" href="' + e(base + '/matches') +
     '">Show all matches</a>' : '') + '</div>';
   return crumb([['Coverages', '#coverages'], [name]]) + eventLayout({
-    item, tier:tierFor({name}), base, selected, menu, progress:'',
+    item, tier:tierFor({name}), base, selected, menu, count:dream && '24 teams',
+    progress:dream ? '<div class="stage-progress"><div><strong>Swiss stage</strong><span>2–7 Dec</span></div><div><strong>Playoffs</strong><span>8–13 Dec</span></div>' +
+      external('https://pro.eslgaming.com/dreamleague/', 'ESL schedule and prizes') + '</div>' : '',
     body:selected === 'matches' ? sect('Scheduled series') + scheduled + reported : reported,
     aside:selected === 'overview' ? ticker : coverageHead(item, false), source:'<p class="section-source">' + source + '</p>'
   });
@@ -78,8 +81,12 @@ function leagueTable(d, series) {
     (r) => r.href
   );
 }
+// Valve sometimes closes unused bracket slots at 0–0 without teams or maps.
+function unusedSlot(s) {
+  return !s.teamA && !s.teamB && !s.gameIds?.length && ['finished','unassigned'].includes(s.status);
+}
 function leagueBracket(d) {
-  const nodes = d.series.filter((s) => s.bracket),
+  const nodes = d.series.filter((s) => s.bracket && !unusedSlot(s)),
     rounds = new Map();
   for (const s of nodes) {
     const k = s.bracket + '/' + s.roundLabel;
@@ -145,7 +152,7 @@ function leagueSeries(d, s) {
     ['Losing team moves to', s.nextLoser]
   ]
     .flatMap(([label, id]) => {
-      const n = d.series.find((x) => x.id === id);
+      const n = d.series.find((x) => x.id === id && !unusedSlot(x));
       return n
         ? [
             `<a href="#league/${d.id}/series/${encodeURIComponent(id)}">${e(label)} · ${e(n.roundLabel || n.label)}</a>`
@@ -171,7 +178,7 @@ function leagueSeries(d, s) {
     : '<div class="series-score"><strong>' + status + '</strong><small>' + e(format) + '</small></div>';
   const side = (t, tid, right) =>
     tid
-      ? `<a class="side-head ${right ? 'right' : ''}" href="#league/${d.id}/team/${Number(tid)}">${crest(t)}<strong>${e(t.tag || t.name)}</strong></a>`
+      ? `<a class="side-head ${right ? 'right' : ''}" href="#league/${d.id}/team/${Number(tid)}">${crest(t)}<strong>${e(t.name || t.tag)}</strong></a>`
       : `<div class="side-head ${right ? 'right' : ''}">${crest(t)}<strong>TBD</strong></div>`;
   const organizerLink = s.organizerResult ? ' · ' + external(s.organizerResult, 'BLAST series result') : '';
   return (
@@ -185,14 +192,16 @@ function leagueSeries(d, s) {
 }
 function leagueSource(d) {
   return '<p class="source-line">' + external(d.sourceUrl || d.url, d.source) + ' · ' +
-    (d.state === 'snapshot' ? 'Saved record' : 'Checked') + ' ' + e(stamp(d.asOf)) + ' · ' + e(d.note) +
+    (d.state === 'snapshot' ? 'Saved record' : 'Checked') + ' ' + e(stamp(d.asOf)) + (d.series.length && d.note ? ' · ' + e(d.note) : '') +
     (d.organizerChecked ? ' · ' + external(d.url,'Organizer dates and venue') + ' · ' + e(stamp(d.organizerChecked)) : '') + '</p>';
 }
 export async function leagueView(id, mode = 'overview', sid) {
   const maps = resultMaps(state.feeds);
   const league = await loadLeague(Number(id), state.feeds?.upcoming?.matches || [], maps);
   const d = reconcileSeriesGames(league, maps, state.feeds?.series?.matches);
-  if (!d || d.state === 'unavailable')
+  if (!d || d.state === 'unavailable') {
+    const event = state.feeds.upcoming?.events?.find(c => tournamentRef(c).leagueId === Number(id));
+    if (event && ['overview','matches'].includes(mode)) return calendarView(event.name, sid || mode);
     return (
       '<h1>' +
       e(eventNames.get(Number(id)) || 'Tournament coverage') +
@@ -200,6 +209,7 @@ export async function leagueView(id, mode = 'overview', sid) {
       empty(d?.note || 'The tournament record could not be retrieved.') +
       '<a class="btn" href="#coverages">All coverages</a>'
     );
+  }
   rememberLeague(d);
   if (mode === 'series') {
     const s = d.series.find((x) => String(x.id) === String(sid));
@@ -268,10 +278,22 @@ export async function leagueView(id, mode = 'overview', sid) {
       ) + await profileObservation('team', sid)
     );
   }
-  const source = leagueSource(d);
-  const valid = d.series.filter((s) => s.status !== 'unassigned');
+  const source = leagueSource(d) + (d.id === 20486 ? '<p class="source-line">' +
+    external('https://liquipedia.net/dota2/1win_Essence/3/Play-In', 'Play-in · 7–11 Nov') + ' · ' +
+    external(d.url, 'Main event · 12–18 Nov') + '</p>' : '');
+  // Valve kept Froglings’ four empty play-in slots after publishing the played maps under a new ID.
+  const retired = d.id === 20486 && d.series.some(s => s.teamB === 10331884 && s.gameIds.length) &&
+    !d.series.some(s => [s.teamA,s.teamB].includes(10331415) && s.gameIds.length);
+  const valid = d.series.filter(s => s.status !== 'unassigned' && !unusedSlot(s) &&
+    !(retired && [s.teamA,s.teamB].includes(10331415)));
   const x = eventExtra(d.id);
   const mapped = valid.map((s) => leagueRow(d, s)).sort((a, b) => (b.time || 0) - (a.time || 0));
+  // Results-only feeds contain completed maps but no calendar or live series.
+  if (valid.every(s => s.status === 'finished' && !s.stageId)) {
+    const fixtures = feedRows().filter(r => (inPlay(r) || r.status === 'upcoming') &&
+      sameTournament(r, {leagueId:d.id, league:d.name}));
+    mapped.unshift(...fixtures.map(r => ({...r, href:feedHref(r)})));
+  }
   const hasPlayoffs = valid.some((s) => s.bracket);
   const teams = new Map((x?.teams || []).map(t => [t.id, t]));
   for (const t of d.teams) {
@@ -287,10 +309,14 @@ export async function leagueView(id, mode = 'overview', sid) {
       startDate: d.startDate,
       endDate: d.endDate,
       location: d.location,
-      type: d.tier,
+      type: d.format || d.tier,
+      host: d.host,
+      ticket: d.ticket,
+      lastPlayed: !d.startDate && mapped.find(r => r.status === 'finished' && r.time)?.time,
       prizePool: d.prizePool
     },
-    teams: d.teams,
+    teams: d.teams.filter(t => !(retired && t.id === 10331415)).map(t =>
+      d.id === 20395 && [10323378, 10323674].includes(t.id) ? { ...t, qualification:'Showmatch' } : t),
     sourceUrl: d.url || d.sourceUrl,
     sections: [
       ...(hasPlayoffs ? [{ id: 'playoffs', label: 'Playoffs' }] : []),
@@ -539,6 +565,16 @@ export async function remoteGameView(id, leagueId) {
         (completeSides(sides) ? lineupPair('Players on this map', sides, league.id) : empty('Map lineup unverified.')) +
         recentMeetings({ team: series.teamA, opponent: series.teamB || null, leagueId: league.id, before: series.startTime, games: series.gameIds }) +
         summary + empty('Detailed map statistics are unavailable in this edition.') + across;
+    }
+    if (!row) {
+      const index = await data('indexed-records').catch(() => null);
+      const saved = index?.games.find(([gid, lid]) => Number(gid) === id && (!leagueId || Number(leagueId) === lid));
+      if (saved) {
+        const [, lid, a, b, event, time] = saved;
+        return crumb([['Matches', '#matches'], [event, mainEventLink(lid)], ['Map ' + id]]) +
+          '<h1>' + e(a + ' vs. ' + b) + '</h1><p class="source-line">Saved match listing · ' + e(stamp(time)) + '</p>' +
+          empty('The detailed game record and map lineup are currently unavailable.') + across;
+      }
     }
     return (
       '<h1>' +
