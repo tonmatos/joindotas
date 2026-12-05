@@ -1,12 +1,23 @@
+import { admin, visit } from '../traffic.js';
+
 // Serve the hourly GitHub Pages publication; there is no second copy of the data to sync.
 const publication = new URL('https://tonmatos.github.io/joindotas/');
 
 export default {
-  async fetch(request) {
+  async fetch(request, env = {}) {
+    const publicURL = new URL(request.url);
+    const path = publicURL.pathname;
+    if (path === '/admin' || path === '/admin/') return admin(request, env);
+    if (path === '/visit') return visit(request, env);
     if (!['GET', 'HEAD'].includes(request.method))
       return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
 
-    const publicURL = new URL(request.url);
+    if (publicURL.hostname === 'joindotas.pages.dev') {
+      if (path === '/google5b9eef57f622fdc9.html')
+        return new Response('google-site-verification: google5b9eef57f622fdc9.html');
+      if (env.INDEXNOW_KEY && path === '/' + env.INDEXNOW_KEY + '.txt')
+        return new Response(env.INDEXNOW_KEY);
+    }
     if (publicURL.pathname === '/joindotas' || publicURL.pathname.startsWith(publication.pathname)) {
       publicURL.pathname = '/' + publicURL.pathname.slice(publication.pathname.length);
       return Response.redirect(publicURL.href, 308);

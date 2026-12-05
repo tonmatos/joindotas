@@ -30,14 +30,14 @@ def build():
         routes[key] = [path,title,text]
         groups[group][path] = title
 
-    add('home','','Dota 2 news and matches','Official Dota 2 news, live matches, tournament brackets, drafts and rankings on joindotas.','Coverage')
+    add('home','','Live Dota 2 matches, news and joinDOTA archive','Follow Dota 2 tournaments, spoiler-free match results, drafts and Valve news. Explore the independent joinDOTA archive from TI9 to March 2022.','Coverage')
     for key,path,title,desc in [
-        ('archive','archive/','Archive','Historical joinDOTA matches, tournaments, news, videos and forums.'),
+        ('archive','archive/','joinDOTA archive: matches and tournaments','Revisit The International 2019 and 2021, the March 2022 matchticker, archived Dota 2 rosters, drafts and scoreboards.'),
         ('coverages/2022','archive/march-2022/events/','March 2022 tournaments','Tournament listings from the 20 March 2022 edition.'),
         ('matches/archive','archive/ti9/matches/','The International 2019 matches','The group stage and playoff matches from TI9 in Shanghai.'),
         ('news','news/','Dota 2 news','The latest official Dota 2 announcements, tournament stories and gameplay updates from Valve.'),
-        ('matches','matches/','Matches','Browse live, upcoming and completed Dota 2 series and games. Filter by tournament, team, player and tier.'),
-        ('coverages','events/','Tournament coverage','Browse current and recently played events, their participants, brackets, qualifiers and recorded matches.'),
+        ('matches','matches/','Dota 2 live matches and spoiler-free results','Browse live, upcoming and completed Dota 2 series and games. Filter by tournament, team, player and tier.'),
+        ('coverages','events/','Dota 2 tournaments and brackets','Browse current and recently played events, their participants, brackets, qualifiers and recorded matches.'),
         ('heroes','heroes/','Hero directory','Browse the Valve hero roster, OpenDota attributes and historical draft records.'),('teams','teams/','Team directory','Search OpenDota teams, their match histories and the archived tournament rosters.'),
         ('players','players/','Player directory','Browse the OpenDota professional player directory, profiles and tournament archives.'),('rankings/teams','rankings/teams/','Team rankings','OpenDota’s world team ratings and a link to the publisher’s monthly E-Rankings standings.'),
         ('rankings/players','rankings/players/','Player rankings','Valve regional ranked matchmaking leaderboards with dated observations.'),('matches/2022','matches/march-2022/','March 2022 matches','Historical match listings captured on March 20, 2022.'),
@@ -117,7 +117,8 @@ def build():
     def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()[:12]
     imports={'./'+p.name:'./'+p.name+'?v='+digest(p) for p in sorted(SITE.glob('*.js'))}
     imap=json.dumps({'imports':imports},separators=(',',':'));style='style.css?v='+digest(SITE/'style.css')
-    nav='<nav aria-label="Coverage pages">'+' · '.join(f'<a href="{routes[k][0] or "./"}">{escape(routes[k][1])}</a>' for k in ['home','news','matches','coverages','rankings/players','heroes','archive'])+' · <a href="directory/">Page index</a></nav>'
+    labels = {'home':'Home', 'news':'News', 'matches':'Matches', 'coverages':'Tournaments', 'rankings/players':'Player rankings', 'heroes':'Heroes', 'archive':'Archive'}
+    nav='<nav aria-label="Coverage pages">'+' · '.join(f'<a href="{routes[k][0] or "./"}">{label}</a>' for k,label in labels.items())+' · <a href="directory/">Page index</a></nav>'
     bulletins = news['rows']
     seen={}
     for key,(path,title,description) in routes.items():
@@ -130,10 +131,13 @@ def build():
             items = ''.join(f'<li><a href="{escape(row["url"])}">{escape(row["title"])}</a> · {date(row["posted"])} UTC</li>'
                             for row in (bulletins if key == 'news' else bulletins[:3]))
             listing = f'<section id="news-snapshot" class="box"><h2>Latest from Valve</h2><ul>{items}</ul></section>'
-        elif key == 'archive':
-            editions = ('matches/2022', 'coverages/2022', 'league/13256', 'event/overview')
-            items = ''.join(f'<li><a href="{routes[k][0]}">{escape(routes[k][1])}</a></li>' for k in editions)
-            listing = f'<section class="box"><h2>Historical editions</h2><ul>{items}</ul></section>'
+        if key in ('home','archive','matches','coverages'):
+            heading = 'Dota 2 tournament records' if key == 'coverages' else 'Explore the joinDOTA archive'
+            links = ('matches/2022', 'coverages/2022', 'league/13256', 'event/overview', 'event/bracket', 'series/gf-1')
+            if key == 'coverages':
+                links = [k for k in routes if k.startswith('league/')]
+            items = ''.join(f'<li><a href="{routes[k][0]}">{escape(routes[k][1])}</a></li>' for k in links)
+            listing += f'<section class="box"><h2>{heading}</h2><ul>{items}</ul></section>'
         page=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><base href="{base}"><script src="site-location.js"></script><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#050609"><meta property="og:site_name" content="joindotas"><meta name="application-name" content="joindotas"><meta name="description" content="{escape(description)}"><link rel="canonical" href="{ORIGIN}{path}"><title>{escape(title)} | joindotas</title><link rel="icon" href="assets/gamepad.svg"><link rel="stylesheet" href="{style}"></head><body>
 <a class="skip" href="{path or "./"}#content">Skip to content</a><header id="masthead"></header><main id="content" tabindex="-1"><h1>{escape(title)}</h1>{listing}<div class="box"><p>{escape(description)}</p>{nav}</div></main><footer id="footer"></footer><dialog id="panel" aria-labelledby="panel-title"></dialog><noscript><p>Enable JavaScript for interactive brackets, score controls and live feeds.</p></noscript><script type="importmap">{imap}</script><script type="module">import "./app.js";</script></body></html>'''
         dest.write_text(page,encoding='utf-8')

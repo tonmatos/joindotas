@@ -1,5 +1,10 @@
 {
   "name": "joindotas",
   "pages_build_output_dir": "./public",
-  "compatibility_date": "2026-11-29"
+  "compatibility_date": "2026-11-29",
+  "d1_databases": [{
+    "binding": "TRAFFIC",
+    "database_name": "joindotas-traffic",
+    "database_id": "62023c9f-753e-4468-8911-73daa888daae"
+  }]
 }
