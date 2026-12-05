@@ -27,11 +27,21 @@ export function setPageMetadata(route, heading) {
 
 export function bindRoutes(changed, leaving) {
   let previous = currentRoute();
+  function countView(source) {
+    if (root.origin !== 'https://joindotas.pages.dev' || navigator.webdriver ||
+        navigator.globalPrivacyControl || navigator.doNotTrack === '1') return;
+    fetch('/visit', {method: 'POST', headers: {'X-Entry': source}, referrerPolicy: 'origin',
+      keepalive: true}).catch(() => {}); // Statistics must not block navigation.
+  }
+  const host = document.referrer && new URL(document.referrer).hostname;
+  countView(/^(www\.)?google\.[a-z]{2,3}(\.[a-z]{2})?$/.test(host) ? 'google' :
+    /^(www\.)?bing\.com$/.test(host) ? 'bing' : 'other');
   function notify() {
     const route = currentRoute();
     if (route === previous) return;
     const before = previous;
     previous = route;
+    countView('internal');
     changed(before, route);
   }
   function link(anchor) {
