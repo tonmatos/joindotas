@@ -248,20 +248,21 @@ test('a new tournament uses observed live players and merges matching calendar f
   assert.match(html,/Observed lobby players/i);assert.equal((html.match(/href="#proplayer\//g)||[]).length,10);
 });
 
-test('related fixtures use each side’s nearest confirmed match and never repeat the current series or reveal scores', () => {
+test('related fixtures use each side’s nearest confirmed matches and never repeat the current series or reveal scores', () => {
   const current = {teamA:'Red', teamAId:1, teamB:'Blue', teamBId:2, leagueId:3, seriesId:5, time:now, href:'#current', gameIds:[35]};
   const next = {status:'upcoming', teamA:'Red', teamAId:1, teamB:'Yellow', teamBId:4, time:now+600, href:'#red'};
   const past = {...next, status:'finished', time:now-30, scoreA:2, scoreB:1, href:'#previous'};
   const html = relatedMatches(current, [
     {...next, time:now+30, teamB:'TBD', href:'#unknown'},
     {...next, time:now+10, teamAId:8, href:'#wrong'},
-    {...next, time:now+900, href:'#later'}, next,
+    {...next, time:now+900, href:'#later'}, next, next,
+    {...next, time:now+1800, href:'#third'}, {...next, time:now+2700, href:'#fourth'},
     {...next, teamA:'Green', teamAId:7, teamB:'BLUE', teamBId:null, href:'#blue'},
     {...past, time:now-2, leagueId:3, seriesId:5, href:'#series'},
     {...past, time:now-3, matchId:35, href:'#game'},
     {...past, teamB:'Blue', teamBId:2}
   ]);
-  assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(m => m[1]), ['#red','#blue','#previous']);
+  assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(m => m[1]), ['#red','#blue','#later','#third','#previous']);
   assert.doesNotMatch(html, /2 [×:] 1/);
 });
 

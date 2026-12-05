@@ -324,6 +324,19 @@ class EventPage(HTMLParser):
             self.words.append(text.strip())
 
 
+def esl_team_images(html):
+    # Use only the paired image and heading of the same organizer card. Logos
+    # often have no alt text and the filename need not contain the team name.
+    cards = re.findall(r'<figure class="elementor-image-box-img">\s*<img\b[^>]*?\bsrc="([^"]+)"[^>]*>\s*</figure>'
+                       r'\s*<div class="elementor-image-box-content">\s*<h3 class="elementor-image-box-title">([^<]+)</h3>', html)
+    images = {}
+    for url, label in cards:
+        name = unescape(label).strip().casefold()
+        if name and re.fullmatch(re.escape(ESL)+r'wp-content/uploads/[\w/-]+\.(?:png|webp|jpe?g|svg)',url,re.I):
+            images.setdefault(name,set()).add(url)
+    return {name:next(iter(urls)) for name,urls in images.items() if len(urls) == 1}
+
+
 def organizer(url, html):
     page = EventPage()
     page.feed(html)
@@ -348,6 +361,8 @@ def organizer(url, html):
         start = datetime.strptime(' '.join((dates[1], dates[2] or dates[4], dates[5])), '%d %B %Y').date()
         end = datetime.strptime(' '.join((dates[3], dates[4], dates[5])), '%d %B %Y').date()
         record = dict(host='ESL')
+        if teams := esl_team_images(html):
+            record['teamImages'] = teams
         logo = next((url for url in page.images if re.search(r'/dreamleague[-_]logo[-\w]*\.(?:png|webp)$', url, re.I)), None)
         if logo:
             record['banner'] = logo

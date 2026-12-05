@@ -5,6 +5,8 @@ import { catalog } from '../docs/catalogs.js';
 import { coverageHead, eventImage, tournamentInfo } from '../docs/event-page.js';
 import { loadLeague } from '../docs/league.js';
 import { knownTournament, loadTiers, tournamentRef } from '../docs/tiers.js';
+import { confirmedPair, state } from '../docs/core.js';
+import { indexMatchSeries, upcomingRows } from '../docs/ticker.js';
 
 const cup = {id:31900, name:'Winter Cup Season 18', startDate:'2030-01-30', endDate:'2030-02-06',
   banner:'https://assets.blast.tv/images/tournament/winter-cup-season-18', ticket:false,
@@ -51,4 +53,38 @@ test('a newly published tournament opens before any results and needs no bundled
   assert.equal(record.startDate,cup.startDate);
   assert.equal(record.ticket,false);
   assert.equal(record.series.length,0);
+});
+
+test('calendar positions are not confirmed pairings until two different teams are named', () => {
+  for (const teamB of ['TBD', 'TBA', 'TBC', 'Team 123', 'Team Dire', 'To be determined', 'BLUE.'])
+    assert.equal(confirmedPair({teamA:'Blue', teamB}),false);
+  assert.equal(confirmedPair({teamA:'Blue', teamB:'Red', teamAId:5, teamBId:5}),false);
+  assert.equal(confirmedPair({teamA:'Blue', teamB:'Red'}),true);
+});
+
+test('a calendar update resolves one slot without swallowing parallel draws or a rematch', t => {
+  const original = state.feeds;
+  const now = Math.floor(Date.now()/1000), time = now + 7200;
+  const leagueId = 98100, league = 'Winter Classic';
+  const slot = {league,time,status:'upcoming',teamA:'TBD',teamB:'TBD'};
+  const pair = {...slot,teamA:'Amber',teamB:'Cobalt'};
+  state.feeds = {upcoming:{matches:[
+    {...slot,id:'schedule-1',reportSeries:1},
+    {...slot,id:'schedule-2',reportSeries:2},
+    {...slot,id:'schedule-3',reportSeries:3},
+    {...pair,id:'schedule-3',reportSeries:3},
+    {...pair,id:'schedule-4',teamA:'Cobalt',teamB:'AMBER',time:time+60},
+    {...pair,id:'schedule-5',leagueId,leagueNodeId:72,time:time+86400}
+  ]}};
+  t.after(() => {
+    state.feeds = original;
+    indexMatchSeries({id:leagueId,state:'unavailable'});
+  });
+  indexMatchSeries({id:leagueId,name:league,state:'current',asOf:now,
+    teams:[{id:98,name:'Amber'},{id:99,name:'Cobalt'}],
+    series:[{id:71,status:'upcoming',teamA:98,teamB:99,scheduledTime:time,scheduleSource:'Valve'},
+      {id:72,status:'upcoming',scheduledTime:time+86400,scheduleSource:'Valve'}]});
+  const rows = upcomingRows().filter(r => r.league === league);
+  assert.deepEqual(rows.filter(confirmedPair).map(r => [r.leagueNodeId,r.time]),[[71,time],[72,time+86400]]);
+  assert.deepEqual(rows.filter(r => !confirmedPair(r)).map(r => r.reportSeries),[1,2]);
 });

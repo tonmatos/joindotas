@@ -5,6 +5,7 @@ import test from 'node:test';
 import { catalog, newsImage } from '../docs/catalogs.js';
 import { loadTeamMarks, resolveTeamMark } from '../docs/marks.js';
 import { teamOrder } from '../docs/core.js';
+import { rememberLeague } from '../docs/team-history.js';
 import { playerImage, rosterList } from '../docs/rosters.js';
 import { crest } from '../docs/match-list.js';
 import { lightMark, marchArtwork, verifiedMark } from '../docs/public-media.js';
@@ -115,4 +116,36 @@ test('the primary artwork keeps a separate delivery host and current players can
   assert.ok(cover.includes('src="'+image+'"'));
   assert.ok(cover.includes('https://clan.akamai.steamstatic.com/images/3703047/example.png'));
   assert.match(playerImage({accountId:171262902,name:'watson'},true),/\/players\/171262902\.png/);
+});
+
+test('calendar artwork stays on its edition and verified entrant, even for duplicate club names', async t => {
+  const leagueId = 99221, id = 990108, name = 'New Entrant';
+  const logo = 'https://pro.eslgaming.com/dreamleague/wp-content/uploads/2030/02/new.png';
+  const valve = 'https://cdn.steamusercontent.com/ugc/999/logo/';
+  const day = new Date().toISOString().slice(0,10);
+  const event = {id:leagueId, startDate:day, endDate:day,
+    teamImages:{'new entrant':logo, 'unsafe':'https://pro.eslgaming.com.example.org/logo.png'}};
+  const body = JSON.stringify({rows:[event]});
+  const at = Math.floor(Date.now()/1000)+7200;
+  t.mock.method(Date,'now',()=>at*1000);
+  t.mock.method(globalThis,'fetch',async url => new URL(url).pathname.endsWith('/index.json') ?
+    Response.json({routes:{'/api/catalog/tournaments':{file:'tournaments.json',asOf:at,
+      sha256:createHash('sha256').update(body).digest('hex')}}}) : new Response(body));
+  await catalog('tournaments');
+  assert.equal(resolveTeamMark({leagueId,name}).src,logo);
+  assert.equal(resolveTeamMark({leagueId,name:'Unsafe'}).src,'');
+  assert.equal(resolveTeamMark({leagueId,name,id}).src,''); // no roster evidence yet
+  const ticket = {...event,series:[],teams:[{id,name,logo:valve}]};
+  rememberLeague(ticket);
+  const mark = resolveTeamMark({leagueId,name});
+  assert.equal(mark.src,logo);
+  assert.deepEqual(mark.alternatives,[valve]);
+  assert.match(crest(mark),/data-team-league="99221"/);
+  assert.equal(resolveTeamMark({name,id}).src,logo);
+  assert.equal(resolveTeamMark({leagueId,name,id:id+1}).src,'');
+  assert.equal(resolveTeamMark({leagueId:leagueId+1,name,id}).src,'');
+  assert.equal(resolveTeamMark({leagueId:10749,name,id}).src,'');
+  rememberLeague({...ticket,teams:[...ticket.teams,{id:id+1,name}]});
+  assert.equal(resolveTeamMark({leagueId,name}).src,'');
+  assert.equal(resolveTeamMark({leagueId,name,id}).src,valve);
 });

@@ -2,6 +2,7 @@ import { dota, positiveId, read } from './providers.js';
 import { data, loadTeamAliases } from './core.js';
 import { artworkUrl, availableImages, lightMark, steamAvatar, teamArtwork } from './public-media.js';
 import { catalog as loadCatalog, knownCatalog, organizer } from './catalogs.js';
+import { knownLeague } from './team-history.js';
 
 let catalog = [];
 let loading;
@@ -57,13 +58,38 @@ function unique(rows) {
   return new Set(rows.map((row) => row.id)).size === 1 ? rows[0] : null;
 }
 
+const organizerEditions = new WeakMap();
+function organizerMark(scope, id, name) {
+  const rows = knownCatalog('tournaments')?.data.rows;
+  if (!rows || !name || (!scope && !id)) return '';
+  if (!organizerEditions.has(rows)) organizerEditions.set(rows, rows.filter(row => row.teamImages));
+  const key = normal(name);
+  const today = !scope && new Date().toISOString().slice(0,10);
+  for (const event of organizerEditions.get(rows)) {
+    if (scope ? event.id !== scope : !(event.startDate <= today && today <= event.endDate)) continue;
+    const logo = event.teamImages[key];
+    if (typeof logo !== 'string' || !/^https:\/\/pro\.eslgaming\.com\/dreamleague\/wp-content\/uploads\/[\w/-]+\.(png|webp|jpe?g|svg)$/i.test(logo)) continue;
+    // A calendar supplies only the edition and printed names. To reuse its
+    // artwork on an ID-based profile, verify the entrant on that very ticket.
+    const participants = knownLeague(event.id)?.teams?.filter(team => normal(team.name) === key) || [];
+    if (participants.length > 1 || id && participants[0]?.id !== id) continue;
+    return logo;
+  }
+  return '';
+}
+
 export function resolveTeamMark({ leagueId, id, name, tag, logo } = {}) {
-  const scope = numberId(leagueId),
-    teamId = numberId(id);
+  const scope = numberId(leagueId);
   const edition = editions[scope] || scope;
   const scoped = catalog.filter(row => row.leagueId === scope || (row.leagueId === edition && named(row, name)));
   const historical = isHistoricalLeague(scope);
   const unknown = !name || /^(tbd|to be (decided|determined|announced)|unknown)$/i.test(String(name).trim());
+  const explicit = numberId(id);
+  // Different clubs can have the same name in the public team directory.
+  // Prefer an exact, unique participant on this edition's Valve ticket.
+  const entrant = !historical && !unknown && scope && unique((knownLeague(scope)?.teams || [])
+    .filter(row => (!explicit || row.id === explicit) && normal(row.name) === normal(name)));
+  const teamId = explicit || numberId(entrant?.id);
   const tbd = !teamId && unknown;
   let record = null;
   if (!tbd) {
@@ -83,6 +109,7 @@ export function resolveTeamMark({ leagueId, id, name, tag, logo } = {}) {
   const club = event?.clubs?.[teamId || record?.id];
   const current = !historical && !tbd;
   const sources = [];
+  if (current) sources.push(organizerMark(scope, explicit, name));
   if (current && club && (unknown || named(club,name) || record && named(record,name) && named(record,club.name)))
     sources.push('https://assets.blast.tv/images/teams/' + club.id + '?width=80&format=webp');
   if (current) {
@@ -90,13 +117,13 @@ export function resolveTeamMark({ leagueId, id, name, tag, logo } = {}) {
     const rows = knownCatalog('teams')?.data.rows || [];
     const registered = teamId ? rows.find(row => row.id === teamId && (unknown || named(row,name))) :
       unique(rows.filter(row => named(row,name)));
-    sources.push(remoteImage(logo), fresh && (unknown || named(fresh,name)) && fresh.logo, remoteImage(registered?.logo));
+    sources.push(remoteImage(logo), remoteImage(entrant?.logo), fresh && (unknown || named(fresh,name)) && fresh.logo, remoteImage(registered?.logo));
   }
   sources.push(artworkUrl(record?.asset), artworkUrl(logo));
   if (current) sources.push(teamArtwork(teamId || record?.id, record?.name || name));
   const [src = '', ...alternatives] = availableImages(sources);
   return { src, alternatives, name: record?.name || name || 'TBD', tag: record?.tag || tag || '', tbd,
-    lookupId: current && !unknown && teamId };
+    lookupId: current && !unknown && teamId, lookupLeague:scope };
 }
 
 function lookup(url) {
@@ -132,7 +159,7 @@ export async function discoverMissingImage({target:img}) {
     }
   } else {
     const name = img.dataset.teamName;
-    source = resolveTeamMark({id:team, name}).src;
+    source = resolveTeamMark({id:team, leagueId:img.dataset.teamLeague, name}).src;
     if (!source && (!row || !named(row,name)))
       source = remember(await lookup(dota + 'teams/' + team), name, team);
   }

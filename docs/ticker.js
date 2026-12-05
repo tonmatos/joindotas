@@ -11,6 +11,7 @@ import {
   state,
   searchKey,
   teamKey,
+  confirmedPair,
   teamOrder,
   validSeriesScore,
   e,
@@ -27,13 +28,14 @@ import {
   crumb
 } from './core.js';
 
-import { crest, entryTeam, inPlay, inPlayScore, matchPane, matchResult, matchTable, modeButtons, relatedMatches, scoreSwitch } from './match-list.js';
+import { crest, entryTeam, inPlay, inPlayScore, matchPane, matchResult, phaseHeading, schedulePane, scheduleRow, modeButtons, relatedMatches, scoreSwitch } from './match-list.js';
 import { rowTier, sameTournament, tierControl, matchesTier, tournamentRef } from './tiers.js';
 
 const fields = { from: 'From', to: 'To', team1: 'Team 1', team2: 'Team 2', coverage: 'Coverage', player: 'Player' };
 export const tickerFilter = {
   layout: 'list',
   mobilePanes: {},
+  phase: 'all',
   advanced: false,
   pages: {}
 };
@@ -124,7 +126,7 @@ function otherLobbies(live, completed) {
 }
 export function feedRows(individualMaps = false) {
   const completed = completedMaps(), live = liveRows(completed, individualMaps);
-  return [...live, ...otherLobbies(live, completed), ...upcomingRows(), ...(individualMaps ? completed : recentRows(live, completed))];
+  return [...live, ...otherLobbies(live, completed), ...upcomingRows().filter(confirmedPair), ...(individualMaps ? completed : recentRows(live, completed))];
 }
 export const feedHref = (row) =>
   row.seriesHref ||
@@ -145,27 +147,33 @@ export function upcomingRows() {
     if (schedule?.started.has(row.leagueNodeId)) return [];
     const report = row.reportSeries || Number(/^schedule-(\d+)$/.exec(row.id)?.[1]);
     if (report && state.feeds?.series?.matches.some(r => r.reportSeries === report && r.lastUpdate >= now - 300)) return [];
-    const candidates = recentSchedules.filter(r => row.leagueNodeId && row.leagueId === r.leagueId ?
-      r.leagueNodeId === row.leagueNodeId : sameTournament(row,r) && teamOrder(r,row) && Math.abs(row.time - r.time) < 1800);
+    const candidates = recentSchedules.filter(r => sameTournament(row,r) && (row.leagueNodeId ?
+      r.leagueNodeId === row.leagueNodeId : Math.abs(row.time - r.time) < 1800 && teamOrder(r,row)));
     const node = candidates.length === 1 ? candidates[0] : null;
     if (node) {
       // Valve supplies bracket participants. The calendar can publish a start before Valve does.
-      row = { ...row, leagueId:node.leagueId, leagueNodeId:node.leagueNodeId, seriesHref:node.seriesHref,
-        teamA:node.teamAId ? node.teamA : row.teamA, teamB:node.teamBId ? node.teamB : row.teamB,
-        teamAId:node.teamAId, teamBId:node.teamBId, teamALogo:node.teamALogo, teamBLogo:node.teamBLogo, time:node.valveTime || row.time };
+      row = { ...row, leagueId:node.leagueId, leagueNodeId:node.leagueNodeId, seriesHref:node.seriesHref, time:node.valveTime || row.time };
+      // An empty bracket slot must not replace a pairing already announced by the calendar.
+      if (confirmedPair(node) || (!confirmedPair(row) && (teamKey(node.teamA) || teamKey(node.teamB))))
+        Object.assign(row, { teamA:node.teamA, teamB:node.teamB, teamAId:node.teamAId, teamBId:node.teamBId,
+          teamALogo:node.teamALogo, teamBLogo:node.teamBLogo });
     }
     return row.time > now ? [row] : [];
   });
-  const sameFixture = (a, b) =>
-    a.leagueId === b.leagueId &&
-    ((a.leagueNodeId && a.leagueNodeId === b.leagueNodeId) ||
-      (a.teamAId &&
-        a.teamBId &&
-        [a.teamAId, a.teamBId].includes(b.teamAId) &&
-        [a.teamAId, a.teamBId].includes(b.teamBId) &&
-        Math.abs(a.time - b.time) < 1800));
-  const added = recentSchedules.filter((r) => r.valveTime && r.time > now && !published.some((p) => sameFixture(r, p)));
-  return [...published, ...added].sort((a, b) => a.time - b.time);
+  // Parallel TBD slots can share a start time. Only a shared source ID, bracket
+  // node or a real pair in the same tournament can identify the same fixture.
+  const slots = [];
+  for (const row of [...published, ...recentSchedules.filter(r => r.valveTime && r.time > now)]) {
+    const index = slots.findIndex(other => (row.id && row.id === other.id) ||
+      (row.reportSeries && row.reportSeries === other.reportSeries) ||
+      (row.leagueNodeId && other.leagueNodeId
+        ? row.leagueNodeId === other.leagueNodeId && row.leagueId === other.leagueId
+        : Math.abs(row.time - other.time) < 1800 && confirmedPair(row) && confirmedPair(other) &&
+          sameTournament(row,other) && teamOrder(row,other)));
+    if (index < 0) slots.push(row);
+    else if (!confirmedPair(slots[index]) && confirmedPair(row)) slots[index] = row;
+  }
+  return slots.sort((a, b) => a.time - b.time);
 }
 export function expireLeagueChecks(currentIds) {
   for (const [id, record] of leagueResults) {
@@ -310,31 +318,35 @@ function liveScorecard(row) {
     return '<div class="scorecard-team">' + crest(t, 'mark', true) + '<strong>' + e(t.name) + '</strong></div>';
   };
   return '<a class="live-scorecard" href="' + e(feedHref(row)) + '"><div class="scorecard-event"><span>' +
-    e(tournamentRef(row).name) + '</span><span>' + e(stage) + '</span></div><div class="scorecard-versus">' +
+    e(grouped ? '' : tournamentRef(row).name) + '</span><span>' + e(stage) + '</span></div><div class="scorecard-versus">' +
     team('A') + '<div class="scorecard-score">' + inPlayScore(row) + '</div>' + team('B') + '</div></a>';
 }
 export function matchWidget() {
   const feeds = state.feeds || {};
-  const included = row => matchesTier(rowTier(row)) && teamKey(row.teamA) && teamKey(row.teamB) && teamKey(row.teamA) !== teamKey(row.teamB);
+  const included = row => matchesTier(rowTier(row)) && confirmedPair(row);
   const [fixtures, results] = matchSets('');
   const tier = row => rowTier(row)?.tier || 4;
-  const current = fixtures.filter(included).sort((a,b) => Number(inPlay(b)) - Number(inPlay(a)) ||
-    (inPlay(a) ? Number(b.scoreType === 'series') - Number(a.scoreType === 'series') || tier(a) - tier(b) : 0) ||
-    (a.time || 0) - (b.time || 0)).slice(0, 7);
+  // A busy live slate must not consume the space reserved for confirmed starts.
+  const live = fixtures.filter(r => inPlay(r) && included(r)).sort((a,b) =>
+    Number(b.scoreType === 'series') - Number(a.scoreType === 'series') || tier(a) - tier(b));
+  const upcoming = fixtures.filter(r => r.status === 'upcoming' && included(r)).slice(0, 8);
   const recent = results
     .filter(r => included(r) && matchResult(r) && (!r.disagreement || r.scoreType === 'series'))
     .sort((a,b) => dateKey(b.time).localeCompare(dateKey(a.time)) ||
       Number(b.scoreType === 'series') - Number(a.scoreType === 'series') || tier(a) - tier(b) || b.time - a.time)
-    .slice(0, Math.max(4, 10 - current.length));
-  function widgetRows(rows, title) {
+    .slice(0, 5);
+  function widgetRows(key, title, rows) {
     if (!rows.length) return '';
-    if (!grouped) return '<h4 class="ticker-sub">' + e(title) + '</h4>' + matchTable(rows, feedHref);
-    const leagues = Map.groupBy
-      ? Map.groupBy(rows, (r) => r.league)
-      : rows.reduce((a, r) => a.set(r.league, [...(a.get(r.league) || []), r]), new Map());
-    return [...leagues]
-      .map(([name, list]) => '<h4 class="ticker-sub">' + e(name) + '</h4>' + matchTable(list, feedHref))
-      .join('');
+    const groups = new Map();
+    for (const row of rows) {
+      const name = grouped ? tournamentRef(row).name : '';
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(row);
+    }
+    const body = [...groups].map(([name, list]) =>
+      (name ? '<h4 class="ticker-event">' + e(name) + '</h4>' : '') +
+      list.map(row => inPlay(row) ? liveScorecard(row) : scheduleRow(row, feedHref(row), true)).join('')).join('');
+    return `<section class="phase" data-pane="${key}">${phaseHeading(key,title,rows.length)}${body}</section>`;
   }
   return (
     '<aside class="ticker widget"><div class="ticker-head"><h3>Matches</h3><button type="button" data-group aria-label="Group matches by tournament" aria-pressed="' +
@@ -345,10 +357,10 @@ export function matchWidget() {
     scoreSwitch() +
     '</div>' +
     tierControl() +
-    current.filter(inPlay).map(liveScorecard).join('') +
-    widgetRows(current.filter(r => !inPlay(r)), 'Upcoming') +
-    widgetRows(recent, 'Recent results') +
-    (!current.length && !recent.length ? empty('No verified matches for the selected tiers.') : '') +
+    widgetRows('live', 'Live now', live) +
+    widgetRows('upcoming', 'Upcoming', upcoming) +
+    widgetRows('recent', 'Recent results', recent) +
+    (!live.length && !upcoming.length && !recent.length ? empty('No verified matches for the selected tiers.') : '') +
     '<details class="ticker-sources"' + (document.querySelector('.ticker-sources[open]') ? ' open' : '') +
     '><summary>Match data sources</summary><p class="ticker-footnote">' + e(seriesStatus(feeds.series)) + '</p>' +
     (feeds.live?.state === 'unavailable' ? '<p class="ticker-footnote">OpenDota lobby status unavailable.</p>' : '') +
@@ -487,6 +499,42 @@ export function matchSets(source) {
 }
 const rowHref = (r) =>
   r.historical ? '#history/match/' + encodeURIComponent(r.id) : r.archive ? '#series/' + r.id : feedHref(r);
+// Unassigned calendar slots are useful for planning, but are not matchups.
+function calendarSlots(rows) {
+  if (!rows.length) return '';
+  const slots = new Map();
+  for (const row of rows) {
+    const ref = tournamentRef(row);
+    const team = [row.teamA,row.teamB].find(teamKey);
+    const key = JSON.stringify([ref.href, row.time, row.stage, team]);
+    if (!slots.has(key)) slots.set(key, {ref, team, time:row.time, stage:row.stage, count:0});
+    slots.get(key).count++;
+  }
+  return `<details class="calendar-slots"><summary>Awaiting opponents · ${rows.length} scheduled ${rows.length === 1 ? 'slot' : 'slots'}</summary>` +
+    [...slots.values()].map(({ref,team,time,stage,count}) =>
+      `<div><time>${e(stamp(time,'day'))} · ${e(stamp(time,'clock'))}</time><a href="${e(ref.href)}">${e([ref.name,stage,team].filter(Boolean).join(' · '))}</a><span>${count} ${count === 1 ? 'slot' : 'slots'}</span></div>`
+    ).join('') + '</details>';
+}
+
+function scheduleView(current, recent, notice) {
+  const live = current.filter(inPlay);
+  const upcoming = current.filter(r => !inPlay(r) && confirmedPair(r));
+  const slots = current.filter(r => !inPlay(r) && !confirmedPair(r));
+  const groups = [['live','Live now',live], ['upcoming','Upcoming',upcoming], ['recent','Recent results',recent]];
+  const selected = tickerFilter.phase;
+  const buttons = [['all','All'], ...groups].map(([key,label,rows]) =>
+    `<button type="button" data-schedule-phase="${key}" aria-pressed="${selected === key}">${key === 'recent' ? 'Results' : label}${rows ? '<span>' + rows.length + '</span>' : ''}</button>`).join('');
+  const panes = groups.filter(([key]) => selected === 'all' || key === selected)
+    .map(([key,label,rows]) => {
+      const content = rows.length ? schedulePane(key, label, rows, rowHref, tickerFilter) :
+        selected === 'all' ? '' : empty({live:'No live matches for this selection.', upcoming:'No confirmed fixtures for this selection.',
+          recent:'No results for this selection in the past 30 days.'}[key]);
+      return content + (key === 'upcoming' ? calendarSlots(slots) : '');
+    }).join('');
+  return `<div class="matches-pair schedule"><nav class="schedule-tabs" aria-label="Match status">${buttons}</nav>` +
+    (notice ? empty(notice) : panes || empty('No matches for this selection.')) + '</div>';
+}
+
 export function matchColumns(source = '', sets = matchSets(source)) {
   const f = tickerFilter;
   const notice = f.from && f.to && f.from > f.to ? 'The end of the date range must follow the start.' : '';
@@ -508,36 +556,26 @@ export function matchColumns(source = '', sets = matchSets(source)) {
       return a.includes(t1) && b.includes(t2) || b.includes(t1) && a.includes(t2);
     })
   );
-  const pane = f.mobilePanes[source] || (current.length || !recent.length ? 'upcoming' : 'recent');
-  const feeds = state.feeds;
-  const scheduleStatus = [];
-  let resultStatus = '';
   if (!source) {
-    scheduleStatus.push(seriesStatus(feeds.series));
-    if (feeds.live.state === 'checking') scheduleStatus.push('Checking live status…');
-    else if (feeds.live.state === 'unavailable') scheduleStatus.push('OpenDota lobby status unavailable.');
-    else if (feeds.live.state === 'partial') scheduleStatus.push('Some live leagues could not be verified.');
-    else if (!feeds.live.matches.length) scheduleStatus.push('No pro game live in the spectator feed.');
-    if (feeds.upcoming.state === 'snapshot') scheduleStatus.push('Saved schedule · ' + stamp(feeds.upcoming.asOf));
-    if (feeds.upcoming.state === 'unavailable') scheduleStatus.push('Schedule feed unavailable.');
-    resultStatus = resultsStatus(feeds);
+    const feeds = state.feeds;
+    const stale = feeds.upcoming.state === 'snapshot' ? 'Saved schedule · ' + stamp(feeds.upcoming.asOf) :
+      feeds.upcoming.state === 'unavailable' ? 'Schedule feed unavailable.' : '';
+    return (stale ? '<p class="section-source">' + e(stale) + '</p>' : '') + scheduleView(current, recent, notice) + lobbyList();
   }
+  const pane = f.mobilePanes[source] || (current.length || !recent.length ? 'upcoming' : 'recent');
   const archive = source === '2022' ? '20 March 2022 archive' : 'TI9 archive';
-  const noFixtures = feeds.upcoming.state === 'current' ? 'No published fixtures match this selection.' : 'No verified fixtures to display.';
-  const upcomingEmpty = source ? 'No matching fixtures in the ' + archive + '.' : noFixtures;
-  const recentEmpty = source ? 'No matching results in the ' + archive + '.' : 'No verified results match this selection in the 30-day window.';
-  if (source === 'archive') return matchPane('TI9 results', recent, rowHref, f, 'recent', notice || (!recent.length && recentEmpty), false);
-  const upcomingTitle = source === '2022' ? 'Live & upcoming at capture' : 'Live & upcoming';
-  const recentTitle = source === '2022' ? 'Results at capture' : 'Recent results';
-  const tabs = [['upcoming', upcomingTitle, current.length], ['recent', recentTitle, recent.length]];
+  const upcomingEmpty = 'No matching fixtures in the ' + archive + '.';
+  const recentEmpty = 'No matching results in the ' + archive + '.';
+  if (source === 'archive') return matchPane('TI9 results', recent, rowHref, f, 'recent', notice || (!recent.length && recentEmpty));
+  const tabs = [['upcoming','Live & upcoming at capture',current], ['recent','Results at capture',recent]];
   return `<div class="matches-pair" data-mobile-pane="${pane}">
-    <nav class="mobile-panes" aria-label="Match lists">${tabs.map(([key, label, count]) =>
-      `<button type="button" data-mobile-pane-button="${key}" aria-pressed="${key === pane}">${label} (${count})</button>`).join('')}</nav>
-    ${matchPane(upcomingTitle, current, rowHref, f, 'upcoming', notice || (!current.length && upcomingEmpty), !source, scheduleStatus.join(' '))}
-    ${matchPane(recentTitle, recent, rowHref, f, 'recent', notice || (!recent.length && recentEmpty), !source, resultStatus)}</div>${source ? '' : lobbyList()}`;
+    <nav class="mobile-panes" aria-label="Match lists">${tabs.map(([key,label,rows]) =>
+      `<button type="button" data-mobile-pane-button="${key}" aria-pressed="${key === pane}">${label} (${rows.length})</button>`).join('')}</nav>
+    ${matchPane(tabs[0][1], current, rowHref, f, 'upcoming', notice || (!current.length && upcomingEmpty))}
+    ${matchPane(tabs[1][1], recent, rowHref, f, 'recent', notice || (!recent.length && recentEmpty))}</div>`;
 }
 export function matchChoices(sets) {
-  const rows = sets.flat();
+  const rows = sets.flat().filter(r => r.historical || r.status !== 'upcoming' || confirmedPair(r));
   const choices = {
     coverage: rows.map(r => r.league),
     team: rows.flatMap(r => [r.teamA, r.teamB]),
@@ -556,19 +594,20 @@ export function matchesView(source = '') {
       : `type="search" list="choices-${key.startsWith('team') ? 'team' : key}" autocomplete="off"`;
     return `<label class="list-filter ${date ? 'date-field' : 'pick-field'}"><span>${label}</span><input id="match-${key}" data-match-filter="${key}" ${attrs} value="${e(f[key])}"></label>`;
   }).join('');
-  return `<div class="match-lobby"><header class="match-controls">
-    <div class="listing-heading"><h1 class="listing-title">Matches</h1>${source ? '<a href="#archive">Archive</a>' : ''}</div>
+  return `<div class="match-lobby${source ? '' : ' current-schedule'}"><header class="match-controls">
+    <div class="listing-heading"><h1 class="listing-title">Matches</h1>${source ? '<a href="#archive">Archive</a>' : '<button class="schedule-zone" data-settings>' + icon('clock') + ' ' + e(state.zone.replaceAll('_',' ')) + '</button>' + scoreSwitch()}</div>
     ${source ? '<p class="edition-date">' + (source === '2022' ? 'Archive · 20 March 2022' : 'Archive · The International 2019') + '</p>' : ''}
-    <div class="match-options">${tierControl()}${scoreSwitch()}</div>
-    <details class="match-secondary" ${f.advanced ? 'open' : ''}><summary>Filters &amp; display</summary>
+    <div class="match-options">${tierControl()}${source ? scoreSwitch() : modeButtons(f.layout, 'matches')}</div>
+    <details class="match-secondary" ${f.advanced ? 'open' : ''}><summary>${icon('filter')} ${source ? 'Filters &amp; display' : 'Filters'}</summary>
       <div class="original-filters">${controls}</div><div id="match-choices" hidden>${matchChoices(sets)}</div>
-      <div class="listing-tools">${modeButtons(f.layout, 'matches')}<button data-clear-filters>Clear fields</button><button data-settings>${icon('clock')} ${e(state.zone)}</button>${source ? '' : '<button data-refresh>Refresh feeds</button>'}</div>
-      ${source ? '' : '<p class="feed-note">' + matchFeedNotes() + '</p>'}
+      <div class="listing-tools">${source ? modeButtons(f.layout, 'matches') : ''}<button data-clear-filters>Clear fields</button><button data-settings>${icon('clock')} ${e(state.zone)}</button>${source ? '' : '<button data-refresh>Refresh feeds</button>'}</div>
+      ${source ? '' : '<details class="feed-details"><summary>Sources &amp; update times</summary><p class="feed-note">' + matchFeedNotes() + '</p></details>'}
     </details></header><div id="matches-body">${matchColumns(source, sets)}</div></div>`;
 }
 
 export function matchFeedNotes() {
-  return ['live', 'lobbies', 'series', 'upcoming', 'recent', 'circuit', 'reports'].map((k) => e(feedNote(state.feeds[k]))).join('<br>') +
+  return e(seriesStatus(state.feeds.series)) + '<br>' + e(resultsStatus(state.feeds)) + '<br>' +
+    ['live', 'lobbies', 'series', 'upcoming', 'recent', 'circuit', 'reports'].map((k) => e(feedNote(state.feeds[k]))).join('<br>') +
     [...leagueResults.entries()].filter(([, l]) => l.rows.length).map(([id, l]) =>
       '<br>' + e(l.rows[0].league + ' · ' + (l.state === 'snapshot' ? 'Saved bracket' : 'League record') + ' · ' + stamp(l.asOf)) +
       ' · ' + external('https://www.dota2.com/webapi/IDOTA2League/GetLeagueData/v001?league_id=' + id, 'Valve')).join('');
@@ -682,6 +721,12 @@ export function fixtureView(id) {
     matchContext({ ...r, href:feedHref(r) }) + '</div>';
 }
 export function tickerClick(target) {
+  if (target.hasAttribute('data-schedule-phase')) {
+    tickerFilter.phase = target.dataset.schedulePhase;
+    $('#matches-body').innerHTML = matchColumns();
+    $('#matches-body [data-schedule-phase][aria-pressed=true]').focus({preventScroll:true});
+    return true;
+  }
   if (target.hasAttribute('data-group')) {
     grouped = !grouped;
     $('#home-ticker').innerHTML = matchWidget();

@@ -9,7 +9,7 @@ from xml.etree import ElementTree
 from urllib.parse import urljoin
 from pages import ORIGIN as BASE
 from refresh import complete_lineup, has_saved_draft, opendota_scoreboard, verified_draft
-from catalogs import BLAST_ID, blast_pages, blast_team, latest_patch, merge_news, news, rss_news, steam_logo
+from catalogs import BLAST_ID, ESL, blast_pages, blast_team, esl_team_images, latest_patch, merge_news, news, rss_news, steam_logo
 
 SITE=Path(__file__).resolve().parents[1]/'docs'
 
@@ -125,6 +125,12 @@ def main():
     assert blast_team('NEW CLUB', {'1':{}}, directory) == '123'
     assert not blast_team('Former Club', {'1':{}}, directory)
     assert not blast_team('New Club', {'1':{},'2':{}}, directory)
+    image = ESL+'wp-content/uploads/2027/01/logo.png'
+    card = (f'<figure class="elementor-image-box-img"><img src="{image}" alt=""/></figure>'
+            '<div class="elementor-image-box-content"><h3 class="elementor-image-box-title">A &amp; B</h3></div>')
+    assert esl_team_images(card+card) == {'a & b':image}
+    assert not esl_team_images(card+card.replace('logo.png','other.png'))
+    assert not esl_team_images(card.replace(ESL,'https://other.example/'))
     assert steam_logo('https://steamusercontent-a.akamaihd.net/ugc/123') == 'https://cdn.steamusercontent.com/ugc/123'
     assert not steam_logo('https://cdn.steamstatic.com:8080/123') and not steam_logo('https://evil@steamstatic.com/123')
     event = {'gid':'40','appid':570,'announcement_body':{'gid':'41','clanid':'3703047','headline':'Update','posttime':10}}
@@ -206,6 +212,9 @@ def main():
             if 'banner' in row:
                 assert row['banner'].startswith(('https://assets.blast.tv/images/tournament/',
                                                  'https://pro.eslgaming.com/dreamleague/wp-content/uploads/'))
+            if 'teamImages' in row:
+                assert row['url'] == ESL and all(name.strip() and url.startswith(ESL+'wp-content/uploads/')
+                                                 for name,url in row['teamImages'].items())
     for name in ('esl','blast'):
         entry=manifest['/api/organizer/'+name]
         event=record('data/published/'+entry['file'])
