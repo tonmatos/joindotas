@@ -107,6 +107,14 @@ def check_concealed(page):
     assert not leaks, (page.url, 'scores disclosed before opt-in', leaks)
 
 
+def check_stripes(page, scope, row):
+    # Only compare neighbors within a group; compact previews can hide later rows.
+    pairs = page.locator(f'{scope} {row} + {row}').evaluate_all("""rows => rows
+        .filter(r => r.offsetHeight && r.previousElementSibling.offsetHeight)
+        .map(r => [getComputedStyle(r.previousElementSibling).backgroundColor, getComputedStyle(r).backgroundColor])""")
+    assert pairs and all(a != b for a, b in pairs), (page.url, scope, row, pairs)
+
+
 def check_live(page, visit):
     # Replay a Spectate heartbeat so the gate also runs between real broadcasts.
     live = {'id': 9001847906, 'teamA': 'Northern Stars', 'teamB': 'Southern Lights',
@@ -142,6 +150,8 @@ def check_live(page, visit):
     expect(home.locator('[data-pane=upcoming] .schedule-row').first).to_be_visible()
     expect(home.locator('[data-pane=recent] .row-score').first).to_be_visible()
     expect(home.locator('[data-pane=upcoming]')).not_to_contain_text('TBD')
+    check_stripes(page, '.ticker [data-pane=live]', '.live-scorecard')
+    check_stripes(page, '.ticker [data-pane=upcoming]', '.schedule-row')
     for pane in home.locator('[data-pane]').all():
         expect(pane.locator('.phase-heading > span:last-child')).to_have_text(str(pane.locator('.live-scorecard, .schedule-row').count()))
     for width in SCHEDULE_WIDTHS:
@@ -198,6 +208,8 @@ def check_live(page, visit):
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (mode, width)
             check_labels(page, 'schedule ' + mode, width)
         check_concealed(page)
+    for phase in ('live', 'upcoming'):
+        check_stripes(page, f'.schedule [data-pane={phase}]', '.schedule-row')
     toggle = page.locator('.current-schedule .score-switch')
     toggle.click()
     expect(page.locator('[data-pane=live] .in-play-score b').first).to_contain_text('1 × 0')
@@ -243,6 +255,12 @@ def check_tournaments(page, visit, cards):
                 expect(page.locator('.event-heading h1')).to_have_text(title)
                 assert page.locator('.event-content').inner_text().strip(), (path, label, 'empty tab')
             check_concealed(page)
+            # This fixed capture contains live, scheduled, finished and postponed series.
+            if path == 'events/archive/28871/' and label in ('Overview', 'Matches'):
+                scope = '.hub-ticker' if label == 'Overview' else '.event-content'
+                groups = page.locator(f'{scope} tbody:has(tr.match-row:visible) > tr.match-group > th:visible')
+                expect(groups).to_contain_text(['Live at capture', 'Scheduled at capture', 'Results', 'Other matches'])
+                check_stripes(page, f'{scope} tbody', 'tr.match-row')
             for width in WIDTHS:
                 page.set_viewport_size({'width': width, 'height': 900})
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (path, label, width)
@@ -535,6 +553,7 @@ def check(engine, base, channel, local_only):
     expect(roster).to_have_attribute('aria-expanded','true')
     page.wait_for_function('count => (' + count_columns + ')() === count', arg=columns)
     roster.click()
+    check_stripes(page, '.hub-ticker tbody', 'tr.match-row')
     score = page.locator('.hub-ticker .row-score').first
     score.click()
     expect(score).to_have_attribute('aria-pressed','true')
