@@ -1,4 +1,5 @@
-import { admin, visit } from '../traffic.js';
+import { admin } from '../admin.js';
+import { visit } from '../traffic.js';
 
 // Serve the hourly GitHub Pages publication; there is no second copy of the data to sync.
 const publication = new URL('https://tonmatos.github.io/joindotas/');
@@ -7,6 +8,8 @@ export default {
   async fetch(request, env = {}) {
     const publicURL = new URL(request.url);
     const path = publicURL.pathname;
+    if (publicURL.hostname.endsWith('.joindotas.pages.dev') && ['/admin','/admin/','/visit'].includes(path))
+      return new Response(null, {status: 404});
     if (path === '/admin' || path === '/admin/') return admin(request, env);
     if (path === '/visit') return visit(request, env);
     if (!['GET', 'HEAD'].includes(request.method))
