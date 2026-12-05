@@ -1,6 +1,7 @@
 import { dota, now, positiveId, read, readRelay, savedObservation, saveObservation, spectate } from './providers.js';
 import { blastFinals, reportedLive, reportedResults } from './spectate.js';
-import { organizer } from './catalogs.js';
+import { catalog, organizer } from './catalogs.js';
+import { knownTournament, tournamentRef } from './tiers.js';
 import { teamKey, teamOrder } from './core.js';
 
 const calendar = spectate + 'tournaments?mode=calendar-all';
@@ -295,7 +296,7 @@ async function upcomingSeries() {
   const [response, esl, blast] = await Promise.all([read(calendar, 1800, 'text').catch(async () => {
     const stored = await readRelay('/api/spectate/calendar');
     return { data:stored.data.calendar, saved:true };
-  }), organizer('esl'), organizer('blast')]);
+  }), organizer('esl'), organizer('blast'), catalog('tournaments')]);
   const { data } = response;
   const ics = data.replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '');
   if (!ics.startsWith('BEGIN:VCALENDAR') || !ics.includes('END:VCALENDAR')) throw Error('Invalid calendar');
@@ -315,12 +316,14 @@ async function upcomingSeries() {
       const start = utcStamp(fields['DTSTART;VALUE=DATE'] + 'T000000Z');
       const end = utcStamp(fields['DTEND;VALUE=DATE'] + 'T000000Z');
       const name = fields.SUMMARY.slice(0, -9);
-      const official = name.toLowerCase() === esl?.data.name.toLowerCase() ? esl : tournamentId === '11187' ? blast : null;
+      const { leagueId } = tournamentRef({ name });
+      const official = name.toLowerCase() === esl?.data.name.toLowerCase() ? esl :
+        leagueId && leagueId === blast?.data.leagueId ? blast : null;
       const through = official ? Date.parse(official.data.endDate + 'T00:00:00Z') / 1000 + 86400 : end;
       if (start && through > Math.max(now(), start)) {
         postings.push(posted);
         events.push({
-          name, leagueId: tournamentId === '11187' ? 20208 : null,
+          name, leagueId: leagueId || null,
           startDate: official?.data.startDate || new Date(start * 1000).toISOString().slice(0, 10),
           endDate: official?.data.endDate || new Date((end - 1) * 1000).toISOString().slice(0, 10),
           url: official?.data.url || 'https://spectateesports.live/tournament/' + tournamentId,
@@ -338,8 +341,8 @@ async function upcomingSeries() {
     if (!league || !title.endsWith(suffix)) continue;
     const teams = title.slice(0, -suffix.length).split(/ vs\.? /i);
     if (teams.length !== 2 || teams.some((t) => !t.trim())) continue;
-    const leagueId = league === 'BLAST Slam Season 9 2026' ? 20208 : null;
-    const slot = leagueId && blastFinals[id];
+    const slot = blastFinals[id];
+    const leagueId = knownTournament({ league })?.id || (slot ? 20208 : null);
     postings.push(posted);
     matches.push({
       id: 'schedule-' + id,

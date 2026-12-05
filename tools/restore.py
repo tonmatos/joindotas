@@ -31,7 +31,7 @@ def main():
 
     def restore(route_entry):
         route,entry=route_entry
-        if not re.fullmatch(r'/api/(?:catalog/(?:heroes|news|teams|players)|organizer/(?:esl|blast)|spectate/(?:calendar|results)|ranking/(?:europe|americas|se_asia|china)|recent-leagues|valve-results|opendota-game/\d{1,16}|league/\d{1,10}|valve-game/\d{1,10}/\d{1,16})',route):raise ValueError('Unexpected route')
+        if not re.fullmatch(r'/api/(?:catalog/(?:heroes|news|teams|players|tournaments)|organizer/(?:esl|blast)|spectate/(?:calendar|results)|ranking/(?:europe|americas|se_asia|china)|recent-leagues|valve-results|opendota-game/\d{1,16}|league/\d{1,10}|valve-game/\d{1,10}/\d{1,16})',route):raise ValueError('Unexpected route')
         name=entry['file'];at=entry['asOf'];digest=entry['sha256']
         if not re.fullmatch(r'[a-z0-9_-]+\.json',name) or not 0<at<=NOW+60 or not re.fullmatch(r'[a-f0-9]{64}',digest):raise ValueError('Invalid record metadata')
         local=old['routes'].get(route,{})

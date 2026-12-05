@@ -1,6 +1,8 @@
 import { state, e, icon, external, empty } from './core.js';
 import { knownCatalog } from './catalogs.js';
-import { artworkUrl, availableImages, steamAvatar } from './public-media.js';
+import { artworkUrl, availableImages, initialsImage, steamAvatar } from './public-media.js';
+import { isHistoricalLeague } from './marks.js';
+import { positiveId } from './providers.js';
 
 const positions = ['Carry', 'Mid', 'Offlane', 'Soft support', 'Hard support'];
 const countries = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -23,11 +25,12 @@ function country(p) {
   return p.country || (/^[A-Z]{2}$/.test(p.countryCode || '') ? countries.of(p.countryCode) : '');
 }
 function blastPortrait(id) {
-  const club = Object.values(knownCatalog('organizer/blast')?.data.clubs || {}).find(c => c.players[id]);
-  return club?.players[id]?.id ? 'https://assets.blast.tv/images/players/' + club.players[id].id : '';
+  const event = knownCatalog('organizer/blast')?.data;
+  const player = event?.portraits?.[id] || Object.values(event?.clubs || {}).find(c => c.players[id])?.players[id];
+  return player?.id ? 'https://assets.blast.tv/images/players/' + player.id : '';
 }
 function pictures(p, current) {
-  const id = p.accountId || p.id;
+  const id = positiveId(p.accountId ?? p.id);
   const blast = current && id && blastPortrait(id);
   const organizerPhoto = blast && blast + '?width=256&format=webp';
   const avatar = current && (steamAvatar(p.avatar) || steamAvatar(knownCatalog('players')?.data.rows.find(r => r.id === id)?.avatar));
@@ -37,17 +40,19 @@ function pictures(p, current) {
   const [src,...rest] = availableImages([organizerPhoto, portrait, byAccount, tiPhoto, avatar]);
   const label = src && (src === organizerPhoto ? 'Portrait by BLAST' : src === avatar ? 'Steam profile avatar' :
     src === portrait && p.portraitCredit || 'Tournament portrait');
-  return { src, rest, avatar, label, credit:src === organizerPhoto ? blast : src === portrait && p.portraitSource || src };
+  return { src, rest, avatar, label, lookupId:current && id && id < 4294967295 && id,
+    credit:src === organizerPhoto ? blast : src === portrait && p.portraitSource || src };
 }
 export function photoCredit(p, current = false) {
   const {credit,label} = pictures(p,current);
   return credit ? external(credit,label) : '';
 }
 export function playerImage(p, current = false, className = '') {
-  const {src,rest,avatar,label} = pictures(p,current);
-  return src ? '<img class="' + e(className) + '" data-player-picture="' + e(p.name) + '" ' +
+  const {src,rest,avatar,label,lookupId} = pictures(p,current);
+  return src || lookupId ? '<img class="' + e(className) + '" data-player-picture="' + e(p.name) + '" ' +
+    (lookupId ? 'data-player-id="' + lookupId + '" ' : '') +
     (rest.length ? 'data-image-fallbacks="' + e(rest.join('\n')) + '" ' : '') + (avatar ? 'data-avatar="' + e(avatar) + '" ' : '') +
-    'src="' + e(src) + '" alt="" title="' + e(p.name + ' · ' + label) + '" loading="lazy">' :
+    'src="' + e(src || initialsImage(p.name)) + '" alt="" title="' + e(label ? p.name + ' · ' + label : p.name) + '" loading="lazy">' :
     '<span class="portrait-placeholder ' + e(className) + '" role="img" aria-label="' + e(p.name + ' · Photo unavailable') + '">' + icon('player') + '</span>';
 }
 export function eventRoster(leagueId, teamId) {
@@ -74,8 +79,7 @@ export function eventRoster(leagueId, teamId) {
   };
 }
 export function rosterList(players, leagueId, compact = false) {
-  const current = Boolean(leagueId) && (Number(leagueId) === knownCatalog('organizer/blast')?.data.leagueId ||
-    ['live','series'].some(key => state.feeds?.[key]?.matches.some(r => r.leagueId === Number(leagueId))));
+  const current = !isHistoricalLeague(leagueId) && (Boolean(leagueId) || players.some(p => p.href?.startsWith('#proplayer/')));
   return `<ul class="event-lineup ${compact ? 'compact' : ''}">${players
     .map((p) => {
       const region = country(p),

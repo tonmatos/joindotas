@@ -325,7 +325,7 @@ export async function currentTeamView(value) {
     read(dota + 'teams/' + id + '/matches', 600).catch(() => null)]);
   let team = teams?.data.rows.find(row => row.id === id);
   let checked = teams;
-  if (!team) {
+  if (!team || !resolveTeamMark(team).src) {
     try {
       const direct = await read(dota + 'teams/' + id, 3600);
       if (positiveId(direct.data.team_id) === id && direct.data.name) {
@@ -336,7 +336,8 @@ export async function currentTeamView(value) {
   }
   const members = players?.data.rows.filter(row => row.teamId === id) || [];
   const club = knownCatalog('organizer/blast')?.data.clubs?.[id];
-  const roster = Object.entries(club?.players || {}).map(([account,p]) => ({ id:Number(account), name:p.name }));
+  const roster = team && searchKey(club?.name) === searchKey(team.name) ?
+    Object.entries(club?.players || {}).map(([account,p]) => ({ id:Number(account), name:p.name })) : [];
   const shown = roster.length ? roster : members;
   const otherMembers = roster.length ? members.filter(p => !Object.hasOwn(club.players,p.id)) : [];
   const memberList = list => '<div class="list-links team-directory">' + list.map(p =>
@@ -347,7 +348,7 @@ export async function currentTeamView(value) {
     '<h1 class="team-title">' + (team ? crest(resolveTeamMark(team), 'mark', true) : '') +
     e(team?.name || 'Team ' + id) + '</h1><p class="section-source">' +
     external('https://www.opendota.com/teams/' + id, 'OpenDota team') + ' · ' + e(observed(team && checked)) + '</p>' +
-    sect(roster.length ? 'Current roster' : 'Players listed by OpenDota') +
+    sect(roster.length ? 'Players listed by BLAST' : 'Players listed by OpenDota') +
     (shown.length ? memberList(shown) : empty('No player associations available.')) +
     '<p class="section-source">' + (roster.length ? external('https://data.blast.tv/teams/' + club.id + '/roster-history.json','BLAST roster') +
       ' · ' + e(stamp(club.checked)) : e(observed(players))) + '</p>' +

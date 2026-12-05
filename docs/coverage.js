@@ -22,7 +22,7 @@ import {
 import { bracket, eventExtra, eventTeamMark, tournamentPage, coverageHead, teamTiles } from './event-page.js';
 import { recentMeetings } from './team-history.js';
 import { eventRoster, mapPlayer, lineupPair } from './rosters.js';
-import { crest, isRevealed, matchTable } from './match-list.js';
+import { crest, isRevealed, matchTable, relatedMatches } from './match-list.js';
 
 export const seriesTitle = (s) => s.teamIds.map(tName).join(' vs. ');
 export const roundName = (s) =>
@@ -46,9 +46,9 @@ export const playerLink = (p) =>
     ? '<a href="#player/' + Number(p.id) + '">' + e(p.name) + '</a>'
     : e(p.name || 'Player');
 const countryRole = (p) => [p.country, p.role ? 'Position ' + p.role : ''].filter(Boolean).join(' · ');
-export function eventCard() {
+export function eventCard(series) {
   const x = eventExtra(10749);
-  return `<aside>${sect('Related Content')}<a class="related-event" href="#event/overview">${coverageHead(x)}<h3>${e(x.title)}</h3></a></aside>`;
+  return `<aside>${sect('Tournament')}<a class="related-event" href="#event/overview">${coverageHead(x)}<h3>${e(x.title)}</h3></a>${series ? relatedMatches(archiveSeriesRow(series), Array.from(state.series.values(), archiveSeriesRow)) : ''}</aside>`;
 }
 export function archiveSeriesRow(s) {
   return {
@@ -332,9 +332,9 @@ export function seriesView(id, gameId, current) {
       [roundName(s), '#event/' + (s.round.startsWith('group') ? 'groups' : 'bracket')],
       [seriesTitle(s)]
     ]) +
-    '<h1>TI9: ' +
+    '<h1 class="sr-only">TI9: ' +
     e(seriesTitle(s)) +
-    '</h1><div class="detail-columns"><div><section class="box match-head"><div class="match-when"><button class="subtle" data-settings title="Change timezone">' +
+    '</h1><section class="match-head"><div class="match-when"><button class="subtle" data-settings title="Change timezone">' +
     e(stamp(listedTime(s))) +
     '</button><span>' +
     e(s.round.startsWith('group') ? roundName(s) : 'Playoff') +
@@ -350,7 +350,7 @@ export function seriesView(id, gameId, current) {
     teamHead(ids[1], 1) +
     '</div><details class="record-times"><summary>Match times</summary><p>' +
     e(clocks) +
-    '</p></details></section>' +
+    '</p></details></section><div class="detail-columns match-details"><div>' +
     `<nav class="game-jump" aria-label="Games in this series">${s.gameIds.map((gid, i) => `<a href="#series/${e(s.id)}/${Number(gid)}">Game ${i + 1}</a>`).join('')}</nav>` +
     s.gameIds
       .map((gid, i) => {
@@ -363,7 +363,7 @@ export function seriesView(id, gameId, current) {
     watch +
     (next ? sect('Bracket progression') + '<div class="box">' + next + '</div>' : '') +
     '</div>' +
-    eventCard() +
+    eventCard(s) +
     '</div>'
   );
 }

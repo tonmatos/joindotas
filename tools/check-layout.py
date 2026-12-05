@@ -65,6 +65,7 @@ def check_labels(page, path, width):
         const issues = [];
         const labels = document.querySelectorAll(`
             .table-team, .table-team > span:last-child, .match-event-link, .row-score, .match-details-link,
+            .scorecard-team, .scorecard-team strong, .scorecard-event span,
             .entry-team, .entry-team > span:last-child, .bracket-card b, .qualifier-results a > span,
             .round-series > span, .side-head, .team-link, .draft-side h3 > span, .coverage-tile h3,
             .event-heading h1, .facts dd`);
@@ -87,6 +88,58 @@ def check_labels(page, path, width):
         return issues.slice(0, 5);
     }""")
     assert not issues, (path, width, issues)
+
+
+def check_concealed(page):
+    # Inspect accessible text as well as the visible score and winner styling.
+    leaks = page.evaluate(r"""() => {
+        const results = document.querySelectorAll(`
+            .scorecard-score, .in-play-score, .series-score, .row-score, .meeting-list b,
+            .round-series small, .qualifier-results b, .bracket-card i, .bracket-card .won`);
+        return [...results].filter(el => {
+            const label = [el.textContent, el.ariaLabel, el.title].join(' ');
+            return el.matches('.won, .row-score[aria-pressed="true"]') ||
+                (el.matches('.bracket-card i') && /\d/.test(label)) || /\d+\s*[:×]\s*\d+/.test(label);
+        }).slice(0, 4).map(el => [el.className, el.textContent]);
+    }""")
+    assert not leaks, (page.url, 'scores disclosed before opt-in', leaks)
+
+
+def check_live(page, visit):
+    # Replay a Spectate heartbeat so the gate also runs between real broadcasts.
+    live = {'id': 9001847906, 'teamA': 'Northern Stars', 'teamB': 'Southern Lights',
+            'seriesScore': '1-0', 'currentGame': 2, 'seriesLabel': 'BO3',
+            'tournament': 'Layout Test Cup', 'bracketRound': 'Round 4'}
+    sample = {'fetchedAt': page.evaluate('new Date().toISOString()'), 'matches': [live]}
+    pattern = '**/api/live-matches'
+    page.route(pattern, lambda route: route.fulfill(json=sample, headers={'Access-Control-Allow-Origin': '*'}))
+    visit('', '.live-scorecard')
+    card = page.locator('.live-scorecard', has_text=live['teamA'])
+    expect(card.locator('.play-badge')).to_have_text('Live')
+    expect(card.locator('.scorecard-versus')).to_contain_text(live['teamB'])
+    expect(card.locator('.scorecard-lineup')).to_have_count(0)
+    check_concealed(page)
+    for width in WIDTHS:
+        page.set_viewport_size({'width': width, 'height': 900})
+        # Refreshes can replace the card while WebKit is measuring it.
+        height = page.wait_for_function("""team => [...document.querySelectorAll('.live-scorecard')]
+            .find(el => el.textContent.includes(team))?.getBoundingClientRect().height""", arg=live['teamA']).json_value()
+        assert 0 < height <= 100, (width, 'live match height', height)
+        check_labels(page, 'live home', width)
+    switch = page.locator('.ticker').get_by_role('switch', name='Show scores')
+    switch.click()
+    expect(card.locator('.scorecard-score')).to_contain_text(re.compile(r'1\s*[:×]\s*0'))
+    switch.click()
+    expect(switch).not_to_be_checked()
+    check_concealed(page)
+    card.click()
+    expect(page.locator('main h1')).to_have_text('Northern Stars vs. Southern Lights')
+    expect(page.locator('.score-head .play-badge')).to_be_visible()
+    check_concealed(page)
+    visit('matches/', '.match-row .play-badge')
+    expect(page.locator('.match-row', has_text=live['teamA']).first).to_be_visible()
+    check_concealed(page)
+    page.unroute(pattern)
 
 
 def check_tournaments(page, visit, cards):
@@ -121,6 +174,7 @@ def check_tournaments(page, visit, cards):
                 expect(page.locator('.event-nav a[aria-current]')).to_have_text(label)
                 expect(page.locator('.event-heading h1')).to_have_text(title)
                 assert page.locator('.event-content').inner_text().strip(), (path, label, 'empty tab')
+            check_concealed(page)
             for width in WIDTHS:
                 page.set_viewport_size({'width': width, 'height': 900})
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (path, label, width)
@@ -349,6 +403,22 @@ def check(engine, base, channel, local_only):
             # A saved match can outlive the rolling "Recently played" tournament list.
             for url in page.locator('main .match-event-link').evaluate_all('links => links.map(a => a.href)'):
                 tournaments.setdefault(url.removeprefix(base), None)
+        check_concealed(page)
+        if path == '?view=league/20208/series/32':
+            head = page.locator('.match-head').bounding_box()
+            body = page.locator('.detail-columns').bounding_box()
+            assert head['width'] >= body['width'] * .95 and head['y'] + head['height'] <= body['y'] + 1, (head, body)
+            event = page.locator('a.related-event, .related-event a').first
+            expect(event).to_have_attribute('data-app-route', 'league/20208')
+            expect(event).to_contain_text('BLAST SLAM IX')
+            links = page.locator('.related-matches a[data-app-route^="league/20208/series/"]')
+            expect(links.first).to_be_visible()
+            assert not page.locator('.related-matches a[data-app-route="league/20208/series/32"]').count()
+            target = links.first.get_attribute('data-app-route')
+            links.first.click()
+            expect(page.locator('main')).to_have_attribute('data-route', '#' + target)
+            expect(page.locator('.match-head')).to_be_visible()
+            check_concealed(page)
         print('Layout', path or '/', flush=True)
 
     if local_only:
@@ -410,19 +480,20 @@ def check(engine, base, channel, local_only):
         card = page.locator(f'.bracket-card[data-app-route="{key.lstrip("#")}"]')
         if card.count():
             numbers = card.locator('i')
-            expect(numbers.first).to_be_visible()
-            result = numbers.all_inner_texts()
-            assert all(n.isdigit() for n in result)
+            check_concealed(page)
             button.click()
-            assert result == button.inner_text().split(' : ')
+            result = button.inner_text().split(' : ')
+            assert len(result) == 2 and all(n.isdigit() for n in result)
+            assert not any(n.isdigit() for n in numbers.all_inner_texts())
             button.click()
-            expect(numbers).to_have_text(result)
             switch = page.locator('.hub-ticker .score-switch')
             switch.click()
             expect(switch).to_have_attribute('aria-checked','true')
+            expect(numbers).to_have_text(result)
+            expect(card.locator('.won')).to_have_count(1)
             switch.click()
             expect(switch).to_have_attribute('aria-checked','false')
-            expect(numbers).to_have_text(result)
+            check_concealed(page)
             break
     else:
         raise AssertionError('No linked finished series in the tournament ticker and bracket')
@@ -663,6 +734,7 @@ def check(engine, base, channel, local_only):
         fallback.locator('#retry-startup').click()
         expect(fallback.locator('main')).to_have_attribute('data-route', '#archive')
         fallback.close()
+        check_live(page, visit)
         context.unroute_all(behavior='wait')
     browser.close()
     print(f'{len(PAGES)} page checks at {len(WIDTHS)} widths, including tournament and mobile interactions.')

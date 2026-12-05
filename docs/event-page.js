@@ -12,14 +12,15 @@ import {
   toggleScores,
   crumb
 } from './core.js';
-import { recentMeetings, rosterMoves } from './team-history.js';
+import { recentMeetings, rosterMoves, knownLeague } from './team-history.js';
 import { resolveTeamMark } from './marks.js';
 import { crest, inPlay, matchTable, playBadge, scoreSwitch } from './match-list.js';
-import { tierFor, tierCredit, tierLabel } from './tiers.js';
+import { tierFor, tierCredit, tierLabel, knownTournament } from './tiers.js';
 import { eventRoster, rosterBlock } from './rosters.js';
 
 import { knownCatalog } from './catalogs.js';
-import { artworkUrl } from './public-media.js';
+import { eventDetails } from './league.js';
+import { artworkUrl, availableImages } from './public-media.js';
 
 export function eventExtra(id) {
   const item = Object.values(state.extras?.events || {}).find(x => Number(x.leagueId) === Number(id));
@@ -57,15 +58,44 @@ export function tournamentBanner(name, banner) {
   return artworkUrl(banner) || safeURL(banner) ||
     (/^DreamLeague Season \d+$/i.test(name) ? artworkUrl('events/dreamleague.webp') : '');
 }
-function eventImage(item, tile = false) {
+export function tournamentInfo(input) {
+  const record = knownTournament(input);
+  const leagueId = Number(input.leagueId || record?.id) || null;
+  const league = knownLeague(leagueId);
+  const extra = eventExtra(leagueId);
+  const calendar = state.feeds?.upcoming?.events?.find(c => leagueId
+    ? (c.leagueId || knownTournament(c)?.id) === leagueId : c.name === input.name);
+  const reviewed = eventDetails[leagueId];
+  const facts = { ...extra?.facts, ...input.facts };
+  for (const source of [record, reviewed && { ...reviewed, ticket:false }, league, !record?.ticket && record, input]) {
+    if (!source) continue;
+    for (const key of ['host','location','startDate','endDate','ticket','prizePool','clubRewards','format','lastPlayed','schedule','teamCount'])
+      if (source[key] != null && source[key] !== '') facts[key] = source[key];
+  }
+  if (calendar && (facts.ticket || !facts.startDate))
+    Object.assign(facts, { startDate:calendar.startDate, endDate:calendar.endDate, ticket:false });
+  facts.type ||= facts.format;
+  return { leagueId, title:extra?.title || record?.name || league?.name || input.name || input.title || input.league,
+    banner:record?.banner || input.banner || league?.banner || extra?.banner || calendar?.banner, facts,
+    sourceUrl:extra?.sourceUrl || league?.url || record?.url || reviewed?.url || calendar?.url || league?.sourceUrl };
+}
+export function eventImage(item, tile = false) {
   const name = item.name || item.title;
   const id = Number(item.leagueId);
-  const art = item.artId || ([10725, 10749, 13256, 13503, 16251].includes(id) && id);
+  const record = item.artId ? null : knownTournament({leagueId:id, name});
+  const art = Number(item.artId || id || record?.id);
   const brand = {19102:'blast-slam-viii', 20395:'pari-universe', 20682:'blast-slam-x'}[id];
-  const banner = tournamentBanner(name, item.banner || (brand && 'events/' + brand + '.webp'));
-  const url = art ? 'https://cdn.steamstatic.com/apps/dota2/images/leagues/' + art + '/images/image_' + (tile ? 9 : 8) + '.png' : banner;
+  const banner = tournamentBanner(name, record?.banner || item.banner || (brand && 'events/' + brand + '.webp'));
+  const valve = variant => Number.isSafeInteger(art) && art > 0 && art <= 4294967295
+    ? 'https://cdn.steamstatic.com/apps/dota2/images/leagues/' + art + '/images/image_' + variant + '.png' : '';
+  const images = [valve(tile ? 9 : 8), valve(tile ? 8 : 9), valve(1)];
+  // Prefer a publisher's current identity, but not an archive mirror over Valve's own event art.
+  if (item.artId || banner.startsWith('assets/')) images.push(banner);
+  else images.unshift(banner);
+  if (record?.banner) images.push(tournamentBanner(name, item.banner));
+  const [url, ...fallbacks] = availableImages(images);
   if (!url) return '';
-  const fallback = art && banner ? ' data-image-fallbacks="' + e(banner) + '"' : '';
+  const fallback = fallbacks.length ? ' data-image-fallbacks="' + e(fallbacks.join('\n')) + '"' : '';
   return '<img data-event-art' + fallback + (tile ? ' loading="lazy"' : '') + ' src="' + e(url) + '" alt="">';
 }
 function tournamentMedia(item) {
@@ -74,10 +104,10 @@ function tournamentMedia(item) {
 }
 function prizeSummary(item) {
   const f = item.facts || item;
+  if (Number.isFinite(f.prizePool) && Number.isFinite(f.clubRewards))
+    return money(f.prizePool) + ' prizes · ' + money(f.clubRewards) + ' club rewards';
   // League tickets can include club payments in the advertised total.
   if ([19102, 20208, 20682].includes(Number(item.leagueId))) return '$550,000 prizes · $200,000 team earnings';
-  if (item.leagueId === 20635 || (item.name || item.title) === 'DreamLeague Season 30')
-    return '$562,500 prizes · $187,500 club rewards';
   const pool = f.prizePool ?? f.archivePrizePool;
   return Number.isFinite(pool) ? money(pool) : f.displayPrize;
 }
@@ -115,7 +145,7 @@ export function coverageHead(item, related = true) {
     .filter(([, , v]) => v)
     .map(([k, title, v]) => `<div class="fact-${k}"><dt>${icon(k)}${e(title)}</dt><dd>${e(v)}</dd></div>`)
     .join('');
-  if (!facts) return empty('Tournament dates and prize money are not available in this record.');
+  if (!facts) return (related ? tournamentMedia(item) : '') + empty('Tournament dates and prize money are not available in this record.');
   return `<div class="event-card coverage-head">${related ? tournamentMedia(item) : ''}<dl class="facts">${facts}</dl></div>`;
 }
 export function teamTile(id, t, urlFor) {
@@ -221,12 +251,12 @@ export function bracket(series, rounds, getTeam, getUrl, label = 'Play-off', sco
       );
     }
     const url = getUrl(s), playing = inPlay(s);
-    const scores = ['upcoming', 'unassigned'].includes(s.status) ? [] : s.score || [];
+    const scores = !state.scores || ['upcoming', 'unassigned'].includes(s.status) ? [] : s.score || [];
     cards.push(
       `<a class="bracket-card${playing ? ' in-play' : ''}" href="${e(url)}" data-node="${e(scope + key)}" style="left:${p.x}px;top:${p.y}px" title="${e(name)}">${s.teamIds
         .map((tid, i) => {
           const t = getTeam(tid);
-          const won = !playing && (s.winnerIndex === i || tid != null && s.winnerId === tid ||
+          const won = state.scores && !playing && (s.winnerIndex === i || tid != null && s.winnerId === tid ||
             Number.isInteger(scores[i]) && Number.isInteger(scores[1 - i]) && scores[i] > scores[1 - i]);
           return `<span class="${won ? 'won' : ''}">${crest(t)}<b>${e(t.name || t.tag)}</b><i>${e(scores[i] ?? '–')}</i></span>`;
         })
@@ -326,11 +356,11 @@ function qualifierEnd(q) {
   const end = Math.max(0, ...q.series.map(s => s.startTime || s.scheduledTime || 0));
   return end || 0;
 }
-export function seriesGameCards(ids, leagueId, teams = []) {
+export function seriesGameCards(ids, leagueId, teams = [], showSwitch = true) {
   if (!ids?.length) return empty('No map IDs or drafts have been published for this series yet.');
   const href = id => '#game/' + Number(id) + (leagueId ? '/' + Number(leagueId) : '');
   const links = ids.map((id, i) => `<a href="${href(id)}">Game ${i + 1}</a>`).join('');
-  return `<div class="listing-tools"><nav class="game-jump" aria-label="Games in this series">${links}</nav>${toggleScores()}</div>` +
+  return `<div class="listing-tools"><nav class="game-jump" aria-label="Games in this series">${links}</nav>${showSwitch ? toggleScores() : ''}</div>` +
     ids.map((id, i) => `<section class="series-game">${sect('Game ' + (i + 1) + ' Details')}<div class="box game-detail" data-series-game="${Number(id)}" data-league="${Number(leagueId) || ''}" data-team-a="${Number(teams[0]) || ''}" data-team-b="${Number(teams[1]) || ''}"><p role="status">Loading map record…</p></div><a class="show-all" href="${href(id)}">Open map ${Number(id)}</a></section>`).join('');
 }
 export function qualifierView(id, qid, key) {
@@ -401,6 +431,10 @@ export function eventNav(base, selected, sections) {
 }
 export function eventLayout({item, tier, count, base, selected, menu, progress, body, aside, source}) {
   const overview = selected === 'overview';
+  if (overview && item.facts.schedule?.length) {
+    progress = '<div class="stage-progress">' + item.facts.schedule.map(stage =>
+      '<div><strong>' + e(stage.name) + '</strong><span>' + e(stage.dates) + '</span></div>').join('') + '</div>' + (progress || '');
+  }
   const meta = [item.facts.type, count].filter(Boolean).join(' · ');
   const sidebar = aside ? '<aside>' + aside + '</aside>' : '';
   const byline = tierCredit(tier) + (meta ? '<span>' + e(meta) + '</span>' : '');
@@ -504,7 +538,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
   const tickerRows = [...matchRows.filter(inPlay), ...matchRows.filter(r => !inPlay(r))].slice(0, 10);
   const guests = item.teams.filter(t => t.qualification === 'Showmatch').length;
   const count = guests ? (item.teams.length - guests) + ' competitors · ' + guests + ' showmatch teams'
-    : item.teams.length && item.teams.length + ' teams';
+    : item.facts.teamCount ? item.facts.teamCount + ' teams' : item.teams.length && item.teams.length + ' teams';
   return (
     crumb([
       ['Tournaments', '#coverages'],

@@ -1,4 +1,5 @@
 import { state, e, readPref, writePref } from './core.js';
+import { knownCatalog } from './catalogs.js';
 
 const selected = new Set(
   readPref('tiers', '')
@@ -27,8 +28,28 @@ export function tierFor({ matchId, gameId, coverageId, leagueId, name, competiti
   const exact = d.records[d.matches[matchId] || d.games?.[gameId]] || names.get(normalize(competition));
   return exact || d.records[d.coverages[coverageId] || d.leagues[leagueId]] || names.get(normalize(name));
 }
+// Never join two seasons or qualifiers by a partial title. Spectate may append the year.
+export function knownTournament({ leagueId, name, league }, rows = knownCatalog('tournaments')?.data.rows || []) {
+  if (leagueId) return rows.find(row => row.id === Number(leagueId));
+  const label = name || league;
+  const key = normalize(label);
+  if (!key) return;
+  const matches = rows.filter(row => {
+    if (normalize(row.name) === key) return true;
+    const year = row.startDate?.slice(0, 4);
+    if (!/^\d{4}$/.test(year) || !label.includes(year)) return false;
+    const edition = new RegExp('\\b' + year + '\\b');
+    return normalize(row.name.replace(edition, '')) === normalize(label.replace(edition, ''));
+  });
+  if (matches.length === 1) return matches[0];
+}
 // Calendar and spectator names can differ from the registered league name.
 export function tournamentRef({ leagueId, league, name = league }) {
+  const event = knownTournament({ leagueId, name });
+  if (event) {
+    leagueId = event.id;
+    name = event.name;
+  }
   const tier = tierFor({ leagueId, name });
   if (tier?.kind === 'tournament') {
     name = tier.name;
@@ -44,6 +65,8 @@ export function tournamentRef({ leagueId, league, name = league }) {
 export function sameTournament(a, b) {
   if (a.leagueId && b.leagueId) return a.leagueId === b.leagueId;
   if (a.league && b.league && normalize(a.league) === normalize(b.league)) return true;
+  const left = knownTournament(a), right = knownTournament(b);
+  if (left && right) return left.id === right.id;
   if (!state.tiers) return false;
   const record = tierFor({ leagueId:a.leagueId, name:a.league });
   return Boolean(record && record === tierFor({ leagueId:b.leagueId, name:b.league }));

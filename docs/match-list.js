@@ -1,4 +1,4 @@
-import { state, e, icon, stamp, countdown, dateKey, sect, empty } from './core.js';
+import { state, e, icon, stamp, countdown, dateKey, sect, empty, sameTeam, teamKey } from './core.js';
 import { resolveTeamMark } from './marks.js';
 import { marchArtwork, availableImages, initialsImage, lightMark, verifiedMark } from './public-media.js';
 import { rowTier, tierLabel, tournamentRef } from './tiers.js';
@@ -8,7 +8,8 @@ export function crest(team, className = 'mark', eager = false) {
   if (team.tbd || !label || label === 'TBD') return `<span class="${e(className)} mark-space" aria-hidden="true"></span>`;
   const [src, ...alternatives] = availableImages([team.src, ...(team.alternatives || [])].flatMap(url => [verifiedMark(url)?.url,url]));
   const more = alternatives.length ? ` data-image-fallbacks="${e(alternatives.join('\n'))}"` : '';
-  return `<img class="${e(className)}" data-team="${e(label)}"${more}${lightMark(src) ? ' data-light-mark' : ''} src="${e(src || initialsImage(label))}" alt="" loading="${eager ? 'eager' : 'lazy'}">`;
+  const lookup = team.lookupId ? ` data-team-id="${e(team.lookupId)}" data-team-name="${e(team.name)}"` : '';
+  return `<img class="${e(className)}" data-team="${e(label)}"${lookup}${more}${lightMark(src) ? ' data-light-mark' : ''} src="${e(src || initialsImage(label))}" alt="" loading="${eager ? 'eager' : 'lazy'}">`;
 }
 
 export function entryTeam(row, side) {
@@ -46,13 +47,13 @@ export function matchResult(row) {
 }
 export function playBadge(row) {
   const live = row.lastUpdate && navigator.onLine && Date.now() / 1000 - row.lastUpdate <= 300;
-  const last = seriesResult(row) ? 'Last score' : 'Started';
+  const last = state.scores && seriesResult(row) ? 'Last score' : 'Started';
   const title = [row.scoreSource || row.provider, (row.scoreAsOf || row.lastUpdate) && stamp(row.scoreAsOf || row.lastUpdate)]
     .filter(Boolean).join(' · ');
   return `<small class="play-badge${live ? ' is-live' : ''}" title="${e(title)}"${live ? ' data-heartbeat="' + Number(row.lastUpdate) + '" data-expired="' + last + '"' : ''}>${live ? 'Live' : last}</small>`;
 }
 export function inPlayScore(row) {
-  const score = seriesResult(row);
+  const score = state.scores && seriesResult(row);
   return `<strong class="in-play-score">${playBadge(row)}${score ? '<b>' + e(score).replace(' : ', ' <span>×</span> ') + '</b>' : ''}</strong>`;
 }
 export function relativeTime(time, now = Date.now() / 1000) {
@@ -134,6 +135,30 @@ export function matchTable(rows, hrefFor, layout = 'list', showEvent = false, da
     .join('')}</tbody></table></div>`;
 }
 
+// One match per side, not just the first two rows of a tournament.
+export function relatedMatches(current, rows) {
+  const now = Date.now() / 1000;
+  const games = new Set([current.matchId, ...(current.gameIds || [])].filter(Boolean));
+  const candidates = rows.filter(r => r.time && r.href && r.href !== current.href &&
+    !(current.seriesId && r.seriesId === current.seriesId && r.leagueId === current.leagueId) &&
+    !games.has(r.matchId) && !r.gameIds?.some(id => games.has(id)) && teamKey(r.teamA) && teamKey(r.teamB));
+  function section(label, list) {
+    const links = new Map();
+    for (const side of ['A','B']) {
+      const match = list.find(r => sameTeam(current, side, r, 'A') || sameTeam(current, side, r, 'B'));
+      if (match) links.set(match.href, match);
+    }
+    if (!links.size) return '';
+    return '<section class="related-matches"><h3>' + label + '</h3>' + [...links.values()].map(r =>
+      '<a href="' + e(r.href) + '"><small>' + e(stamp(r.time, r.status === 'upcoming' ? 'full' : 'date')) +
+      '</small><strong>' + e(r.teamA) + ' <span>vs</span> ' + e(r.teamB) + '</strong>' +
+      (r.league ? '<small>' + e(r.league) + '</small>' : '') + '</a>').join('') + '</section>';
+  }
+  return section('Next matches', candidates.filter(r => r.status === 'upcoming' && r.time > now).sort((a,b) => a.time-b.time)) +
+    section('Recent matches', candidates.filter(r => r.status === 'finished' && r.time < Math.min(current.time || now, now))
+      .sort((a,b) => b.time-a.time));
+}
+
 export function modeButtons(mode, scope) {
   return `<div class="list-modes">${[
     ['list', 'List View'],
@@ -155,7 +180,7 @@ export function pager(n, page, key, size = 24) {
 }
 
 export function scoreSwitch() {
-  return `<button type="button" class="score-switch" data-scores role="switch" aria-checked="${state.scores}" aria-label="Show completed match scores"><span aria-hidden="true"></span>Show scores</button>`;
+  return `<button type="button" class="score-switch" data-scores role="switch" aria-checked="${state.scores}"><span aria-hidden="true"></span>Show scores</button>`;
 }
 function datedMatches(rows, hrefFor, layout) {
   const groups = [];

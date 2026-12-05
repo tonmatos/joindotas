@@ -154,6 +154,47 @@ def opendota_scoreboard(raw, result, checked):
     return board
 
 
+def blast_media(html, previous, directory, budget, note, blast_pages):
+    clubs = dict(previous.get('clubs', {}))
+    linked = {club['id']:tid for tid,club in clubs.items()}
+    candidates = {}
+    for url in catalogs.blast_pages(html)[:4]:
+        try:
+            page = catalogs.EventPage()
+            page.feed(fetch(url,budget,text=True)[0])
+            blast_pages[url] = page
+            candidates.update(page.clubs)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            note('BLAST teams',exc)
+    # Keep the established per-run roster budget and rotate the least recent checks.
+    checked = dict(previous.get('rosterChecks', {}))
+    for uid,tid in linked.items():
+        candidates.setdefault(uid, clubs[tid]['name'])
+        checked.setdefault(uid, clubs[tid]['checked'])
+    photos = dict(previous.get('portraits', {}))
+    for uid in sorted(candidates, key=lambda key:checked.get(key,0))[:16]:
+        if not re.fullmatch(catalogs.BLAST_ID,uid):
+            continue
+        # Poll order uses attempt time, not a potentially stale CDN Date. Even
+        # repeated 404s must let the remaining teams get their turn next run.
+        checked[uid] = NOW
+        try:
+            history, at = fetch('https://data.blast.tv/teams/'+uid+'/roster-history.json',budget)
+            players = catalogs.blast_players(history)
+            if at < clubs.get(linked.get(uid),{}).get('checked',0):
+                continue
+            for account,person in players.items():
+                if at >= photos.get(account,{}).get('checked',0):
+                    photos[account] = dict(id=person['id'],checked=at)
+            tid = linked.get(uid) or catalogs.blast_team(candidates[uid],players,directory)
+            if tid and (tid not in clubs or clubs[tid]['id'] == uid):
+                name = clubs[tid]['name'] if tid in clubs else candidates[uid]
+                clubs[tid] = dict(id=uid,name=name,checked=at,players=players)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            note('BLAST roster '+uid,exc)
+    return dict(clubs=clubs, portraits=photos, rosterChecks={uid:at for uid,at in checked.items() if uid in candidates})
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     manifest = load(OUT/'index.json', {'routes':{},'retry':{}})
@@ -228,28 +269,23 @@ def main():
                 note('Valve patch notes', exc)
         dates = {key:checks.get(key) or previous.get(key) for key in ('steamAt','valveAt')}
         publish_catalog('news', rows, max(checks.values()), **dates)
+    blast_html = ''
+    try:
+        blast_html, _ = fetch(catalogs.TOURNAMENTS,budget,text=True)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        note('BLAST tournament directory',exc)
+    prior_event = load(OUT/'organizer-blast.json', {})
+    directory = {str(p['id']):p for p in load(OUT/'players.json', {}).get('rows', [])}
+    blast_pages = {}
+    media = blast_media(blast_html,prior_event,directory,budget,note,blast_pages)
     for key, url in [('blast',catalogs.BLAST),('esl',catalogs.ESL)]:
         try:
             html, at = fetch(url,budget,text=True)
             record = catalogs.organizer(url,html)
             if key == 'blast':
-                prior_event = load(OUT/'organizer-blast.json', {})
-                previous = prior_event.get('clubs', {})
-                clubs = {}
-                teams = load(DATA/'rosters.json', {})['leagues'][str(record['leagueId'])]['teams']
-                for tid, team in teams.items():
-                    source = next((u for u in team['sourceUrls'] if re.fullmatch(
-                        r'https://data\.blast\.tv/teams/'+catalogs.BLAST_ID+r'/roster-history\.json', u)), None)
-                    if not source:
-                        continue
-                    try:
-                        history, checked = fetch(source, budget)
-                        clubs[tid] = dict(id=source.split('/')[-2], name=team['name'], checked=checked, players=catalogs.blast_players(history))
-                    except (OSError, ValueError, TypeError, KeyError) as exc:
-                        if tid in previous:
-                            clubs[tid] = previous[tid]
-                        note('BLAST roster '+tid, exc)
-                record['clubs'] = clubs
+                if at < routes.get('/api/organizer/blast',{}).get('asOf',0):
+                    raise ValueError('Older BLAST event; retaining results and updating independent rosters')
+                record.update(media)
                 # A partially rendered organizer page can omit earlier rounds. Keep their original check times.
                 results = {row['url']:row for row in prior_event.get('results',[]) if prior_event.get('leagueId') == record['leagueId']}
                 for row in record['results']:
@@ -258,6 +294,8 @@ def main():
                 record['results'] = list(results.values())
             publish('/api/organizer/'+key,'organizer-'+key+'.json',record,at)
         except (OSError, ValueError, TypeError, KeyError) as exc:
+            if key == 'blast' and prior_event and '/api/organizer/blast' in routes:
+                publish('/api/organizer/blast','organizer-blast.json',dict(prior_event,**media),routes['/api/organizer/blast']['asOf'])
             note(key,exc)
     try:
         listing, at = fetch(catalogs.SPECTATE+'calendar-all',budget,text=True)
@@ -327,10 +365,15 @@ def main():
         note('recent maps',exc)
     try:
         registry, at = fetch(VALVE+'IDOTA2DPC/GetLeagueInfoList/v001?start_timestamp='+str((NOW//86400-90)*86400)+'&min_tier=2',budget)
-        active = sorted((v for v in registry['infos'] if v.get('tier',0)>=2 and type(v.get('league_id')) is int and NOW-30*86400<=v.get('most_recent_activity',0)<=NOW+60),key=lambda v:v['most_recent_activity'],reverse=True)
+        active = sorted((v for v in registry['infos'] if v.get('tier',0)>=2 and type(v.get('league_id')) is int and
+                         (NOW-30*86400 <= v.get('most_recent_activity',0) <= NOW+60 or
+                          0 < v.get('start_timestamp',0) <= NOW+14*86400 and v.get('end_timestamp',0) >= NOW)),
+                        key=lambda v:v.get('most_recent_activity',0),reverse=True)
         leagues = list(dict.fromkeys(v['league_id'] for v in active))[:8]
         if leagues:
             publish('/api/recent-leagues','recent-leagues.json',leagues,at)
+        rows = catalogs.tournaments(registry['infos'],blast_html,blast_pages,load(OUT/'organizer-esl.json',{}))
+        publish_catalog('tournaments',rows,at)
     except (OSError, ValueError, TypeError, KeyError) as exc:
         note('registry',exc)
     leagues = load(OUT/'recent-leagues.json',[])
@@ -347,7 +390,11 @@ def main():
             raw, at = fetch(VALVE+'IDOTA2League/GetLeagueData/v001?league_id='+str(league),budget)
             if raw['info']['league_id']!=league or not isinstance(raw.get('node_groups'),list):
                 raise ValueError('Invalid league ticket')
+            streams = [dict(name=s.get('name'), stream_url=s['stream_url']) for s in raw.get('streams') or []
+                       if isinstance(s,dict) and isinstance(s.get('stream_url'),str) and s['stream_url'].startswith('https://')]
             raw={key:raw[key] for key in ('info','node_groups','series_infos','prize_pool') if key in raw}
+            if streams:
+                raw['streams'] = streams
             raw['info']={k:v for k,v in raw['info'].items() if k not in ('description','notes')}
             publish('/api/league/'+str(league),f'league-{league}.json',raw,at)
             series=sorted(raw.get('series_infos',[]),key=lambda v:v.get('start_time',0),reverse=True)
