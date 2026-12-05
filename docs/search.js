@@ -38,8 +38,11 @@ export function searchResults(query) {
     }
     if (!found.has(href) || rank < found.get(href).rank) found.set(href, { name, detail, href, rank });
   }
-  function match(a, b, detail, href, ...aliases) {
-    add(a + ' vs. ' + b, detail, href, b + ' vs. ' + a, ...aliases);
+  function match(a, b, tournament, detail, href, ...aliases) {
+    const title = a + ' vs. ' + b, reverse = b + ' vs. ' + a;
+    const scoped = tournament && term.includes(searchKey(tournament))
+      ? [title, reverse].flatMap(pair => [tournament + ' ' + pair, pair + ' ' + tournament]) : [];
+    add(title, detail, href, reverse, ...aliases, ...scoped);
   }
   for (const item of shortcuts) add(...item);
   if (term) {
@@ -69,7 +72,7 @@ export function searchResults(query) {
       const ref = tournamentRef(row);
       add(ref.name, 'Coverage', ref.href, row.league, row.leagueId);
       if (!(row.matchId === id && found.has('#game/' + id)))
-        match(row.teamA, row.teamB, row.league, feedHref(row), row.matchId);
+        match(row.teamA, row.teamB, ref.name, ref.name || row.league, feedHref(row), row.matchId);
       for (const side of ['A', 'B']) {
         const team = row['team' + side + 'Id'];
         if (team && row.leagueId) add(row['team' + side], 'Team · ' + row.league, '#league/' + row.leagueId + '/team/' + team);
@@ -94,11 +97,14 @@ export function searchResults(query) {
       if (playerId) add(player.name, 'March 2022 player', '#history/player/' + playerId, playerId);
     for (const s of state.series.values()) {
       const [a, b] = s.teamIds;
-      match(tName(a), tName(b), 'TI9 · ' + stamp(s.startTime, 'date'), '#series/' + s.id,
+      match(tName(a), tName(b), 'TI9', 'TI9 · ' + stamp(s.startTime, 'date'), '#series/' + s.id,
         tag(a) + ' vs ' + tag(b), tag(b) + ' vs ' + tag(a));
     }
-    for (const row of state.march?.games.values() || [])
-      match(row.teamA, row.teamB, 'Match ' + row.id + ' · ' + stamp(row.time, 'date'), '#history/match/' + row.id, row.id);
+    for (const row of state.march?.games.values() || []) {
+      const event = state.march.coverages.get(Number(row.coverageId))?.name;
+      match(row.teamA, row.teamB, event, [event, 'Match ' + row.id, stamp(row.time, 'date')].filter(Boolean).join(' · '),
+        '#history/match/' + row.id, row.id);
+    }
   }
   const results = [...found.values()].sort((a, b) => a.rank - b.rank);
   const count = term ? '<p class="result-count" role="status">' +

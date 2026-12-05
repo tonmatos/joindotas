@@ -368,7 +368,10 @@ export function reconcileSeriesGames(league, games, live = [], event = knownCata
       recentScores.set(key, { a:node.scoreA, b:node.scoreB, asOf, source:node.scoreSource || league.source,
         seriesId:node.seriesId, reportSeries:node.reportSeries, maps:node.scoreMaps });
   }
-  return { ...league, series };
+  // Valve preallocates every possible pairing for Swiss stages. A pair of
+  // team IDs alone does not mean the draw has assigned them a match.
+  return { ...league, series:series.filter(s => !(s.status === 'upcoming' && s.roundLabel === 'Swiss' &&
+    !s.scheduledTime && !s.seriesId && !s.gameIds.length)) };
 }
 
 export function normalizeLeague(data, id, asOf, fixtures = []) {

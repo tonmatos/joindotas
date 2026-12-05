@@ -143,9 +143,10 @@ export function stageProgress(rows, base, bracketKey, groups = []) {
   const bracket = rows.filter(r => r.bracket);
   const stages = bracket.length ? bracket : rows;
   const finished = stages.filter(r => ['finished','defwin'].includes(r.status)).length;
-  if (!bracket.length && rows.some(r => r.scoreType === 'game result')) {
+  const maps = rows.some(r => r.scoreType === 'game result');
+  if (!bracket.length && (maps || rows.some(r => r.stage === 'Swiss'))) {
     const counts = [rows.filter(inPlay).length + ' in progress', rows.filter(r => r.status === 'upcoming').length + ' scheduled',
-      finished + ' completed maps'].filter(label => !label.startsWith('0 '));
+      finished + (maps ? ' completed maps' : ' completed series')].filter(label => !label.startsWith('0 '));
     return '<div class="stage-progress"><div><strong>Match coverage</strong><span>' + counts.join(' · ') +
       '</span></div><a href="' + e(base + '/matches') + '">View matches</a></div>';
   }

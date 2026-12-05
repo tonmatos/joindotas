@@ -288,10 +288,12 @@ export async function leagueView(id, mode = 'overview', sid) {
     !(retired && [s.teamA,s.teamB].includes(10331415)));
   const x = eventExtra(d.id);
   const mapped = valid.map((s) => leagueRow(d, s)).sort((a, b) => (b.time || 0) - (a.time || 0));
-  // Results-only feeds contain completed maps but no calendar or live series.
-  if (valid.every(s => s.status === 'finished' && !s.stageId)) {
+  // The calendar can confirm Swiss pairings before Valve gives them times.
+  const swiss = d.stages?.some(stage => stage.name === 'Swiss');
+  if (swiss || valid.every(s => s.status === 'finished' && !s.stageId)) {
     const fixtures = feedRows().filter(r => (inPlay(r) || r.status === 'upcoming') &&
-      sameTournament(r, {leagueId:d.id, league:d.name}));
+      sameTournament(r, {leagueId:d.id, league:d.name}) && !mapped.some(m =>
+        (inPlay(m) || m.status === 'upcoming') && (m.href === feedHref(r) || teamOrder(m,r))));
     mapped.unshift(...fixtures.map(r => ({...r, href:feedHref(r)})));
   }
   const hasPlayoffs = valid.some((s) => s.bracket);

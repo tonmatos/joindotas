@@ -12,6 +12,13 @@ import { feedRows, fixtureView, indexMatchSeries, upcomingRows } from '../docs/t
 
 const json = async name => JSON.parse(await readFile(new URL('../docs/data/' + name + '.json', import.meta.url)));
 const raw = await json('published/league-20208');
+test('Swiss pairing possibilities are not fixtures until assigned or played', () => {
+  const pair = {roundLabel:'Swiss', status:'upcoming', teamA:1, teamB:2, gameIds:[]};
+  const league = {id:20635, teams:[], series:[pair, {...pair, id:2, scheduledTime:1600000000},
+    {...pair, id:3, status:'finished', gameIds:[75]}, {...pair, id:4, roundLabel:'Round robin'}]};
+  assert.deepEqual(reconcileSeriesGames(league, []).series.map(s => s.id), [2,3,4]);
+  assert.equal(league.series.length, 4);
+});
 test('directory and match filters ignore accents, spacing and punctuation but preserve non-Latin names', () => {
   assert.equal(searchKey('  Anti-Mage '), searchKey('anti mage'));
   assert.equal(searchKey('São Paulo'), searchKey('Sao Paulo'));
