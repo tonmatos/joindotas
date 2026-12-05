@@ -135,8 +135,13 @@ def check_discovery(page, base, visit):
     page.locator('[data-search]').click()
     field = page.locator('#global-search')
     first = page.locator('dialog .dialog-results a').first
+    # A current rematch can rank ahead of the archived final for the same teams.
+    field.fill('Team Liquid vs OG')
+    expect(first.locator('span')).to_have_text(re.compile(r'^(Team Liquid vs\. OG|OG vs\. Team Liquid)$'))
+    expect(page.locator('dialog a[data-app-route="series/gf-1"]')).to_be_visible()
     for query, key in [('Io', 'hero/91'), ('anti mage', 'hero/1'), ('TI9', 'event/overview'),
-                       ('Team Liquid vs OG', 'series/gf-1'), ('490843', 'history/match/490843'),
+                       ('TI9 Team Liquid vs OG', 'series/gf-1'), ('OG vs Team Liquid TI9', 'series/gf-1'),
+                       ('490843', 'history/match/490843'),
                        ('4986133311', 'game/4986133311'), ('6481083229', 'game/6481083229')]:
         field.fill(query)
         expect(first).to_have_attribute('data-app-route', key)
