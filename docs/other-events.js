@@ -2,6 +2,7 @@ import {
   state,
   data,
   teamOrder,
+  confirmedPair,
   e,
   sect,
   crumb,
@@ -34,7 +35,8 @@ const gameCache = new Map();
 export function calendarView(name, requested) {
   const calendar = state.feeds?.upcoming;
   const event = calendar?.events?.find(c => c.name === name);
-  const matches = feedRows().filter(r => sameTournament(r, {league:name}) || (event && r.league === name + ' ' + event.startDate.slice(0, 4)));
+  const matches = feedRows().filter(r => (r.status !== 'upcoming' || confirmedPair(r)) &&
+    (sameTournament(r, {league:name}) || (event && r.league === name + ' ' + event.startDate.slice(0, 4))));
   const rows = matches.filter(r => r.status === 'upcoming');
   const other = matches.filter(r => r.status !== 'upcoming');
   const base = '#calendar/' + encodeURIComponent(name);
@@ -234,7 +236,8 @@ export async function leagueView(id, mode = 'overview', sid) {
       eventExtra(d.id)?.teams.find((t) => String(t.id) === String(sid)) ||
       d.teams.find((t) => String(t.id) === String(sid));
     if (!t) return empty('This team is outside the tournament record.');
-    const rows = d.series.filter((s) => s.teamA === t.id || s.teamB === t.id);
+    const rows = d.series.filter(s => (s.teamA === t.id || s.teamB === t.id) &&
+      (s.status !== 'upcoming' || confirmedPair(leagueRow(d,s))));
     const roster = eventRoster(d.id, t.id);
     const before = Math.min(editionCutoff(d.endDate), d.asOf || Infinity);
     const lineup = roster
@@ -281,15 +284,16 @@ export async function leagueView(id, mode = 'overview', sid) {
   const valid = d.series.filter(s => s.status !== 'unassigned' && !unusedSlot(s) &&
     !(retired && [s.teamA,s.teamB].includes(10331415)));
   const x = eventExtra(d.id);
-  const mapped = valid.map((s) => leagueRow(d, s)).sort((a, b) => (b.time || 0) - (a.time || 0));
-  // The calendar can confirm Swiss pairings before Valve gives them times.
-  const swiss = d.stages?.some(stage => stage.name === 'Swiss');
-  if (swiss || valid.every(s => s.status === 'finished' && !s.stageId)) {
-    const fixtures = feedRows().filter(r => (inPlay(r) || r.status === 'upcoming') &&
-      sameTournament(r, {leagueId:d.id, league:d.name}) && !mapped.some(m =>
-        (inPlay(m) || m.status === 'upcoming') && (m.href === feedHref(r) || teamOrder(m,r))));
-    mapped.unshift(...fixtures.map(r => ({...r, href:feedHref(r)})));
-  }
+  // Draw positions belong in the bracket. A match listing needs both opponents.
+  const mapped = valid.map(s => leagueRow(d,s)).filter(r => r.status !== 'upcoming' || confirmedPair(r));
+  const fixtures = feedRows().filter(r => (inPlay(r) || r.status === 'upcoming' && confirmedPair(r)) &&
+    sameTournament(r, {leagueId:d.id, league:d.name}) && !mapped.some(m =>
+      (inPlay(m) || m.status === 'upcoming') && (m.href === feedHref(r) ||
+        teamOrder(m,r) && (inPlay(m) && inPlay(r) || !m.time || !r.time || Math.abs(m.time - r.time) < 1800))));
+  mapped.push(...fixtures.map(r => ({...r, href:feedHref(r)})));
+  mapped.sort((a,b) => Number(inPlay(b)) - Number(inPlay(a)) ||
+    Number(b.status === 'upcoming') - Number(a.status === 'upcoming') ||
+    (a.status === 'upcoming' ? (a.time || Infinity) - (b.time || Infinity) : (b.time || 0) - (a.time || 0)));
   const hasPlayoffs = valid.some((s) => s.bracket);
   const teams = new Map((x?.teams || []).map(t => [t.id, t]));
   for (const t of d.teams) {

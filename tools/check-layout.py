@@ -4,6 +4,7 @@ import os
 import json
 import re
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,6 +16,7 @@ from playwright.sync_api import expect, sync_playwright
 SITE = Path(__file__).resolve().parents[1] / 'docs'
 PROJECT_PATH = urlsplit(os.environ.get('PAGES_URL', '/joindotas/')).path.rstrip('/') + '/'
 WIDTHS = (320, 390, 739, 740, 768, 990, 991, 1440)
+SCHEDULE_WIDTHS = (*WIDTHS, 430, 431, 900, 901, 1280)
 PAGES = (
     ('', '#features .current-feature'), ('news/', '#official-news'), ('events/', '#coverages-body'), ('?view=coverages/2022', '.coverage-tile'),
     ('events/20208/', '.participants'), ('events/13256/', '.participants'),
@@ -110,16 +112,39 @@ def check_live(page, visit):
     live = {'id': 9001847906, 'teamA': 'Northern Stars', 'teamB': 'Southern Lights',
             'seriesScore': '1-0', 'currentGame': 2, 'seriesLabel': 'BO3',
             'tournament': 'Layout Test Cup', 'bracketRound': 'Round 4'}
-    sample = {'fetchedAt': page.evaluate('new Date().toISOString()'), 'matches': [live]}
+    now = datetime.now(timezone.utc)
+    sample = {'fetchedAt': now.isoformat(), 'matches': [live] + [
+        dict(live, id=live['id'] + i, teamA=f'East {i}', teamB=f'West {i}') for i in range(1, 5)]}
     pattern = '**/api/live-matches'
-    page.route(pattern, lambda route: route.fulfill(json=sample, headers={'Access-Control-Allow-Origin': '*'}))
+    headers = {'Access-Control-Allow-Origin': '*'}
+    page.route(pattern, lambda route: route.fulfill(json=sample, headers=headers))
+    results = '**/api/proMatches'
+    game = {'match_id': 9001848001, 'start_time': int(now.timestamp()) - 3600,
+            'radiant_name': 'North Wind', 'dire_name': 'Polar Bears', 'radiant_win': True,
+            'league_name': live['tournament'], 'leagueid': 900184}
+    page.route(results, lambda route: route.fulfill(json=[game], headers=headers))
+    # Simultaneous starts, a mirrored listing, and two unknown slots at the same time.
+    pairs = ['Crystal City vs Inner Circle x Insanity', 'Sunset vs Sunrise', 'Ocean vs Mountain', 'Red vs Blue']
+    fixtures = [*pairs, 'Blue vs Red', 'TBD vs TBD', 'TBD vs TBD']
+    calendar = 'BEGIN:VCALENDAR\n' + ''.join(
+        f'BEGIN:VEVENT\nUID:spectate-match-{9001848000+i}@spectateesports.live\nDTSTAMP:{now:%Y%m%dT%H%M%SZ}\n'
+        f'DTSTART:{now+timedelta(minutes=30):%Y%m%dT%H%M%SZ}\nSUMMARY:{pair} - Layout Test Cup\n'
+        'DESCRIPTION:Tournament: Layout Test Cup\nEND:VEVENT\n' for i, pair in enumerate(fixtures)) + 'END:VCALENDAR'
+    schedule = '**/api/tournaments?mode=calendar-all'
+    page.route(schedule, lambda route: route.fulfill(body=calendar, headers=headers))
     visit('', '.live-scorecard')
     card = page.locator('.live-scorecard', has_text=live['teamA'])
     expect(card.locator('.play-badge')).to_have_text('Live')
     expect(card.locator('.scorecard-versus')).to_contain_text(live['teamB'])
     expect(card.locator('.scorecard-lineup')).to_have_count(0)
     check_concealed(page)
-    for width in WIDTHS:
+    home = page.locator('.ticker')
+    expect(home.locator('[data-pane=upcoming] .schedule-row').first).to_be_visible()
+    expect(home.locator('[data-pane=recent] .row-score').first).to_be_visible()
+    expect(home.locator('[data-pane=upcoming]')).not_to_contain_text('TBD')
+    for pane in home.locator('[data-pane]').all():
+        expect(pane.locator('.phase-heading > span:last-child')).to_have_text(str(pane.locator('.live-scorecard, .schedule-row').count()))
+    for width in SCHEDULE_WIDTHS:
         page.set_viewport_size({'width': width, 'height': 900})
         # Refreshes can replace the card while WebKit is measuring it.
         height = page.wait_for_function("""team => [...document.querySelectorAll('.live-scorecard')]
@@ -139,6 +164,49 @@ def check_live(page, visit):
     visit('matches/', '.match-row .play-badge')
     expect(page.locator('.match-row', has_text=live['teamA']).first).to_be_visible()
     check_concealed(page)
+    page.locator('.match-secondary > summary').click()
+    page.locator('#match-coverage').fill(live['tournament'])
+    page.locator('.match-secondary > summary').click()
+    count = page.locator('[data-schedule-phase=upcoming] span')
+    expect(count).to_have_text(str(len(pairs)))
+    expect(page.locator('[data-schedule-phase=live] span')).to_have_text(str(len(sample['matches'])))
+    expect(page.locator('[data-schedule-phase=recent] span')).to_have_text('1')
+    for phase in ('live', 'upcoming', 'recent', 'all'):
+        tab = page.locator(f'[data-schedule-phase="{phase}"]')
+        tab.click()
+        expect(tab).to_have_attribute('aria-pressed', 'true')
+        for key in ('live', 'upcoming', 'recent'):
+            expect(page.locator(f'.schedule [data-pane="{key}"]')).to_have_count(int(phase in ('all', key)))
+        expect(page.locator('.calendar-slots')).to_have_count(int(phase in ('all', 'upcoming')))
+    slots = page.locator('.calendar-slots')
+    expect(slots.locator('summary')).to_contain_text('2 scheduled slots')
+    slots.locator('summary').click()
+    expect(slots.locator('div > span')).to_have_text('2 slots')
+    for mode in ('grid', 'list'):
+        page.locator(f'[data-mode="{mode}"]').click()
+        pane = page.locator('.schedule [data-pane=upcoming]')
+        rows = pane.locator('.match-tile' if mode == 'grid' else '.schedule-row')
+        expect(rows).to_have_count(len(pairs))
+        expect(pane).to_contain_text('Inner Circle x Insanity')
+        expect(pane.locator('.match-event-link')).to_have_count(1 if mode == 'list' else len(pairs))
+        expect(pane).not_to_contain_text('TBD')
+        expect(pane.locator('.play-badge, .row-score')).to_have_count(0)
+        expect(page.locator('.schedule [data-pane=live] .play-badge')).to_have_count(len(sample['matches']))
+        expect(page.locator('.schedule [data-pane=recent] .row-score')).to_have_text('Show result')
+        for width in SCHEDULE_WIDTHS:
+            page.set_viewport_size({'width': width, 'height': 900})
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (mode, width)
+            check_labels(page, 'schedule ' + mode, width)
+        check_concealed(page)
+    toggle = page.locator('.current-schedule .score-switch')
+    toggle.click()
+    expect(page.locator('[data-pane=live] .in-play-score b').first).to_contain_text('1 × 0')
+    expect(page.locator('[data-pane=recent] .row-score')).to_have_text('North Wind won')
+    toggle.click()
+    expect(toggle).not_to_be_checked()
+    check_concealed(page)
+    page.unroute(schedule)
+    page.unroute(results)
     page.unroute(pattern)
 
 
@@ -689,11 +757,11 @@ def check(engine, base, channel, local_only):
     page.locator('[data-menu]').click()
     page.locator('#top-nav a[data-app-route="matches"]').first.click()
     expect(page.locator('main')).to_have_attribute('data-route','#matches')
-    page.locator('[data-mobile-pane-button="recent"]').click()
-    expect(page.locator('[data-pane="recent"]')).to_be_visible()
+    recent_button = page.locator('[data-schedule-phase="recent"]')
+    recent_button.click()
+    expect(recent_button).to_have_attribute('aria-pressed', 'true')
     expect(page.locator('[data-pane="upcoming"]')).to_be_hidden()
     if local_only:
-        recent_button = page.locator('[data-mobile-pane-button="recent"]')
         recent_button.focus()
         page.evaluate("() => { window.checkedPaneButton = document.activeElement; dispatchEvent(new Event('online')); }")
         page.wait_for_function("!window.checkedPaneButton.isConnected")

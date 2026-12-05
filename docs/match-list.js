@@ -1,4 +1,4 @@
-import { state, e, icon, stamp, countdown, dateKey, sect, empty, sameTeam, teamKey } from './core.js';
+import { state, e, icon, stamp, countdown, dateKey, sect, empty, sameTeam, confirmedPair } from './core.js';
 import { resolveTeamMark } from './marks.js';
 import { marchArtwork, availableImages, initialsImage, lightMark, verifiedMark } from './public-media.js';
 import { rowTier, tierLabel, tournamentRef } from './tiers.js';
@@ -8,8 +8,9 @@ export function crest(team, className = 'mark', eager = false) {
   if (team.tbd || !label || label === 'TBD') return `<span class="${e(className)} mark-space" aria-hidden="true"></span>`;
   const [src, ...alternatives] = availableImages([team.src, ...(team.alternatives || [])].flatMap(url => [verifiedMark(url)?.url,url]));
   const more = alternatives.length ? ` data-image-fallbacks="${e(alternatives.join('\n'))}"` : '';
-  const lookup = team.lookupId ? ` data-team-id="${e(team.lookupId)}" data-team-name="${e(team.name)}"` : '';
-  return `<img class="${e(className)}" data-team="${e(label)}"${lookup}${more}${lightMark(src) ? ' data-light-mark' : ''} src="${e(src || initialsImage(label))}" alt="" loading="${eager ? 'eager' : 'lazy'}">`;
+  const league = team.lookupLeague ? ` data-team-league="${e(team.lookupLeague)}"` : '';
+  const lookup = team.lookupId ? ` data-team-id="${e(team.lookupId)}" data-team-name="${e(team.name)}"${league}` : '';
+  return `<img class="${e(className)}" data-team="${e(label)}"${lookup}${more}${lightMark(src) ? ' data-light-mark' : ''} src="${e(src || initialsImage(label, true))}" alt="" loading="${eager ? 'eager' : 'lazy'}">`;
 }
 
 export function entryTeam(row, side) {
@@ -105,7 +106,14 @@ function tournamentLink(r, compact = false) {
   const label = compact && r.detail?.competition ? r.detail.competition : event?.name || r.league;
   return `<a class="match-event-link" href="${e(url)}" aria-label="${e(title)}" title="${e(title)}">${tier ? '<b>' + e(compact ? tier.replace('Tier ', 'T') : tier) + '</b> ' : ''}${e(label)}</a>`;
 }
-export function matchTable(rows, hrefFor, layout = 'list', showEvent = false, dated = false) {
+function sourceLabel(row) {
+  const credit = [row.provider, row.supplement && 'Additional fields from ' + row.supplement.provider,
+    row.disagreement && 'Sources disagree', row.savedAsOf && 'Saved result · ' + stamp(row.savedAsOf),
+    row.reportedAsOf && 'Maps listed by Spectate · ' + stamp(row.reportedAsOf)].filter(Boolean).join(' · ');
+  return credit ? ` title="${e(credit)}" aria-description="${e(credit)}"` : '';
+}
+
+export function matchTable(rows, hrefFor, layout = 'list', showEvent = false) {
   if (!rows.length) return empty('No matches to display.');
   if (layout === 'grid')
     return (
@@ -113,8 +121,8 @@ export function matchTable(rows, hrefFor, layout = 'list', showEvent = false, da
       rows
         .map((r) => {
           const url = hrefFor(r);
-          const context = [r.time && stamp(r.time), r.stage || r.format].filter(Boolean).join(' · ');
-          return `<article class="match-tile">${showEvent ? tournamentLink(r) : ''}${teamCell(r, 'A', url)}<div>${matchStatus(r, url)}</div>${teamCell(r, 'B', url)}<footer><small>${e(context)}</small>${detailsLink(r, url)}</footer></article>`;
+          const context = [r.time && stamp(r.time), r.stage || r.format, r.disagreement && 'Sources disagree'].filter(Boolean).join(' · ');
+          return `<article class="match-tile"${sourceLabel(r)}>${showEvent ? tournamentLink(r) : ''}${teamCell(r, 'A', url)}<div>${matchStatus(r, url)}</div>${teamCell(r, 'B', url)}<footer><small>${e(context)}</small>${detailsLink(r, url)}</footer></article>`;
         })
         .join('') +
       '</div>'
@@ -123,38 +131,40 @@ export function matchTable(rows, hrefFor, layout = 'list', showEvent = false, da
     .map((r) => {
       const href = hrefFor(r);
       const title = [r.time ? stamp(r.time) : '', r.league].filter(Boolean).join(' · ');
-      const value = dated && r.status === 'upcoming' && r.time
-        ? `<time datetime="${new Date(r.time * 1000).toISOString()}">${e(stamp(r.time, 'zoned'))}</time>`
-        : matchStatus(r, href);
+      const value = matchStatus(r, href);
       const detail = r.archive && !showEvent
         ? [stamp(r.time, 'day'), stamp(r.time, 'clock'), r.stage].join(' · ')
-        : (dated || r.scoreType === 'game result') && r.matchId && r.time ? stamp(r.time, 'clock') + ' · Map'
-        : dated ? r.stage || r.format : '';
+        : r.scoreType === 'game result' && r.matchId && r.time ? stamp(r.time, 'clock') + ' · Map' : '';
       return `<tr class="match-row" data-match-id="${e(r.id)}"><td>${teamCell(r, 'A', href)}</td><td class="table-status" title="${e(title)}">${value}${detail ? '<small>' + e(detail) + '</small>' : ''}${showEvent ? tournamentLink(r, true) : ''}</td><td>${teamCell(r, 'B', href)}</td><td>${detailsLink(r, href)}</td></tr>`;
     })
     .join('')}</tbody></table></div>`;
 }
 
-// One match per side, not just the first two rows of a tournament.
+// Include both sides’ schedules, without letting one busy team crowd out the other.
 export function relatedMatches(current, rows) {
   const now = Date.now() / 1000;
   const games = new Set([current.matchId, ...(current.gameIds || [])].filter(Boolean));
   const candidates = rows.filter(r => r.time && r.href && r.href !== current.href &&
     !(current.seriesId && r.seriesId === current.seriesId && r.leagueId === current.leagueId) &&
-    !games.has(r.matchId) && !r.gameIds?.some(id => games.has(id)) && teamKey(r.teamA) && teamKey(r.teamB));
-  function section(label, list) {
-    const links = new Map();
+    !games.has(r.matchId) && !r.gameIds?.some(id => games.has(id)) && confirmedPair(r));
+  function section(label, list, limit = 1) {
+    const links = new Set();
     for (const side of ['A','B']) {
-      const match = list.find(r => sameTeam(current, side, r, 'A') || sameTeam(current, side, r, 'B'));
-      if (match) links.set(match.href, match);
+      const seen = new Set();
+      for (const match of list) {
+        if (!sameTeam(current, side, match, 'A') && !sameTeam(current, side, match, 'B')) continue;
+        seen.add(match.href);
+        links.add(match.href);
+        if (seen.size === limit) break;
+      }
     }
     if (!links.size) return '';
-    return '<section class="related-matches"><h3>' + label + '</h3>' + [...links.values()].map(r =>
+    return '<section class="related-matches"><h3>' + label + '</h3>' + list.filter(r => links.delete(r.href)).map(r =>
       '<a href="' + e(r.href) + '"><small>' + e(stamp(r.time, r.status === 'upcoming' ? 'full' : 'date')) +
       '</small><strong>' + e(r.teamA) + ' <span>vs</span> ' + e(r.teamB) + '</strong>' +
       (r.league ? '<small>' + e(r.league) + '</small>' : '') + '</a>').join('') + '</section>';
   }
-  return section('Next matches', candidates.filter(r => r.status === 'upcoming' && r.time > now).sort((a,b) => a.time-b.time)) +
+  return section('Next matches', candidates.filter(r => r.status === 'upcoming' && r.time > now).sort((a,b) => a.time-b.time), 3) +
     section('Recent matches', candidates.filter(r => r.status === 'finished' && r.time < Math.min(current.time || now, now))
       .sort((a,b) => b.time-a.time));
 }
@@ -182,32 +192,60 @@ export function pager(n, page, key, size = 24) {
 export function scoreSwitch() {
   return `<button type="button" class="score-switch" data-scores role="switch" aria-checked="${state.scores}"><span aria-hidden="true"></span>Show scores</button>`;
 }
-function datedMatches(rows, hrefFor, layout) {
-  const groups = [];
-  for (const row of rows) {
-    const day = dateKey(row.time);
-    const key = JSON.stringify([day, row.leagueId, row.league, tierLabel(rowTier(row)), row.savedAsOf, row.reportedAsOf,
-      row.provider, row.disagreement, row.supplement?.provider]);
-    if (groups.at(-1)?.key !== key) groups.push({ key, rows: [] });
-    groups.at(-1).rows.push(row);
-  }
-  return groups.map((group) => {
-    const first = group.rows[0];
-    const date = first.time ? `<time datetime="${dateKey(first.time)}">${e(stamp(first.time, 'date'))}</time>` : 'Live now';
-    const credit = [first.provider, first.supplement && 'Additional fields from ' + first.supplement.provider,
-      first.disagreement && 'Sources disagree', first.savedAsOf && 'Saved result · ' + stamp(first.savedAsOf),
-      first.reportedAsOf && 'Maps listed by Spectate · ' + stamp(first.reportedAsOf)].filter(Boolean).join(' · ');
-    return `<section class="dated-matches"><header>${date}${tournamentLink(first)}${credit ? '<small>' + e(credit) + '</small>' : ''}</header>${matchTable(group.rows, hrefFor, layout, false, true)}</section>`;
-  }).join('');
+// Keep archived tables independent of the current schedule and its display filters.
+export function matchPane(title, rows, hrefFor, filter, key, notice) {
+  const page = Math.min(filter.pages[key] || 1, Math.max(1, Math.ceil(rows.length / 24)));
+  const body = notice ? empty(notice) : matchTable(rows.slice((page - 1) * 24, page * 24), hrefFor, filter.layout, true);
+  return `<section class="matches-pane" data-pane="${e(key)}"><div class="pane-heading">${sect(title)}</div>${body}${pager(rows.length, page, key)}</section>`;
 }
 
-export function matchPane(title, rows, hrefFor, filter, key, notice, dated, statusNote = '') {
-  const size = dated ? 6 : 24;
+export function phaseHeading(key, label, count) {
+  const glyph = {live:'start', upcoming:'clock', recent:'trophy'}[key];
+  return `<h2 class="phase-heading">${icon(glyph)}${e(label)}<span>${count}</span></h2>`;
+}
+
+function clockLabel(row, compact) {
+  if (!row.time) return '';
+  const time = stamp(row.time, 'clock');
+  const until = row.status === 'upcoming' && state.timeDisplay !== 'absolute'
+    ? `<small data-due="${Number(row.time)}">${e(countdown(row.time))}</small>` : '';
+  const day = compact && (!until || row.time - Date.now()/1000 >= 86400) ? `<small>${e(stamp(row.time, 'day'))}</small>` : '';
+  return `<time datetime="${new Date(row.time*1000).toISOString()}" title="${e(stamp(row.time))}">${day}${e(time)}${day ? '' : until}</time>`;
+}
+
+function competition(row) {
+  const stage = [row.stage, row.matchId && row.scoreType !== 'series' ? 'Map' : row.format?.toUpperCase()].filter(Boolean).join(' · ');
+  return `<div class="match-competition">${tournamentLink(row)}${stage ? '<small>' + e(stage) + '</small>' : ''}</div>`;
+}
+
+export function scheduleRow(r, href, compact = false, shared = false) {
+  const upcoming = r.status === 'upcoming';
+  const middle = upcoming ? compact ? clockLabel(r, true) : '<span class="versus">vs</span>' : matchStatus(r, href);
+  const matchup = teamCell(r, 'A', href) + '<div class="match-center">' + middle + '</div>' + teamCell(r, 'B', href);
+  const context = compact ? '' : `<div class="match-clock">${clockLabel(r, false)}${r.disagreement ? '<small>Sources disagree</small>' : ''}</div>${shared ? '' : competition(r)}`;
+  return `<article class="match-row schedule-row"${sourceLabel(r)} data-match-id="${e(r.id)}">${context}${matchup}${detailsLink(r, href)}</article>`;
+}
+
+export function schedulePane(key, title, rows, hrefFor, filter) {
+  const size = 12;
   const page = Math.min(filter.pages[key] || 1, Math.max(1, Math.ceil(rows.length / size)));
-  const visible = rows.slice((page - 1) * size, page * size);
-  const body = notice ? empty(notice) : dated ? datedMatches(visible, hrefFor, filter.layout) : matchTable(visible, hrefFor, filter.layout, true);
-  const status = !statusNote ? '' : key === 'recent' && visible.length
-    ? '<details class="match-status"><summary>Result sources and update times</summary>' + e(statusNote) + '</details>'
-    : '<p class="match-status">' + e(statusNote) + '</p>';
-  return `<section class="matches-pane" data-pane="${e(key)}"><div class="pane-heading">${sect(title)}</div>${status}${body}${pager(rows.length, page, key, size)}</section>`;
+  const groups = new Map();
+  for (const row of rows.slice((page-1)*size, page*size)) {
+    const day = dateKey(row.time);
+    if (!groups.has(day)) groups.set(day, []);
+    groups.get(day).push(row);
+  }
+  const today = dateKey(Date.now()/1000);
+  const days = [...groups].map(([day, matches]) => {
+    const first = matches[0];
+    const date = day ? `<time datetime="${day}">${day === today ? 'Today · ' : ''}${e(stamp(first.time, 'day'))}</time>` : '';
+    const grid = filter.layout === 'grid';
+    const shared = !grid && matches.every(row => row.leagueId === first.leagueId && row.league === first.league &&
+      row.stage === first.stage && row.format === first.format && row.scoreType === first.scoreType && rowTier(row) === rowTier(first));
+    const body = grid ? matchTable(matches, hrefFor, 'grid', true) :
+      matches.map(row => scheduleRow(row, hrefFor(row), false, shared)).join('');
+    const header = date || shared ? `<div class="schedule-date">${date}${shared ? competition(first) : ''}</div>` : '';
+    return `<div class="schedule-day${shared ? ' shared-event' : ''}">${header}${body}</div>`;
+  }).join('');
+  return `<section class="matches-pane phase" data-pane="${key}">${phaseHeading(key,title,rows.length)}${days}${pager(rows.length,page,key,size)}</section>`;
 }

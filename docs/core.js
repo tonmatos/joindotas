@@ -193,7 +193,11 @@ export const empty = (text) => '<p class="empty">' + e(text) + '</p>';
 export const score = (a, b) => (state.scores && a != null && b != null ? e(a) + ' : ' + e(b) : 'vs.');
 export function teamKey(name) {
   const key = String(name || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-  return /^(?:tbd|unknown|radiant|dire|team\d+|tobedecided|tobedetermined|tobeannounced)$/.test(key) ? '' : key;
+  return /^(?:tb[acd]|unknown|(?:team)?(?:radiant|dire)|team\d+|tobedecided|tobedetermined|tobeannounced|tobeconfirmed)$/.test(key) ? '' : key;
+}
+export function confirmedPair(row) {
+  const a = teamKey(row.teamA), b = teamKey(row.teamB);
+  return Boolean(a && b && a !== b && !(row.teamAId && row.teamAId === row.teamBId));
 }
 const aliasesByTeam = new Map();
 export function loadTeamAliases(rows) {

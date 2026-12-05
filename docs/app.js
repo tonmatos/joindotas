@@ -486,7 +486,7 @@ function replacementControl(container, previous) {
     return matches.find(a => a.className === previous.className) || matches[0];
   }
   const key = ['data-node','data-bracket-fit','data-zoom','data-row-score','data-map-stats','data-mobile-pane-button',
-    'data-page-key','data-tier','data-group','data-scores','data-mode','data-filter-toggle'].find(attr => previous.hasAttribute(attr));
+    'data-schedule-phase','data-page-key','data-tier','data-group','data-scores','data-mode','data-filter-toggle'].find(attr => previous.hasAttribute(attr));
   return key && [...container.querySelectorAll('[' + key + ']')].find(el =>
     el.getAttribute(key) === previous.getAttribute(key) && el.dataset.page === previous.dataset.page);
 }
@@ -614,7 +614,7 @@ function restoreList() {
   const saved = history.state?.route === currentRoute() ? history.state.filters : null;
   if (page === 'matches') {
     clearMatchFields();
-    Object.assign(tickerFilter, saved);
+    Object.assign(tickerFilter, {phase:'all'}, saved);
   }
   if (page === 'coverages') Object.assign(coverageFilter, { text: '', host: '', open: false }, saved);
   if (Object.hasOwn(directoryFilters, page))
