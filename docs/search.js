@@ -1,5 +1,5 @@
 import { e, empty, searchKey, stamp, state, tag, tName } from './core.js';
-import { directoryRows } from './catalogs.js';
+import { directoryRows, knownCatalog } from './catalogs.js';
 import { feedHref, feedRows } from './ticker.js';
 import { tournamentRef } from './tiers.js';
 import { qualifierForMap } from './event-page.js';
@@ -64,7 +64,11 @@ export function searchResults(query) {
           (team ? '#proteam/' : '#proplayer/') + row.id, row.tag, row.id);
       }
     }
-    for (const event of state.feeds?.upcoming.events || []) {
+    for (const event of knownCatalog('tournaments')?.data.rows || []) {
+      const ref = tournamentRef({leagueId:event.id, name:event.name});
+      add(ref.name, 'Tournament · ' + (event.host || 'Valve league ' + event.id), ref.href, event.name, event.id);
+    }
+    for (const event of state.feeds?.upcoming?.events || []) {
       const ref = tournamentRef(event);
       add(ref.name, 'Scheduled tournament', ref.href, event.name);
     }

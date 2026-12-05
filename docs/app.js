@@ -23,7 +23,7 @@ import {
   matchFeedNotes,
   fixtureView, completedFixture,
   tickerFilter,
-  tickerClick,
+  tickerClick, broadcastChannels,
   indexMatchSeries, expireLeagueChecks
 } from './ticker.js';
 import { searchResults } from './search.js';
@@ -43,7 +43,7 @@ import { relativeTime, setRevealed, resetRevealed } from './match-list.js';
 import { isPastLeague, rememberLeague } from './team-history.js';
 import { historyLeagueIds, loadLeague, readRelay, reconcileSeriesGames } from './league.js';
 import { loadTiers, toggleTier, tierFor } from './tiers.js';
-import { loadTeamMarks, refreshFeedMarks } from './marks.js';
+import { discoverMissingImage, loadTeamMarks, refreshFeedMarks } from './marks.js';
 import { replaceMissingImage, retryImages } from './public-media.js';
 import { bindRoutes, currentRoute, setPageMetadata } from './navigation.js';
 import { marchMaps } from './routes.js';
@@ -505,6 +505,7 @@ async function refreshCatalogViews(run) {
   const key = marker?.dataset.catalog;
   const keys = new Set($('#panel')?.open && $('#global-search') ? ['teams','players','heroes'] : []);
   if (key) keys.add(key);
+  keys.add('tournaments');
   const withPortraits = key === 'players' || key === 'teams';
   const priorMedia = knownCatalog('organizer/blast')?.digest;
   await Promise.all([...Array.from(keys, k => k === 'heroes' ? refreshHeroes() : catalog(k)),
@@ -570,6 +571,7 @@ async function refresh(connectionChanged = false) {
     if (run !== refreshId) return;
     updateMatchLists();
     if ($('#home-events')) replaceCatalogLinks($('#home-events'), homeEvents(), null);
+    if ($('#home-broadcasts')) replaceCatalogLinks($('#home-broadcasts'), broadcastChannels(), null);
     if ($('#archive-tournaments')) replaceCatalogLinks($('#archive-tournaments'), archiveTournaments(), null);
     if (['fixture', 'calendar', 'rankings', 'game', 'proteam', 'proplayer', 'league'].includes(parts()[0])) await render();
   } finally {
@@ -624,6 +626,7 @@ function updateDirectory(kind, field, value) {
 }
 function bindInteractions() {
   document.addEventListener('error', replaceMissingImage, true);
+  document.addEventListener('load', discoverMissingImage, true);
   restoreList();
   bindRoutes(() => {
     restoreList();
@@ -950,7 +953,7 @@ async function start() {
       optional('rosters', 'tournament rosters', { leagues: {} }),
       optional('team-coverage', 'team history', { marchTeams: {}, marchPortraits: {}, moves: [] }),
       Promise.all([13256, ...historyLeagueIds].map(id => optional('league-' + id, 'past tournaments'))),
-      loadTeamMarks(), organizer('blast')
+      loadTeamMarks(), organizer('blast'), catalog('tournaments')
     ]);
     state.teamCoverage = teamCoverage;
     for (const league of history) rememberLeague(league);

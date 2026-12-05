@@ -1,7 +1,7 @@
 import { data as bundledData, teamOrder, validSeriesScore } from './core.js';
 import { dota, read, readRelay, savedObservation, saveObservation } from './providers.js';
 import { knownCatalog, organizer } from './catalogs.js';
-import { sameTournament, tierFor } from './tiers.js';
+import { knownTournament, sameTournament } from './tiers.js';
 
 const od = dota + 'leagues/';
 export const historyLeagueIds = [10725, 13503, 19102, 20395];
@@ -49,11 +49,13 @@ const ti10Names = {
   8255756: ['SG esports', 'SG'],
   8260983: ['Team Undying', 'Undying']
 };
-const eventDetails = {
+// Reviewed corrections for individual tickets, not an allow-list for new tournaments.
+export const eventDetails = {
   20682: { startDate:'2027-02-16', endDate:'2027-02-28', host:'BLAST', location:'Online · Playoffs in Malta',
     format:'Four groups of four · Six-team double-elimination playoffs',
     prizePool:550000, url:'https://blast.tv/dota/news/blast-slam-2027-news' },
   20635: { name:'DreamLeague Season 30', startDate:'2026-12-02', endDate:'2026-12-13', host:'ESL', prizePool:562500,
+    clubRewards:187500, teamCount:24, schedule:[{name:'Swiss Stage', dates:'2–7 December'}, {name:'Playoffs', dates:'8–13 December'}],
     format:'Swiss stage · Double-elimination playoffs',
     url:'https://pro.eslgaming.com/dreamleague/' },
   20486: { startDate:'2026-11-07', endDate:'2026-11-18', host:'BASED Esports', location:'Online · Europe', format:'Play-in and main event',
@@ -344,7 +346,11 @@ export function reconcileSeriesGames(league, games, live = [], event = knownCata
     const scheduled = s => Math.abs((report.time || now) - s.scheduledTime) < 3 * 3600;
     const candidates = identified.length ? identified :
       !report.leagueNodeId && sameTournament(report, {leagueId:league.id, league:league.name}) ?
-        pair.filter(s => s.status === 'started' || s.status === 'upcoming' && s.scheduledTime && scheduled(s)) : [];
+        // A delayed heartbeat may outlive the official result. Without IDs, require
+        // matching first-game times as well as both teams and the tournament.
+        pair.filter(s => s.status === 'started' || s.status === 'upcoming' && s.scheduledTime && scheduled(s) ||
+          s.status === 'finished' && s.startTime && report.time && !report.gameIds?.length &&
+          Math.abs(s.startTime - report.time) < 15 * 60) : [];
     if (candidates.length !== 1) continue;
     const node = candidates[0], key = keyFor(node);
     node.reportSeries = report.reportSeries;
@@ -439,6 +445,7 @@ export function normalizeLeague(data, id, asOf, fixtures = []) {
     }
   }
   visit(data.node_groups, null, '');
+  league.format ||= [...new Set(league.stages.map(s => s.type).filter(t => t !== 'Stage'))].join(' · ');
   // Some organizers record completed games without assigning them to bracket slots.
   // TI10's league ticket also contains regional qualifiers, outside the event view.
   if (id !== 13256) {
@@ -654,9 +661,20 @@ export async function loadLeague(value, fixtures = [], recent, enrich = true) {
         series: previous.series.map(s => ({ ...s })) };
       applyFixtureTimes(league, fixtures);
     }
+    // An organizer can announce an event before the first fixture or score exists.
+    const event = knownTournament({leagueId:id});
+    if (event && league.state === 'unavailable') Object.assign(league, {
+      state:'results-only', source:'Valve', asOf:knownCatalog('tournaments').asOf,
+      sourceUrl:'https://www.dota2.com/webapi/IDOTA2League/GetLeagueData/v001?league_id=' + id,
+      note:'The league is registered. No fixtures or results have been published yet.'
+    });
     // Keep the same published event dates for Valve, OpenDota, and saved records.
     if (eventDetails[id] && league.state !== 'unavailable' && !league.organizerChecked)
       Object.assign(league, eventDetails[id], { ticket:false });
+    if (event) {
+      if (!event.ticket || !league.startDate) Object.assign(league, event);
+      else for (const key of ['banner','location','host','url','prizePool']) league[key] ||= event[key];
+    }
     if (['current', 'results-only'].includes(league.state) && league.series.length) {
       lastVerified.set(id, league);
       if (!historyLeagueIds.includes(id) && !bundled.has(id)) saveObservation('league/' + id, league, 6);

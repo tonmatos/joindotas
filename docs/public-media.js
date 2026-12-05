@@ -22,7 +22,7 @@ export function steamAvatar(value) {
   if (!value) return '';
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password &&
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
       /^(?:avatars\.(?:[a-z0-9-]+\.)?steamstatic\.com|media\.steamcommunity\.com|steamcdn-a\.akamaihd\.net)$/.test(url.hostname) &&
       !url.pathname.includes('fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb') ? url.href : '';
   } catch { return ''; }
@@ -35,26 +35,13 @@ export function verifiedMark(archived) {
 export function initialsImage(label) {
   const name = String(label || 'Dota 2');
   if (badges.has(name)) return badges.get(name);
-  const picture = document.createElement('canvas');
-  picture.width = picture.height = 128;
-  const pen = picture.getContext('2d');
   let hue = 0;
   for (const c of name) hue = (hue * 31 + c.codePointAt(0)) % 360;
-  pen.beginPath();
-  pen.roundRect(4, 4, 120, 120, 26);
-  pen.fillStyle = `hsl(${hue}, 35%, 22%)`;
-  pen.fill();
-  pen.lineWidth = 5;
-  pen.strokeStyle = `hsl(${hue}, 45%, 62%)`;
-  pen.stroke();
-  pen.fillStyle = '#fff';
-  pen.textAlign = 'center';
-  pen.textBaseline = 'middle';
-  const words = name.split(/[\s./_-]+/).filter(Boolean);
-  const letters = words.length > 1 ? words.slice(0, 3).map(word => [...word][0]).join('') : [...name].slice(0, 3).join('');
-  pen.font = 'bold ' + (letters.length > 2 ? 46 : 58) + 'px system-ui, sans-serif';
-  pen.fillText(letters.toUpperCase(), 64, 65, 105);
-  const src = picture.toDataURL('image/png');
+  const words = name.toUpperCase().match(/[\p{L}\p{N}]+/gu) || ['?'];
+  const letters = words.length > 1 ? words.slice(0, 3).map(word => [...word][0]).join('') : [...words[0]].slice(0, 3).join('');
+  const src = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">
+    <rect x="4" y="4" width="120" height="120" rx="26" fill="hsl(${hue},35%,22%)" stroke="hsl(${hue},45%,62%)" stroke-width="5"/>
+    <text x="64" y="65" text-anchor="middle" dominant-baseline="central" fill="white" font-family="system-ui,sans-serif" font-weight="bold" font-size="${letters.length > 2 ? 35 : 54}">${letters}</text></svg>`);
   badges.set(name, src);
   return src;
 }
@@ -82,7 +69,7 @@ export function replaceMissingImage(event) {
   const img = event.target;
   if (!(img instanceof HTMLImageElement) || img.src.startsWith('data:')) return;
   const source = img.getAttribute('src');
-  if (img.dataset.team || img.hasAttribute('data-player-picture') || img.hasAttribute('data-news-art')) {
+  if (img.dataset.team || img.hasAttribute('data-player-picture') || img.hasAttribute('data-news-art') || img.hasAttribute('data-event-art')) {
     if (failed.size >= 512) failed.delete(failed.keys().next().value);
     failed.set(source, Date.now() + 300_000);
   }

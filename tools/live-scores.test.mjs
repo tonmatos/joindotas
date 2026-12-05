@@ -6,7 +6,7 @@ import { reportedLive } from '../docs/spectate.js';
 import { resultMaps } from '../docs/feeds.js';
 import { loadTiers, tournamentRef } from '../docs/tiers.js';
 import { searchKey, state } from '../docs/core.js';
-import { inPlayScore, matchStatus, relativeTime } from '../docs/match-list.js';
+import { inPlayScore, matchStatus, relatedMatches, relativeTime } from '../docs/match-list.js';
 import { isPastLeague, leagueRow, rememberLeague } from '../docs/team-history.js';
 import { feedRows, fixtureView, indexMatchSeries, upcomingRows } from '../docs/ticker.js';
 
@@ -78,7 +78,7 @@ test('a started Valve node opens at zero and leaves an unplayed slot empty', () 
 
 test('Spectate reads series wins in provider order and only counts identified games', async t => {
   const fixture = { teamA: 'Team Liquid', teamB: 'Team Yandex', tournament: 'BLAST Slam S9', seriesLabel: 'BO5' };
-  const first = { position: 1, status: 'running' };
+  const first = { position: 1, status: 'running', beginAt: new Date((now - 1800) * 1000).toISOString() };
   const matches = [
     { ...fixture, id: 1816502, seriesScore: '2-2' },
     { ...fixture, id: 2, seriesScore: '0-0' },
@@ -94,6 +94,7 @@ test('Spectate reads series wins in provider order and only counts identified ga
   t.mock.method(globalThis, 'fetch', async () => Response.json({ fetchedAt: new Date().toISOString(), matches }));
   const rows = (await reportedLive()).matches;
   assert.deepEqual(rows.map(r => [r.scoreA, r.scoreB]), [[2,2], [0,0], [0,0], [0,1], [null,null], [null,null], [0,1], [null,null], [null,null]]);
+  assert.equal(rows[2].time, now - 1800);
   assert.equal(rows[0].leagueNodeId, 32);
   assert.equal(rows[0].scoreType, 'series');
 });
@@ -206,6 +207,9 @@ test('the live series covers its lobby and completed maps while a separate meeti
   const [resolved]=feedRows();
   assert.deepEqual([resolved.teamAId,resolved.teamBId,resolved.scoreA,resolved.scoreB],[10,20,1,1]);
   assert.equal(feedRows().filter(row => row.reportSeries === series.reportSeries).length,1);
+  state.scores = false;
+  assert.equal(inPlayScore(series).replace(/<[^>]+>/g, ''), 'Live');
+  assert.equal(matchStatus(series, 'series'), inPlayScore(series));
   state.scores = true;
   assert.match(matchStatus(map, 'map'), /Blue won/);
   for (const row of [map, { ...map, scoreType: undefined, format: 'Game' }])
@@ -239,5 +243,36 @@ test('a new tournament uses observed live players and merges matching calendar f
   const schedule=upcomingRows().filter(r=>r.leagueId===leagueId);
   assert.deepEqual(schedule.map(r=>[r.leagueNodeId,r.time]),[[17,start],[19,start+86400]]);
   const html=fixtureView(lobby.id);
+  assert.match(html, /Next matches/);
+  assert.ok(html.includes('href="#league/91221/series/17"'));
   assert.match(html,/Observed lobby players/i);assert.equal((html.match(/href="#proplayer\//g)||[]).length,10);
+});
+
+test('related fixtures use each side’s nearest confirmed match and never repeat the current series or reveal scores', () => {
+  const current = {teamA:'Red', teamAId:1, teamB:'Blue', teamBId:2, leagueId:3, seriesId:5, time:now, href:'#current', gameIds:[35]};
+  const next = {status:'upcoming', teamA:'Red', teamAId:1, teamB:'Yellow', teamBId:4, time:now+600, href:'#red'};
+  const past = {...next, status:'finished', time:now-30, scoreA:2, scoreB:1, href:'#previous'};
+  const html = relatedMatches(current, [
+    {...next, time:now+30, teamB:'TBD', href:'#unknown'},
+    {...next, time:now+10, teamAId:8, href:'#wrong'},
+    {...next, time:now+900, href:'#later'}, next,
+    {...next, teamA:'Green', teamAId:7, teamB:'BLUE', teamBId:null, href:'#blue'},
+    {...past, time:now-2, leagueId:3, seriesId:5, href:'#series'},
+    {...past, time:now-3, matchId:35, href:'#game'},
+    {...past, teamB:'Blue', teamBId:2}
+  ]);
+  assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(m => m[1]), ['#red','#blue','#previous']);
+  assert.doesNotMatch(html, /2 [×:] 1/);
+});
+
+test('a delayed live report without map IDs can resolve to the finished series, but not a different meeting', () => {
+  const report = {leagueId:12345, reportSeries:77, teamA:'Blue', teamB:'Red', time:now-7200, lastUpdate:now, gameIds:[]};
+  const series = {teamA:10, teamB:20, status:'finished', scoreType:'series', startTime:report.time-40,
+    scoreA:2, scoreB:0, gameIds:[123,456], id:3};
+  const event = {id:report.leagueId, teams:[{id:10,name:'Red'},{id:20,name:'Blue'}], series:[series]};
+  const resolve = time => reconcileSeriesGames(event, [], [{...report,time}]).series[0];
+  assert.equal(resolve(report.time).reportSeries, 77);
+  assert.equal(resolve(report.time).status,'finished');
+  assert.equal(resolve(null).reportSeries, undefined);
+  assert.equal(resolve(now).reportSeries, undefined);
 });

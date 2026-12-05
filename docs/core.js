@@ -206,21 +206,21 @@ export function loadTeamAliases(rows) {
   }
 }
 // Valve/OpenDota use Steam team IDs. Other publishers can identify the same pair by name or tag.
-export function teamOrder(a, b) {
+export function sameTeam(a, left, b, right) {
   function labels(row,side) {
     const names = [teamKey(row['team'+side]),teamKey(row['tag'+side])].filter(Boolean);
     const records = aliasesByTeam.get(row['team'+side+'Id']) || [];
     const entry = records.find(r => r.leagueId === row.leagueId) || records.find(r => r.current && names.some(n => r.names.includes(n)));
     return entry ? [...names,...entry.names] : names;
   }
-  function matches(left, right) {
-    const x = a['team' + left + 'Id'], y = b['team' + right + 'Id'];
-    if (x && y) return x === y;
-    const names = labels(a,left);
-    return labels(b,right).some(n => names.includes(n));
-  }
-  const forward = matches('A','A') && matches('B','B');
-  const reverse = matches('A','B') && matches('B','A');
+  const x = a['team' + left + 'Id'], y = b['team' + right + 'Id'];
+  if (x && y) return x === y;
+  const names = labels(a,left);
+  return labels(b,right).some(n => names.includes(n));
+}
+export function teamOrder(a, b) {
+  const forward = sameTeam(a,'A',b,'A') && sameTeam(a,'B',b,'B');
+  const reverse = sameTeam(a,'A',b,'B') && sameTeam(a,'B',b,'A');
   return Number(forward) - Number(reverse);
 }
 export function validSeriesScore(a, b, bestOf) {

@@ -9,7 +9,7 @@ from xml.etree import ElementTree
 from urllib.parse import urljoin
 from pages import ORIGIN as BASE
 from refresh import complete_lineup, has_saved_draft, opendota_scoreboard, verified_draft
-from catalogs import BLAST_ID, latest_patch, merge_news, news, rss_news, steam_logo
+from catalogs import BLAST_ID, blast_pages, blast_team, latest_patch, merge_news, news, rss_news, steam_logo
 
 SITE=Path(__file__).resolve().parents[1]/'docs'
 
@@ -119,6 +119,14 @@ def check_scoreboard_fallback():
 
 def main():
     check_scoreboard_fallback()
+    link = '<a href="/dota/tournaments/new-season">'
+    assert blast_pages(link+link+'<a href="/dota/tournaments/../other">') == ['https://blast.tv/dota/tournaments/new-season']
+    directory = {'1':dict(teamId=123,team='New Club'), '2':dict(teamId=456,team='New Club')}
+    assert blast_team('NEW CLUB', {'1':{}}, directory) == '123'
+    assert not blast_team('Former Club', {'1':{}}, directory)
+    assert not blast_team('New Club', {'1':{},'2':{}}, directory)
+    assert steam_logo('https://steamusercontent-a.akamaihd.net/ugc/123') == 'https://cdn.steamusercontent.com/ugc/123'
+    assert not steam_logo('https://cdn.steamstatic.com:8080/123') and not steam_logo('https://evil@steamstatic.com/123')
     event = {'gid':'40','appid':570,'announcement_body':{'gid':'41','clanid':'3703047','headline':'Update','posttime':10}}
     # Steam's /view/ route takes the event ID. The announcement body has a separate ID.
     assert news({'events':[event]}, 11)[0]['url'].endswith('/view/40')
@@ -188,6 +196,16 @@ def main():
         if name=='teams':
             assert all(set(r)-{'logo'}=={'id','name','lastMatch','tag','rating'} and
                        ('logo' not in r or r['logo'] and r['logo']==steam_logo(r['logo'])) for r in rows)
+    if entry := manifest.get('/api/catalog/tournaments'):
+        rows=record('data/published/'+entry['file'])['rows']
+        assert rows and len({row['id'] for row in rows})==len(rows)
+        for row in rows:
+            assert type(row['id']) is int and 0 < row['id'] < 2**32 and row['name'].strip()
+            assert row.get('startDate','') <= row.get('endDate','9999')
+            assert row['ticket'] or (row['startDate'] and row['endDate'] and row['url'].startswith('https://'))
+            if 'banner' in row:
+                assert row['banner'].startswith(('https://assets.blast.tv/images/tournament/',
+                                                 'https://pro.eslgaming.com/dreamleague/wp-content/uploads/'))
     for name in ('esl','blast'):
         entry=manifest['/api/organizer/'+name]
         event=record('data/published/'+entry['file'])
@@ -200,6 +218,9 @@ def main():
         for tid,club in event.get('clubs',{}).items():
             assert tid.isdecimal() and re.fullmatch(BLAST_ID,club['id']) and club['checked']>0
             assert club['name'] and all(pid.isdecimal() and p['name'] and re.fullmatch(BLAST_ID,p['id']) for pid,p in club['players'].items())
+        for pid,photo in event.get('portraits',{}).items():
+            assert pid.isdecimal() and 0 < int(pid) < 2**32-1 and re.fullmatch(BLAST_ID,photo['id']) and photo['checked']>0
+        assert all(re.fullmatch(BLAST_ID,uid) and type(at) is int and at>0 for uid,at in event.get('rosterChecks',{}).items())
         assert event['startDate']<=event['endDate'] and event['url'].startswith('https://')
     assert {'/api/spectate/calendar','/api/spectate/results'} <= manifest.keys()
     assert set(boards)=={'teams','europe','americas','se_asia','china'}

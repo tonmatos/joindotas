@@ -10,9 +10,9 @@ import {
   stamp,
   external
 } from './core.js';
-import { entryTeam, crest, inPlay, matchTable, modeButtons, scoreSwitch } from './match-list.js';
+import { entryTeam, crest, inPlay, matchTable, modeButtons, scoreSwitch, relatedMatches } from './match-list.js';
 import { recentMeetings, editionCutoff, isPastLeague, listedLeagues, rosterMoves } from './team-history.js';
-import { mainEventLink, eventDates, eventExtra, eventLayout, coverageHead, tournamentBanner, tournamentCard, stageProgress, participantGrid } from './event-page.js';
+import { mainEventLink, eventDates, eventExtra, eventLayout, coverageHead, tournamentInfo, tournamentBanner, tournamentCard, stageProgress, participantGrid } from './event-page.js';
 import { marchArtwork } from './public-media.js';
 import { tierFor, tierControl, tierLabel, matchesTier, tournamentRef } from './tiers.js';
 import { rosterList, playerCard } from './rosters.js';
@@ -176,10 +176,10 @@ const historyCoverage = (id) => '#history/coverage/' + encodeURIComponent(id);
 const archiveLinks = items => '<div class="archive-links">' + items.map(([href, label]) =>
   '<a href="' + e(href) + '">' + e(label) + '</a>').join('') + '</div>';
 function leagueCard(league) {
-  const event = eventExtra(league.id);
+  const event = tournamentInfo({leagueId:league.id, name:league.name});
   return {
-    ...event?.facts,
     ...league,
+    ...event.facts,
     leagueId: league.id,
     banner: event?.banner,
     name: event?.title || league.name,
@@ -226,6 +226,13 @@ const marchArt = {
   28086:13741, 28655:13894, 28619:13379, 28098:13747, 28158:13712, 28054:13738, 28627:13572, 28527:13886,
   28467:13754, 28360:13647, 28555:13809, 28346:13379, 28447:13809, 28290:13762
 };
+export function archiveMatchContext(m) {
+  const c = state.march.coverages.get(Number(m.coverageId));
+  const card = c ? tournamentCard(archivedTournament(c)) : '<a class="show-all" href="#matches/2022">March 2022 match archive</a>';
+  const rows = Array.from(state.march.games.values(), r => ({ ...r, href:historyHref(r) }));
+  return '<aside class="match-context">' + sect('Tournament') + card +
+    relatedMatches({ ...m, href:historyHref(m) }, rows) + '</aside>';
+}
 function archivedTournament(c) {
   return {
     ...c, title:c.name, artId:marchArt[c.id], banner:c.header || c.banner, href:historyCoverage(c.id),
@@ -282,12 +289,15 @@ function eventRows(source) {
   const leagues = new Set([...curated, ...active.values()].map(c => c.id).filter(Boolean));
   for (const r of all.filter(r => r.status === 'finished' && r.time >= Date.now() / 1000 - 7 * 86400)) {
     if (!r.leagueId || leagues.has(r.leagueId)) continue;
-    const item = eventExtra(r.leagueId);
+    const item = tournamentInfo({leagueId:r.leagueId, name:r.league});
     active.set(r.leagueId, { ...item?.facts, banner:item?.banner, leagueId:r.leagueId, id: r.leagueId, name: item?.title || r.league, href: '#league/' + r.leagueId, active:'recent', lastPlayed:r.time,
       tier: tierFor({ leagueId: r.leagueId, name: r.league }), note: 'Recorded game · ' + stamp(r.time) });
     leagues.add(r.leagueId);
   }
-  return [...curated, ...active.values()];
+  return [...curated, ...active.values()].map(row => {
+    const event = tournamentInfo(row);
+    return { ...event.facts, ...row, name:event.title || row.name, banner:event.banner };
+  });
 }
 export function homeEvents() {
   const events = eventRows().filter(c => c.active === true || c.active === 'unverified')
@@ -478,7 +488,7 @@ function historicBracket(rows) {
                   const t = entryTeam(r, side);
                   return '<span>' + crest(t) + e(t.name) + '</span>';
                 })
-                .join('')}<small>${e(r.detail?.score || r.scoreText || '–')}</small></a>`
+                .join('')}<small>${state.scores ? e(r.detail?.score || r.scoreText || '–') : 'vs.'}</small></a>`
           )
           .join('')}</section>`
     )
@@ -544,7 +554,7 @@ function historicalEvent(c, requested = 'overview') {
       .map(([stage, rs]) => sect(stage) + matchTable(rs, (r) => r.href || historyHref(r)))
       .join('');
   }
-  if (selected === 'bracket') section = sect('Recorded playoff rounds') + historicBracket(playoffs);
+  if (selected === 'bracket') section = sect('Recorded playoff rounds') + scoreSwitch() + historicBracket(playoffs);
   if (selected === 'prizes')
     section =
       sect('Prize money') +
@@ -614,6 +624,6 @@ export async function historyView(type, id, section) {
   };
   return (
     crumb([['Matches', '#matches/2022'], ...(c ? [[c.name, historyCoverage(c.id)]] : []), [title]]) +
-    `<h1>${e(title)}</h1><div class="detail-columns"><div><section class="box match-head"><div class="match-when"><button class="subtle" data-settings>${e(m.time ? stamp(m.time) : 'March 2022 archive')}</button><span>${e(m.stage || m.league)}</span></div><div class="score-head">${side(a, 'A')}<button class="series-score concealed" data-scores><strong>${e(result ? (state.scores ? result : 'Show Results') : m.label || m.status)}</strong><small>${e(m.format)}</small></button>${side(b, 'B')}</div>${rosters}</section>${dateNote}${recentMeetings({ team: m.teamAId, opponent: m.teamBId || null, before: m.time, archived: true, href: historyHref(m) })}${drafts}<p class="section-source">${external(m.source, 'Original joinDOTA match record')}${m.detail.capturedAt ? ' · Match page preserved ' + e(m.detail.capturedAt.slice(0, 10)) : ''}</p></div><aside>${sect('Related Content')}${c ? tournamentCard(archivedTournament(c)) : '<a class="show-all" href="#matches/2022">March 2022 match archive</a>'}</aside></div>`
+    `<h1 class="sr-only">${e(title)}</h1><section class="match-head"><div class="match-when"><button class="subtle" data-settings>${e(m.time ? stamp(m.time) : 'March 2022 archive')}</button><span>${e(m.stage || m.league)}</span></div><div class="score-head">${side(a, 'A')}<button class="series-score concealed" data-scores><strong>${e(result ? (state.scores ? result : 'Show Results') : m.label || m.status)}</strong><small>${e(m.format)}</small></button>${side(b, 'B')}</div></section><div class="detail-columns match-details"><div>${rosters}${dateNote}${recentMeetings({ team: m.teamAId, opponent: m.teamBId || null, before: m.time, archived: true, href: historyHref(m) })}${drafts}<p class="section-source">${external(m.source, 'Original joinDOTA match record')}${m.detail.capturedAt ? ' · Match page preserved ' + e(m.detail.capturedAt.slice(0, 10)) : ''}</p></div>${archiveMatchContext(m)}</div>`
   );
 }

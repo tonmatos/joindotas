@@ -5,6 +5,7 @@ import { resultMaps } from './feeds.js';
 import { seriesResult } from './match-list.js';
 
 const leagues = new Map();
+export const knownLeague = id => leagues.get(Number(id));
 export function rememberLeague(d) {
   if (!d?.series || (!d.series.length && !(d.startDate && d.endDate))) return;
   const saved = leagues.get(d.id);

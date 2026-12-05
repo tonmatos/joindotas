@@ -13,14 +13,16 @@ import {
   heroPic
 } from './core.js';
 import { additionalLobbyRecords, loadLeague, periodTeam, readRelay, reconcileSeriesGames } from './league.js';
+import { archiveMatchContext } from './listings.js';
+import { isHistoricalLeague } from './marks.js';
 import { steamAvatar } from './public-media.js';
 import { dota, now, positiveId, read as readProvider, savedObservation, saveObservation } from './providers.js';
 import { resultMaps } from './feeds.js';
 import { publishedMap } from './spectate.js';
 import { compactGame, hasStats, knownStat, sameScoreboard, stats, verifiedDraft } from './scoreboard.js';
-import { feedRows, feedHref, feedNote, leagueHref, liveDraft } from './ticker.js';
+import { feedRows, feedHref, feedNote, leagueHref, liveDraft, matchContext, observedLineups } from './ticker.js';
 import { remoteGameContent, seriesView } from './coverage.js';
-import { bracket, eventExtra, eventLayout, eventTeamMark, tournamentPage, coverageHead, mainEventLink, qualifierForMap, qualifierView, seriesGameCards } from './event-page.js';
+import { bracket, eventExtra, eventLayout, eventTeamMark, tournamentInfo, tournamentPage, coverageHead, mainEventLink, qualifierForMap, qualifierView, seriesGameCards } from './event-page.js';
 import { crest, inPlay, matchStatus, matchTable, scoreSwitch } from './match-list.js';
 import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, playerImage, photoCredit, mapPlayer, lineupPair, accountIdentity } from './rosters.js';
 import { leagueRow, seriesForMap, rememberLeague, recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
@@ -28,11 +30,6 @@ import { tierFor, tournamentRef, sameTournament } from './tiers.js';
 import { profileObservation } from './profiles.js';
 import { catalog, observed } from './catalogs.js';
 
-const eventNames = new Map([
-  [10749, 'The International 2019'],
-  [13256, 'The International 2021'],
-  [20208, 'BLAST SLAM IX']
-]);
 const gameCache = new Map();
 export function calendarView(name, requested) {
   const calendar = state.feeds?.upcoming;
@@ -43,8 +40,7 @@ export function calendarView(name, requested) {
   const base = '#calendar/' + encodeURIComponent(name);
   const menu = [['overview', 'Overview']];
   if (matches.length) menu.push(['matches', 'Matches']);
-  const dream = name === 'DreamLeague Season 30';
-  const item = {title:name, facts:{ ...event, ...(dream ? { host:'ESL', type:'Swiss stage · Double-elimination playoffs' } : {}) }};
+  const item = tournamentInfo({ ...event, ...tournamentRef({name, leagueId:event?.leagueId}) });
   const selected = requested === 'matches' && matches.length ? 'matches' : 'overview';
   const scheduled = rows.length ? matchTable(rows, feedHref) : empty('No upcoming series published in this calendar.');
   const reported = other.length ? sect('Reported matches') + matchTable(other, feedHref) + '<p class="section-source">' +
@@ -55,9 +51,7 @@ export function calendarView(name, requested) {
     (rows.length ? scoreSwitch() : '') + '</div>' + scheduled + (rows.length > 3 ? '<a class="show-all" href="' + e(base + '/matches') +
     '">Show all matches</a>' : '') + '</div>';
   return crumb([['Coverages', '#coverages'], [name]]) + eventLayout({
-    item, tier:tierFor({name}), base, selected, menu, count:dream && '24 teams',
-    progress:dream ? '<div class="stage-progress"><div><strong>Swiss stage</strong><span>2–7 Dec</span></div><div><strong>Playoffs</strong><span>8–13 Dec</span></div>' +
-      external('https://pro.eslgaming.com/dreamleague/', 'ESL schedule and prizes') + '</div>' : '',
+    item, tier:tierFor({name}), base, selected, menu, count:item.facts.teamCount && item.facts.teamCount + ' teams', progress:'',
     body:selected === 'matches' ? sect('Scheduled series') + scheduled + reported : reported,
     aside:selected === 'overview' ? ticker : coverageHead(item, false), source:'<p class="section-source">' + source + '</p>'
   });
@@ -143,10 +137,10 @@ function leagueSeries(d, s) {
   const broadcast = inPlay(s) && feedRows(true).find(row => inPlay(row) && row.leagueId === d.id && row.leagueNodeId === s.id);
   const gameIds = [...new Set([...(s.gameIds || []), ...(broadcast?.gameIds || [])])].filter(id => id !== broadcast?.currentMapId);
   const live = liveDraft(broadcast);
-  const games = live + (live && !gameIds.length ? '' : seriesGameCards(gameIds, d.id, teams));
+  const games = gameIds.length ? seriesGameCards(gameIds, d.id, teams, !inPlay(s)) : '';
   const starters = teams.map(team => ({ name: eventTeam(d, team), players: eventRoster(d.id, team)?.starters }));
-  const registered = !gameIds.length && starters.some(side => side.players?.length) ?
-    lineupPair('Registered tournament starters', starters, d.id, '<p class="section-source">Match lineup unconfirmed.</p>') : '';
+  const registered = observedLineups(broadcast) || (!gameIds.length && starters.some(side => side.players?.length) ?
+    lineupPair('Registered tournament starters', starters, d.id, '<p class="section-source">Match lineup unconfirmed.</p>') : '');
   const nav = [
     ['Winner advances to', s.nextWinner],
     ['Losing team moves to', s.nextLoser]
@@ -160,7 +154,6 @@ function leagueSeries(d, s) {
         : [];
     })
     .join('');
-  const item = eventExtra(d.id);
   const calendar = state.feeds?.upcoming;
   const fixture = calendar?.matches?.find(r => r.leagueId === d.id && r.leagueNodeId === s.id && r.time === s.scheduledTime);
   const scheduleNote = s.scheduleSource === 'Spectate Esports'
@@ -168,7 +161,7 @@ function leagueSeries(d, s) {
       e(fixture ? feedNote(calendar) : 'Start time from the saved schedule. Current start unverified.') + '</p>' : '';
   const hasScore = s.scoreA != null && s.scoreB != null;
   const status = s.status === 'upcoming' ? (s.scheduledTime && s.scheduledTime < Date.now()/1000 ? 'Awaiting result' : 'Upcoming') : 'Result unavailable';
-  const format = s.bestOf ? 'best of ' + s.bestOf : 'Series';
+  const format = s.bestOf ? 'Best of ' + s.bestOf : 'Series';
   const row = leagueRow(d, s);
   const result = inPlay(s) || s.status === 'finished'
     ? '<div class="series-score">' + matchStatus(row, row.href) + '<small>' + e(format) + '</small></div>'
@@ -182,12 +175,13 @@ function leagueSeries(d, s) {
       : `<div class="side-head ${right ? 'right' : ''}">${crest(t)}<strong>TBD</strong></div>`;
   const organizerLink = s.organizerResult ? ' · ' + external(s.organizerResult, 'BLAST series result') : '';
   return (
-    crumb([['Coverages', '#coverages'], [d.name, '#league/' + d.id], [s.roundLabel || s.label || 'Series']]) + scheduleNote +
-    `<h1>${e(nodeTitle(d, s))}</h1>${leagueSource(d)}<div class="detail-columns"><div><section class="box match-head"><div class="match-when"><button class="subtle" data-settings>${e(timeLine(s))}</button><span>${e(s.roundLabel || s.label)}</span></div><div class="score-head">${side(sides[0], s.teamA, false)}${result}${side(sides[1], s.teamB, true)}</div></section>${games}${registered}${recentMeetings({
+    crumb([['Matches', '#matches'], [d.name, '#league/' + d.id], [s.roundLabel || s.label || 'Series']]) +
+    `<h1 class="sr-only">${e(nodeTitle(d, s))}</h1><section class="match-head"><div class="match-when"><button class="subtle" data-settings>${e(timeLine(s))}</button>${inPlay(s) ? scoreSwitch() : ''}</div><div class="score-head">${side(sides[0], s.teamA, false)}${result}${side(sides[1], s.teamB, true)}</div></section>
+    <div class="detail-columns match-details"><div>${scheduleNote}${live}${registered}${games}${recentMeetings({
       team: s.teamA, opponent: s.teamB || null, before: s.startTime || s.scheduledTime || (s.status === 'upcoming' ? Math.min(d.asOf, Date.now()/1000) : null),
       games: s.gameIds, leagueId: d.id, seriesId: s.seriesId, href: '#league/' + d.id + '/series/' + s.id
     })}${(s.extraGameIds || []).map(id => '<p class="section-source"><a href="#game/' + id +
-      '">Additional lobby record ' + id + '</a> · Excluded from the series score.</p>').join('')}${nav ? sect('Bracket progression') + '<div class="list-links">' + nav + '</div>' : ''}<p class="source-line">${external(d.sourceUrl, d.source + ' league record')} · ${e(stamp(d.asOf))}${organizerLink}</p></div><aside>${sect('Related Content')}<a class="related-event" href="#league/${d.id}">${item ? coverageHead(item) : ''}<h3>${e(d.name)}</h3></a></aside></div>`
+      '">Additional lobby record ' + id + '</a> · Excluded from the series score.</p>').join('')}${nav ? sect('Bracket progression') + '<div class="list-links">' + nav + '</div>' : ''}<p class="source-line">${external(d.sourceUrl, d.source + ' league record')} · ${e(stamp(d.asOf))}${organizerLink}</p></div>${matchContext(row, d)}</div>`
   );
 }
 function leagueSource(d) {
@@ -204,7 +198,7 @@ export async function leagueView(id, mode = 'overview', sid) {
     if (event && ['overview','matches'].includes(mode)) return calendarView(event.name, sid || mode);
     return (
       '<h1>' +
-      e(eventNames.get(Number(id)) || 'Tournament coverage') +
+      e(eventExtra(id)?.title || tournamentRef({leagueId:Number(id)}).name || tierFor({leagueId:id})?.name || 'Tournament coverage') +
       '</h1>' +
       empty(d?.note || 'The tournament record could not be retrieved.') +
       '<a class="btn" href="#coverages">All coverages</a>'
@@ -228,7 +222,7 @@ export async function leagueView(id, mode = 'overview', sid) {
       '<h1>' +
       e(player.name) +
       '</h1>' +
-      playerCard(player, d.id === 20208) +
+      playerCard(player, !isHistoricalLeague(d.id)) +
       '<p class="section-source">Tournament roster and recorded appearances · ' + e(state.rosters.asOf) + '</p>' +
       sect('Tournament appearance') +
       `<div class="appearance box"><a class="team-link" href="${teamUrl}">${crest(lookupTeam(d, team.teamId))}${e(team.name)}</a><span>${e(d.name)}</span>${Number.isInteger(player.gamesPlayed) ? '<span>' + player.gamesPlayed + ' recorded games</span>' : ''}</div>` +
@@ -306,12 +300,15 @@ export async function leagueView(id, mode = 'overview', sid) {
     location:d.location || x.facts.location, prizePool:d.prizePool ?? x.facts.prizePool } } : {
     leagueId: d.id,
     title: d.name,
-    banner: null,
+    banner: d.banner,
     facts: {
       startDate: d.startDate,
       endDate: d.endDate,
       location: d.location,
-      type: d.format || d.tier,
+      type: d.format,
+      clubRewards: d.clubRewards,
+      teamCount: d.teamCount,
+      schedule: d.schedule,
       host: d.host,
       ticket: d.ticket,
       lastPlayed: !d.startDate && mapped.find(r => r.status === 'finished' && r.time)?.time,
@@ -342,7 +339,7 @@ async function recordedLineup(d, teamId, rows) {
   if (!players.length) return sect('Lineup') + empty('A verified five-player map lineup is unavailable.');
   return (
     sect('Recorded lineup') +
-    rosterList(players) +
+    rosterList(players, d.id) +
     '<p class="section-source">Players in <a href="#game/' +
     id + '/' + d.id +
     '">match ' +
@@ -563,10 +560,11 @@ export async function remoteGameView(id, leagueId) {
       const sides = recordedSides(league, [series.teamA, series.teamB], id);
       const url = '#league/' + league.id + '/series/' + series.id;
       return crumb([['Matches', '#matches'], [league.name, '#league/' + league.id], ['Series', url], ['Map ' + id]]) +
-        '<h1>' + e(nodeTitle(league, series)) + '</h1>' +
+        '<h1>' + e(nodeTitle(league, series)) + '</h1><div class="detail-columns match-details"><div>' +
         (completeSides(sides) ? lineupPair('Players on this map', sides, league.id) : empty('Map lineup unverified.')) +
         recentMeetings({ team: series.teamA, opponent: series.teamB || null, leagueId: league.id, before: series.startTime, games: series.gameIds }) +
-        summary + empty('Detailed map statistics are unavailable in this edition.') + across;
+        summary + empty('Detailed map statistics are unavailable in this edition.') + across +
+        '</div>' + matchContext(leagueRow(league, series), league) + '</div>';
     }
     if (!row) {
       const index = await data('indexed-records').catch(() => null);
@@ -581,13 +579,13 @@ export async function remoteGameView(id, leagueId) {
     return (
       '<h1>' +
       e(row ? row.teamA + ' vs. ' + row.teamB : 'Game ' + id) +
-      '</h1>' +
+      '</h1><div class="detail-columns match-details"><div>' +
       summary + empty('The detailed game record and map lineup are currently unavailable.') +
       recentMeetings({ team: row?.teamAId, opponent: row?.teamBId || null, before: row?.time, games: [id], seriesId: row?.seriesId, leagueId: row?.leagueId }) +
       '<p>' +
       across +
       '</p>' +
-      (row ? '<a href="' + leagueHref(row) + '">' + e(row.league) + '</a>' : '')
+      '</div>' + (row ? matchContext(row) : '') + '</div>'
     );
   }
   const lid = Number(match.leagueid || row?.leagueId);
@@ -596,7 +594,11 @@ export async function remoteGameView(id, leagueId) {
   const item = qualifier?.event || eventExtra(lid);
   const eventHref = march ? '#history/coverage/' + march.coverageId :
     qualifier ? mainEventLink(item.leagueId) : lid ? '#league/' + lid : match.seriesSource || '#matches';
-  const eventName = march?.league || item?.title || match.league?.name || row?.league || 'Tournament';
+  const eventName = march?.league || item?.title || tournamentRef({leagueId:lid, league:row?.league || match.league?.name}).name || seriesForMap(id)?.league.name || 'Tournament';
+  const context = march ? archiveMatchContext(march) : matchContext({
+    matchId:id, leagueId:lid, league:eventName, time:match.start_time, seriesId:match.series_id,
+    teamAId:ids[0], teamBId:ids[1], teamA:names[0], teamB:names[1], historical:Boolean(qualifier)
+  }, seriesForMap(id)?.league, item, eventHref);
   const seriesNames = qualifier?.series.teamNames || qualifier?.series.teamIds?.map(id => qualifier.group.teams.find(t => t.id === id)?.name || 'TBD');
   const order = ids[1] && seriesTeams?.[0] === ids[1] ? [1,0] : [0,1];
   const sides = order.map(i => ({ name: names[i], players: gameLineup(match, lid, ids[i]) }));
@@ -613,7 +615,7 @@ export async function remoteGameView(id, leagueId) {
       ...(march ? [[march.teamA + ' vs. ' + march.teamB, '#history/match/' + march.id]] : []),
       [String(id)]
     ]) +
-    `<h1>${e(sides.map(side => side.name).join(' vs. '))}</h1><div class="detail-columns"><div>${sect('Game Details')}<div class="box game-detail">${renderApiGame(match, row, seriesTeams, teams)}</div><div class="listing-tools">${toggleScores()}</div>${mapRoster}${history}</div><aside>${sect('Related Content')}<a class="related-event" href="${e(eventHref)}">${item ? coverageHead(item) : ''}<h3>${e(eventName)}</h3></a></aside></div>`
+    `<h1>${e(sides.map(side => side.name).join(' vs. '))}</h1><div class="detail-columns match-details"><div>${sect('Game Details')}<div class="box game-detail">${renderApiGame(match, row, seriesTeams, teams)}</div><div class="listing-tools">${toggleScores()}</div>${mapRoster}${history}</div>${context}</div>`
   );
 }
 function mapTeams(game, row) {

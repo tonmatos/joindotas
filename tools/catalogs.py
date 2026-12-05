@@ -16,7 +16,8 @@ NEWS_LIMIT = 10
 NEWS = f'https://store.steampowered.com/events/ajaxgetpartnereventspageable/?appid=570&offset=0&count={NEWS_LIMIT}&l=english'
 NEWS_RSS = 'https://store.steampowered.com/feeds/news/app/570/?l=english'
 PATCHES = 'https://www.dota2.com/datafeed/patchnoteslist?language=english'
-BLAST = 'https://blast.tv/dota/tournaments/blast-slam-ix/series'
+TOURNAMENTS = 'https://blast.tv/dota/tournaments'
+BLAST = TOURNAMENTS + '/blast-slam-ix/series'
 ESL = 'https://pro.eslgaming.com/dreamleague/'
 SPECTATE = 'https://spectateesports.live/api/tournaments?mode='
 
@@ -79,11 +80,16 @@ def steam_logo(url):
     try:
         parsed = urlsplit(url)
         host = parsed.hostname or ''
+        if parsed.scheme != 'https' or parsed.username or parsed.password or parsed.port not in (None,443):
+            return ''
     except ValueError:
         return ''
     hosts = ('steamusercontent.com', 'steamstatic.com', 'steampowered.com')
-    if parsed.scheme == 'https' and not parsed.username and not parsed.password and (
-            host == 'steamuserimages-a.akamaihd.net' or any(host == h or host.endswith('.'+h) for h in hosts)):
+    if host == 'steamcdn-a.akamaihd.net' and re.fullmatch(r'/apps/dota2/images/(?:team_logos|teams)/\d+\.png',parsed.path):
+        return parsed._replace(netloc='cdn.steamstatic.com').geturl()
+    if host == 'steamusercontent-a.akamaihd.net' and parsed.path.startswith('/ugc/'):
+        return parsed._replace(netloc='cdn.steamusercontent.com').geturl()
+    if host == 'steamuserimages-a.akamaihd.net' or any(host == h or host.endswith('.'+h) for h in hosts):
         return url
     return ''
 
@@ -103,7 +109,7 @@ def directory(records, kind):
         row = dict(id=uid, name=name, lastMatch=last if type(last) is int and last>0 else None)
         if kind == 'players':
             row.update(teamId=item.get('team_id'), team=item.get('team_name') or '')
-            avatar = steam_logo(item.get('avatarfull'))
+            avatar = steam_logo(item.get('avatarfull')) or steam_logo(item.get('avatarmedium')) or steam_logo(item.get('avatar'))
             if avatar:
                 row['avatar'] = avatar
         else:
@@ -222,7 +228,23 @@ def patch_changes(raw, version):
 BLAST_ID = r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}'
 
 
+def blast_pages(html):
+    paths = re.findall(r'href="(/dota/tournaments/[a-z0-9-]+)"', html)
+    return list(dict.fromkeys('https://blast.tv'+path for path in paths))
+
+
+def blast_team(name, players, directory):
+    # Whole squads can transfer together. Require the organizer name AND a
+    # unique registered team backed by accounts in the organizer's roster.
+    members = (directory[account] for account in players if account in directory)
+    matches = {p['teamId'] for p in members if type(p.get('teamId')) is int and
+               0 < p['teamId'] < 2**32-1 and str(p.get('team','')).casefold() == name.casefold()}
+    return str(matches.pop()) if len(matches) == 1 else None
+
+
 def blast_players(history):
+    if not isinstance(history,list) or not history or not all(isinstance(r,dict) and r.get('fromDate') for r in history):
+        raise ValueError('Invalid BLAST roster history')
     starts = [(date.fromisoformat(r['fromDate']),r) for r in history if r.get('fromDate') and r.get('toDate') is None]
     today = datetime.now(timezone.utc).date()
     latest = max((start for start,_ in starts if start <= today), default=None)
@@ -233,10 +255,16 @@ def blast_players(history):
         raise ValueError('No unique current BLAST roster')
     players = {}
     for player in current[0]['players']:
+        if not isinstance(player,dict) or not isinstance(player.get('nickname',''),str):
+            raise ValueError('Invalid BLAST player')
         account, person = str(player.get('ingameId','')), player.get('id') or ''
         name = (player.get('nickname') or '').strip()
         if name and account.isdecimal() and 0 < int(account) < 2**32-1 and re.fullmatch(BLAST_ID, person):
+            if account in players and players[account]['id'] != person:
+                raise ValueError('Conflicting BLAST player IDs')
             players[account] = {'id':person, 'name':name}
+    if not players:
+        raise ValueError('No verified players in active roster')
     return players
 
 
@@ -244,9 +272,11 @@ class EventPage(HTMLParser):
     def __init__(self):
         super().__init__()
         self.structured = []
+        self.images = {}
         self.words = []
         self.section = ''
         self.series = {}
+        self.clubs = {}
         self.match = None
 
     def handle_starttag(self, tag, attrs):
@@ -257,10 +287,16 @@ class EventPage(HTMLParser):
             path = attrs.get('href') or ''
             if re.fullmatch(r'/dota/tournaments/[a-z0-9-]+/series/[a-f0-9]{8}/[a-z0-9-]+', path):
                 self.match = dict(path=path, teams=[], words=[])
-        elif tag == 'img' and self.match is not None:
+        elif tag == 'img':
+            src = attrs.get('src') or ''
+            if src.startswith(('https://assets.blast.tv/images/tournament/', ESL+'wp-content/uploads/')):
+                self.images[src.split('?')[0]] = attrs.get('alt') or ''
             team = re.fullmatch(r'https://assets\.blast\.tv/images/teams/('+BLAST_ID+r')(?:\?[^#]*)?', attrs.get('src') or '')
             if team and attrs.get('alt'):
-                self.match['teams'].append((team[1], len(self.match['words'])))
+                if self.match is not None:
+                    self.match['teams'].append((team[1], len(self.match['words'])))
+                if not re.search(r'[\d,]+ team$',attrs['alt']):
+                    self.clubs[team[1]] = attrs['alt'].strip()
 
     def handle_endtag(self, tag):
         if tag in ('script','style'):
@@ -305,12 +341,94 @@ def organizer(url, html):
     else:
         visible = ' '.join(' '.join(page.words).split())
         title_match = re.search(r'\bDreamLeague Season \d+\b', visible, re.I)
-        dates = re.search(r'Tournament Dates:\s*(\d{1,2})\s*[–—-]\s*(\d{1,2})\s+([A-Za-z]+\s+20\d\d)', visible, re.I)
+        dates = re.search(r'Tournament Dates:\s*(\d{1,2})\s*([a-z]+)?\s*[–—-]\s*(\d{1,2})\s+([a-z]+)\s+(20\d\d)', visible, re.I)
         if not title_match or not dates:
             raise ValueError('ESL tournament dates unavailable')
         title = title_match.group()
-        start, end = (datetime.strptime(day+' '+dates[3], '%d %B %Y').date() for day in (dates[1], dates[2]))
-        record = {}
+        start = datetime.strptime(' '.join((dates[1], dates[2] or dates[4], dates[5])), '%d %B %Y').date()
+        end = datetime.strptime(' '.join((dates[3], dates[4], dates[5])), '%d %B %Y').date()
+        record = dict(host='ESL')
+        logo = next((url for url in page.images if re.search(r'/dreamleague[-_]logo[-\w]*\.(?:png|webp)$', url, re.I)), None)
+        if logo:
+            record['banner'] = logo
+        total = re.search(r'Prize Money Club Rewards? .{0,1200}?Total \$([\d,]+) \$([\d,]+)\b', visible, re.I)
+        if total:
+            record.update(prizePool=int(total[1].replace(',','')), clubRewards=int(total[2].replace(',','')))
+        count = re.search(r'\b(\d{1,3}) Teams \$', visible, re.I)
+        if count:
+            record['teamCount'] = int(count[1])
+        if 'Swiss Stage Dates:' in visible and 'double elimination bracket' in visible.lower():
+            record['format'] = 'Swiss stage · Double-elimination playoffs'
+        stages = re.findall(r'(Swiss Stage|Group Stage|Playoff) Dates:\s*(\d{1,2}\s*[–—-]\s*\d{1,2}\s+[a-z]+)', visible, re.I)
+        if stages:
+            record['schedule'] = [dict(name=name, dates=span) for name,span in stages]
     if end < start:
         raise ValueError('Invalid organizer date interval')
     return dict(record, name=title, startDate=start.isoformat(), endDate=end.isoformat(), url=url)
+
+
+def tournaments(infos, html, pages, esl):
+    """Join publisher artwork only to one matching edition, never to its qualifiers."""
+    directory = EventPage()
+    directory.feed(html)
+    listings = {}
+    for group in directory.structured:
+        if group.get('@type') != 'ItemList':
+            continue
+        for entry in group.get('itemListElement', []):
+            item = entry.get('item') or {}
+            url = item.get('url') or ''
+            if item.get('@type') != 'SportsEvent' or not re.fullmatch(re.escape(TOURNAMENTS)+r'/[a-z0-9-]+', url):
+                continue
+            image = 'https://assets.blast.tv/images/tournament/' + url.split('/')[-1]
+            if not item.get('name') or directory.images.get(image) != item['name']:
+                continue
+            facts = dict(url=url, banner=image+'?width=640&format=webp')
+            if location := (item.get('location') or {}).get('name'):
+                facts['location'] = location
+            if item['name'].upper().startswith('BLAST '):
+                facts['host'] = 'BLAST'
+            if url in pages:
+                for event in pages[url].structured:
+                    if event.get('@type') == 'SportsEvent' and event.get('url') == url and event.get('name') == item['name']:
+                        facts.update(startDate=event.get('startDate','')[:10], endDate=event.get('endDate','')[:10])
+            listings[item['name']] = facts
+    if esl.get('name') and esl.get('url') == ESL:
+        listings[esl['name']] = esl
+    rows = {}
+    for info in infos:
+        lid, name = info.get('league_id'), (info.get('name') or '').strip()
+        if type(lid) != int or not 0 < lid < 2**32 or not name or info.get('tier',0) < 2:
+            continue
+        row = dict(id=lid, name=name, ticket=True)
+        rows[lid] = row
+        for field, key in [('start_timestamp','startDate'),('end_timestamp','endDate')]:
+            stamp = info.get(field)
+            if type(stamp) == int and 0 < stamp < 2**32:
+                row[key] = datetime.fromtimestamp(stamp, timezone.utc).date().isoformat()
+        if row.get('startDate','') > row.get('endDate','9999'):
+            del row['startDate'], row['endDate']
+        prize = info.get('total_prize_pool')
+        if type(prize) == int and prize > 0:
+            row['prizePool'] = prize
+        year = row.get('startDate','')[:4]
+        def key(label):
+            # Valve sometimes puts the same edition year before the season number.
+            return re.sub(r'[\W_]+', '', re.sub(r'\b'+year+r'\b', '', label.casefold()) if year else label.casefold())
+        matches = [facts for title,facts in listings.items() if key(title) == key(name)]
+        if len(matches) != 1:
+            continue
+        facts = dict(matches[0])
+        start, end = facts.pop('startDate',''), facts.pop('endDate','')
+        if start and end:
+            try:
+                start, end = date.fromisoformat(start).isoformat(), date.fromisoformat(end).isoformat()
+            except ValueError:
+                continue
+            if end < start or end < row.get('startDate','') or start > row.get('endDate','9999'):
+                continue
+            row.update(startDate=start, endDate=end, ticket=False)
+        row.update(facts)
+    if not rows:
+        raise ValueError('Empty Valve tournament registry')
+    return list(rows.values())

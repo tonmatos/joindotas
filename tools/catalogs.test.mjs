@@ -5,7 +5,8 @@ import test from 'node:test';
 import { catalog, newsImage } from '../docs/catalogs.js';
 import { loadTeamMarks, resolveTeamMark } from '../docs/marks.js';
 import { teamOrder } from '../docs/core.js';
-import { playerImage } from '../docs/rosters.js';
+import { playerImage, rosterList } from '../docs/rosters.js';
+import { crest } from '../docs/match-list.js';
 import { lightMark, marchArtwork, verifiedMark } from '../docs/public-media.js';
 
 test('an open catalog keeps its verified bytes and date through a publication change', async t => {
@@ -88,6 +89,24 @@ test('March artwork honors period marks, handles generic thumbnails and supplies
   assert.ok(lightMark(verifiedMark(marchArtwork(529)).url));
   assert.ok(lightMark('https://cdn-api.pandascore.co/images/team/image/136531/109px_team_lynx_lightmode.png'));
   assert.ok(!lightMark('https://cdn-api.pandascore.co/images/team/image/136140/1121px_team_tidebound_allmode.png'));
+});
+
+test('unlisted teams and players are discoverable only by verified current IDs', () => {
+  const team = {leagueId:90001, id:1234001, name:'New team'};
+  const account = {accountId:12345678, name:'First appearance'};
+  assert.match(crest(resolveTeamMark(team)), /data-team-id="1234001"/);
+  assert.doesNotMatch(crest(resolveTeamMark({...team,leagueId:10725})), /data-team-id/);
+  assert.match(rosterList([account],team.leagueId), /data-player-id="12345678"/);
+  assert.doesNotMatch(rosterList([account],13256), /data-player-id/);
+  assert.doesNotMatch(playerImage({...account,accountId:4294967295},true), /data-player-id/);
+  assert.equal(resolveTeamMark({leagueId:20208,id:15,name:'Unrelated club'}).src, '');
+  const legacy = 'https://steamcdn-a.akamaihd.net/apps/dota2/images/team_logos/1234001.png';
+  assert.equal(resolveTeamMark({...team,logo:legacy}).src, legacy.replace('steamcdn-a.akamaihd.net','cdn.steamstatic.com'));
+  assert.equal(resolveTeamMark({...team,logo:'https://steamusercontent-a.akamaihd.net/ugc/a/b/'}).src,
+    'https://cdn.steamusercontent.com/ugc/a/b/');
+  for (const logo of ['https://steamcdn-a.akamaihd.net/elsewhere', 'https://attacker@cdn.steamstatic.com/a',
+    'https://cdn.steamstatic.com:8443/a', 'https://steamusercontent-a.akamaihd.net.evil.example/ugc/a/b/'])
+    assert.equal(resolveTeamMark({...team,logo}).src,'');
 });
 
 test('the primary artwork keeps a separate delivery host and current players can use a verified account portrait', () => {

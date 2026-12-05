@@ -1,5 +1,6 @@
 import { now, positiveId, read, readRelay, spectate } from './providers.js';
 import { teamKey, validSeriesScore } from './core.js';
+import { knownTournament } from './tiers.js';
 
 const source = 'Spectate Esports';
 const tournaments = spectate + 'tournaments?mode=';
@@ -40,7 +41,8 @@ export async function reportedResults() {
     }
     return {
       id: 'report-' + g.id, matchId, reportSeries: series, time, teamA, teamB,
-      league: g.tournament, stage: name(g.bracketRound), format: 'Game', status: 'finished', url: seriesURL(series),
+      league: g.tournament, leagueId:knownTournament({ league:g.tournament })?.id || null,
+      stage: name(g.bracketRound), format: 'Game', status: 'finished', url: seriesURL(series),
       winner: g.winnerName === teamA ? 'A' : g.winnerName === teamB ? 'B' : null,
       scoreType: 'kills', scoreA: Number.isInteger(g.radiantScore) && g.radiantScore >= 0 ? g.radiantScore : null,
       scoreB: Number.isInteger(g.direScore) && g.direScore >= 0 ? g.direScore : null
@@ -92,10 +94,12 @@ export async function reportedLive() {
     return [{ id: 'live-series-' + id, reportSeries: id, gameIds, teamA: name(s.teamA), teamB: name(s.teamB),
       teamALogo: s.teamAImage, teamBLogo: s.teamBImage, currentMapId:positiveId(onAir?.matchId),
       currentGame: Number.isSafeInteger(s.currentGame) && s.currentGame > 0 && s.currentGame <= 9 ? s.currentGame : null,
-      league: name(s.tournament), leagueId: slot ? 20208 : null, leagueNodeId: slot?.[0] || null,
+      league: name(s.tournament), leagueId: knownTournament({ league:s.tournament })?.id || (slot ? 20208 : null),
+      leagueNodeId: slot?.[0] || null,
       scoreType: 'series', scoreA, scoreB, scoreSource: source,
       status: 'ongoing', format: name(s.seriesLabel) || 'Series',
-      stage: name(s.bracketRound), time: epoch(s.startedAt), lastUpdate: asOf, url: seriesURL(id) }];
+      stage: name(s.bracketRound), time: epoch(s.startedAt) || epoch(games.find(g => g?.position === 1)?.beginAt),
+      lastUpdate: asOf, url: seriesURL(id) }];
   });
   if (data.matches.length && !matches.length) throw Error('Unrecognized live series');
   return { source, state: matches.length === data.matches.length ? 'current' : 'partial',
