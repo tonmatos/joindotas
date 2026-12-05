@@ -494,15 +494,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
       );
     else if (key === 'groups' && groups.length) content = groupTables(id, groups, teams);
     else if (key === 'matches' && matchRows.length) {
-      const byDay = new Map();
-      for (const row of matchRows) {
-        const day = inPlay(row) ? 'In progress' : row.time ? stamp(row.time, 'date') : 'Time to be announced';
-        if (!byDay.has(day)) byDay.set(day, []);
-        byDay.get(day).push(row);
-      }
-      content = scoreSwitch() + [...byDay]
-        .map(([day, rows]) => '<h3 class="match-day">' + e(day) + '</h3>' + matchTable(rows, (s) => s.href))
-        .join('');
+      content = scoreSwitch() + matchTable(matchRows, s => s.href, 'dated');
     } else if (key.startsWith('qualifier-')) {
       const q = item.qualifiers?.find((v) => v.id === key);
       if (q) content = qualifierGroup(item, q, teams);
@@ -535,7 +527,6 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
     });
   }
   const short = item.shortName || (Number(id) === 10749 ? 'TI9' : Number(id) === 13256 ? 'TI10' : item.title);
-  const tickerRows = [...matchRows.filter(inPlay), ...matchRows.filter(r => !inPlay(r))].slice(0, 10);
   const guests = item.teams.filter(t => t.qualification === 'Showmatch').length;
   const count = guests ? (item.teams.length - guests) + ' competitors · ' + guests + ' showmatch teams'
     : item.facts.teamCount ? item.facts.teamCount + ' teams' : item.teams.length && item.teams.length + ' teams';
@@ -547,7 +538,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
     eventLayout({item, tier:tierFor({leagueId:id, name:item.title}), count,
       base, selected, menu, progress,
       body:(selected === 'overview' ? teamTiles(id, [...item.teams].sort((a,b) => a.name.localeCompare(b.name))) : '') + sections.join(''),
-      aside:(selected === 'matches' ? coverageHead(item, false) : `<div class="widget hub-ticker"><div class="ticker-head"><h2>Matches</h2>${tickerRows.length ? scoreSwitch() : ''}</div>${tickerRows.length ? matchTable(tickerRows, (s) => s.href) : empty('No fixtures or results have been published yet.')}${matchRows.length ? '<a class="show-all" href="' + e(base + '/matches') + '">Show all matches</a>' : ''}</div>`) + (item.news?.length ? `<details class="widget news-ticker"><summary class="widget-title">News ticker</summary>${mediaList(item.news)}</details>` : ''),
+      aside:(selected === 'matches' ? coverageHead(item, false) : `<div class="widget hub-ticker"><div class="ticker-head"><h2>Matches</h2>${matchRows.length ? scoreSwitch() : ''}</div>${matchRows.length ? matchTable(matchRows, s => s.href, 'preview') : empty('No fixtures or results have been published yet.')}${matchRows.length ? '<a class="show-all" href="' + e(base + '/matches') + '">Show all matches</a>' : ''}</div>`) + (item.news?.length ? `<details class="widget news-ticker"><summary class="widget-title">News ticker</summary>${mediaList(item.news)}</details>` : ''),
       source:sourceNote + `<p class="source-line">${external(item.sourceUrl, 'Tournament source')}${[19102,20208].includes(id) ? ' · ' + external('https://liquipedia.net/dota2/BLAST/Slam/' + (id === 19102 ? 8 : 9), 'Prize breakdown') : ''}${Number.isFinite(item.facts.archivePrizePool) && item.facts.archivePrizePool !== item.facts.prizePool && Number.isFinite(item.facts.prizePool) ? ' · Earlier archived prize pool ' + e(money(item.facts.archivePrizePool)) : ''}</p>`})
   );
 }

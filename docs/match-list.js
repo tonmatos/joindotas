@@ -64,6 +64,8 @@ export function relativeTime(time, now = Date.now() / 1000) {
 }
 export function matchStatus(row, key) {
   if (inPlay(row)) return inPlayScore(row);
+  if (row.status === 'listed') return 'Lobby listed';
+  if (row.status === 'recorded') return 'Recorded';
   if (row.status === 'postponed') return 'Postponed';
   if (['canceled', 'cancelled'].includes(row.status)) return 'Cancelled';
   if (row.label && !['finished', 'defwin', 'live', 'upcoming'].includes(row.status)) return e(row.label);
@@ -113,6 +115,39 @@ function sourceLabel(row) {
   return credit ? ` title="${e(credit)}" aria-description="${e(credit)}"` : '';
 }
 
+const phaseIcons = {live:'start', upcoming:'clock', recent:'trophy', other:'list'};
+
+// Preserve the capture's status rather than inferring it from today's clock.
+function tableGroups(rows, layout) {
+  const phases = {live:[], upcoming:[], recent:[], other:[]};
+  for (const row of rows) {
+    if (inPlay(row) || row.status === 'live') phases.live.push(row);
+    else if (row.status === 'upcoming') phases.upcoming.push(row);
+    else if (['finished','defwin','recorded'].includes(row.status)) phases.recent.push(row);
+    else phases.other.push(row);
+  }
+  phases.upcoming.sort((a,b) => (a.time || Infinity) - (b.time || Infinity));
+  const groups = [];
+  // Limit only the preview, after prioritizing active and nearest scheduled matches.
+  let remaining = layout === 'preview' ? 10 : rows.length;
+  for (const [key, matches] of Object.entries(phases)) {
+    if (!matches.length || !remaining) continue;
+    const archived = matches[0].historical;
+    const label = {live:archived ? 'Live at capture' : 'In progress', upcoming:archived ? 'Scheduled at capture' : 'Upcoming',
+      recent:'Results', other:'Other matches'}[key];
+    const days = new Map();
+    for (const row of matches) {
+      if (!remaining) break;
+      const day = layout === 'dated' && row.time ? stamp(row.time, 'date') : '';
+      if (!days.has(day)) days.set(day, []);
+      days.get(day).push(row);
+      remaining--;
+    }
+    for (const [day, list] of days) groups.push({key, label, day, list});
+  }
+  return groups;
+}
+
 export function matchTable(rows, hrefFor, layout = 'list', showEvent = false) {
   if (!rows.length) return empty('No matches to display.');
   if (layout === 'grid')
@@ -127,17 +162,22 @@ export function matchTable(rows, hrefFor, layout = 'list', showEvent = false) {
         .join('') +
       '</div>'
     );
-  return `<div class="match-list"><table class="archive-match-table"><colgroup><col><col><col><col></colgroup><thead><tr><th>Team 1</th><th>Status</th><th>Team 2</th><th><span class="sr-only">Details</span></th></tr></thead><tbody>${rows
-    .map((r) => {
-      const href = hrefFor(r);
-      const title = [r.time ? stamp(r.time) : '', r.league].filter(Boolean).join(' · ');
-      const value = matchStatus(r, href);
-      const detail = r.archive && !showEvent
-        ? [stamp(r.time, 'day'), stamp(r.time, 'clock'), r.stage].join(' · ')
-        : r.scoreType === 'game result' && r.matchId && r.time ? stamp(r.time, 'clock') + ' · Map' : '';
-      return `<tr class="match-row" data-match-id="${e(r.id)}"><td>${teamCell(r, 'A', href)}</td><td class="table-status" title="${e(title)}">${value}${detail ? '<small>' + e(detail) + '</small>' : ''}${showEvent ? tournamentLink(r, true) : ''}</td><td>${teamCell(r, 'B', href)}</td><td>${detailsLink(r, href)}</td></tr>`;
-    })
-    .join('')}</tbody></table></div>`;
+  function tableRow(r) {
+    const href = hrefFor(r);
+    const title = [r.time ? stamp(r.time) : '', r.league].filter(Boolean).join(' · ');
+    const value = matchStatus(r, href);
+    const detail = r.archive && !showEvent
+      ? [layout !== 'dated' && stamp(r.time, 'day'), stamp(r.time, 'clock'), r.stage].filter(Boolean).join(' · ')
+      : r.scoreType === 'game result' && r.matchId && r.time ? stamp(r.time, 'clock') + ' · Map' : '';
+    return `<tr class="match-row" data-match-id="${e(r.id)}"><td>${teamCell(r, 'A', href)}</td><td class="table-status" title="${e(title)}">${value}${detail ? '<small>' + e(detail) + '</small>' : ''}${showEvent ? tournamentLink(r, true) : ''}</td><td>${teamCell(r, 'B', href)}</td><td>${detailsLink(r, href)}</td></tr>`;
+  }
+  const groups = showEvent ? [{list:rows}] : tableGroups(rows, layout);
+  const divided = groups.length > 1 || layout === 'preview' || layout === 'dated' || (rows[0].historical && groups[0].key === 'live');
+  const body = groups.map(({key,label,day,list}) => {
+    const heading = divided ? `<tr class="match-group phase" data-pane="${key}"><th colspan="4" scope="rowgroup"><div>${icon(phaseIcons[key])}${label}${day ? '<time>' + e(day) + '</time>' : ''}</div></th></tr>` : '';
+    return `<tbody>${heading}${list.map(tableRow).join('')}</tbody>`;
+  }).join('');
+  return `<div class="match-list"><table class="archive-match-table"><colgroup><col><col><col><col></colgroup><thead><tr><th>Team 1</th><th>Status</th><th>Team 2</th><th><span class="sr-only">Details</span></th></tr></thead>${body}</table></div>`;
 }
 
 // Include both sides’ schedules, without letting one busy team crowd out the other.
@@ -200,7 +240,7 @@ export function matchPane(title, rows, hrefFor, filter, key, notice) {
 }
 
 export function phaseHeading(key, label, count) {
-  const glyph = {live:'start', upcoming:'clock', recent:'trophy'}[key];
+  const glyph = phaseIcons[key];
   return `<h2 class="phase-heading">${icon(glyph)}${e(label)}<span>${count}</span></h2>`;
 }
 

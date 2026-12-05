@@ -569,7 +569,7 @@ function historicalEvent(c, requested = 'overview') {
     eventLayout({item:h, tier:tierFor({coverageId:c.id, name:c.name}), count:teams.length && teams.length + ' recorded teams',
       base, selected, menu, body:`<section data-section="${e(selected)}">${section}</section>`,
       progress:selected === 'overview' && rows.length ? stageProgress(rows.map(r => ({ ...r, bracket: playoffs.includes(r) })), base, 'bracket') : '',
-      aside:selected === 'matches' ? coverageHead(h, false) : `<div class="widget hub-ticker"><div class="ticker-head"><h2>Matches</h2>${rows.length ? scoreSwitch() : ''}</div>${rows.length ? matchTable(rows.slice(0, 10), (r) => r.href || historyHref(r)) + '<a class="show-all" href="' + base + '/matches">Show tournament matches</a>' : empty('No match records in this capture.')}</div>`,
+      aside:selected === 'matches' ? coverageHead(h, false) : `<div class="widget hub-ticker"><div class="ticker-head"><h2>Matches</h2>${rows.length ? scoreSwitch() : ''}</div>${rows.length ? matchTable(rows, r => r.href || historyHref(r), 'preview') + '<a class="show-all" href="' + base + '/matches">Show tournament matches</a>' : empty('No match records in this capture.')}</div>`,
       source:`<p class="section-source">${external(c.archiveUrl || externalHistory(c.url, d.capturedAt), 'Original joinDOTA event coverage')}</p>`})
   );
 }
