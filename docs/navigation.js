@@ -30,12 +30,22 @@ export function bindRoutes(changed, leaving) {
   function countView(source) {
     if (root.origin !== 'https://joindotas.pages.dev' || navigator.webdriver ||
         navigator.globalPrivacyControl || navigator.doNotTrack === '1') return;
-    fetch('/visit', {method: 'POST', headers: {'X-Entry': source}, referrerPolicy: 'origin',
+    // Never send the query, fragment, search terms or full referral URL.
+    const page = Object.hasOwn(routes, previous) ? '/' + routes[previous][0] : 'dynamic';
+    fetch('/visit', {method: 'POST', headers: {'X-Entry': source, 'X-Page': page}, referrerPolicy: 'origin',
       keepalive: true}).catch(() => {}); // Statistics must not block navigation.
   }
   const host = document.referrer && new URL(document.referrer).hostname;
-  countView(/^(www\.)?google\.[a-z]{2,3}(\.[a-z]{2})?$/.test(host) ? 'google' :
-    /^(www\.)?bing\.com$/.test(host) ? 'bing' : 'other');
+  function entry() {
+    if (!host) return 'direct';
+    if (host === location.hostname) return 'internal';
+    if (/^(www\.)?google\.[a-z]{2,3}(\.[a-z]{2})?$/.test(host)) return 'google';
+    if (/^(www\.)?bing\.com$/.test(host)) return 'bing';
+    if (/(^|\.)(duckduckgo\.com|search\.yahoo\.com|search\.brave\.com)$/.test(host)) return 'search';
+    if (/(^|\.)(reddit\.com|x\.com|t\.co|facebook\.com|youtube\.com|discord\.com|instagram\.com)$/.test(host)) return 'social';
+    return 'other';
+  }
+  countView(entry());
   function notify() {
     const route = currentRoute();
     if (route === previous) return;
