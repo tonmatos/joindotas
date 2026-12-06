@@ -48,7 +48,7 @@ def recent_series(feed, now):
     posted = int(datetime.fromisoformat(feed['fetchedAt'].replace('Z','+00:00')).timestamp())
     if not 0 < posted <= now+60 or not isinstance(feed['games'],list):
         raise ValueError('Invalid Spectate results')
-    keys = ('id','seriesId','_tempId','startTime','tournament','radiantTeam','direTeam','bracketRound','winnerName','radiantScore','direScore')
+    keys = ('id','seriesId','seriesType','_tempId','startTime','tournament','radiantTeam','direTeam','bracketRound','winnerName','radiantScore','direScore')
     games = [{key:g[key] for key in keys if key in g} for g in feed['games'] if g.get('id') and g.get('seriesId') and g.get('startTime')]
     if not games:
         raise ValueError('No completed Spectate games')

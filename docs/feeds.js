@@ -81,6 +81,7 @@ async function recentGames(which) {
       id: (circuit ? 'valve-' : 'od-') + g.match_id,
       matchId: Number(g.match_id),
       seriesId: positiveId(g.series_id),
+      seriesType: g.series_type,
       time: g.start_time,
       teamA: g.radiant_name || 'Radiant',
       teamB: g.dire_name || 'Dire',
@@ -135,7 +136,7 @@ function retainResults(result, prior) {
     const checked = old.observedAt || prior.asOf;
     if (!row) rows.set(old.matchId, { ...old, observedAt: checked, retained: true });
     else if (compatible(row, old)) {
-      for (const key of ['scoreA', 'scoreB', 'duration', 'teamAId', 'teamBId', 'seriesId']) {
+      for (const key of ['scoreA', 'scoreB', 'duration', 'teamAId', 'teamBId', 'seriesId', 'seriesType']) {
         if (row[key] == null && old[key] != null) {
           row[key] = old[key];
           row.supplementAsOf = old.supplementAsOf || checked;
@@ -185,7 +186,7 @@ function resolveMap(rows) {
       result.reportedAsOf = row.savedAsOf ? null : row.observedAt;
       result.reportSeries = row.reportSeries;
     }
-    for (const field of ['leagueId','seriesId','teamAId','teamBId','duration','scoreA','scoreB']) {
+    for (const field of ['leagueId','seriesId','seriesType','teamAId','teamBId','duration','scoreA','scoreB']) {
       if (result[field] == null && row[field] != null) {
         result[field] = row[field];
         result.supplement = { provider:row.provider, url:row.url, asOf:row.observedAt };

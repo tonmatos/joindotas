@@ -130,7 +130,12 @@ def check_live(page, visit):
     game = {'match_id': 9001848001, 'start_time': int(now.timestamp()) - 3600,
             'radiant_name': 'North Wind', 'dire_name': 'Polar Bears', 'radiant_win': True,
             'league_name': live['tournament'], 'leagueid': 900184}
-    page.route(results, lambda route: route.fulfill(json=[game], headers=headers))
+    # The middle game swaps sides. No tournament ticket or tier entry is needed.
+    series = [dict(game, match_id=game['match_id'] + i, series_id=4814, series_type=1,
+                   start_time=game['start_time'] - (3-i)*2400, radiant_team_id=a, dire_team_id=b,
+                   radiant_name='Dawn' if a == 11 else 'Dusk', dire_name='Dawn' if b == 11 else 'Dusk')
+              for i, (a,b) in enumerate([(11,22), (22,11), (11,22)], 1)]
+    page.route(results, lambda route: route.fulfill(json=[game, *series], headers=headers))
     # Simultaneous starts, a mirrored listing, and two unknown slots at the same time.
     pairs = ['Crystal City vs Inner Circle x Insanity', 'Sunset vs Sunrise', 'Ocean vs Mountain', 'Red vs Blue']
     fixtures = [*pairs, 'Blue vs Red', 'TBD vs TBD', 'TBD vs TBD']
@@ -140,6 +145,7 @@ def check_live(page, visit):
         'DESCRIPTION:Tournament: Layout Test Cup\nEND:VEVENT\n' for i, pair in enumerate(fixtures)) + 'END:VCALENDAR'
     schedule = '**/api/tournaments?mode=calendar-all'
     page.route(schedule, lambda route: route.fulfill(body=calendar, headers=headers))
+    page.evaluate("localStorage.setItem('jd.time-display', 'absolute')")
     visit('', '.live-scorecard')
     card = page.locator('.live-scorecard', has_text=live['teamA'])
     expect(card.locator('.play-badge')).to_have_text('Live')
@@ -150,6 +156,7 @@ def check_live(page, visit):
     expect(home.locator('[data-pane=upcoming] .schedule-row').first).to_be_visible()
     expect(home.locator('[data-pane=recent] .row-score').first).to_be_visible()
     expect(home.locator('[data-pane=upcoming]')).not_to_contain_text('TBD')
+    check_countdowns(home.locator('[data-pane=upcoming] .schedule-row'), len(pairs))
     check_stripes(page, '.ticker [data-pane=live]', '.live-scorecard')
     check_stripes(page, '.ticker [data-pane=upcoming]', '.schedule-row')
     for pane in home.locator('[data-pane]').all():
@@ -180,7 +187,7 @@ def check_live(page, visit):
     count = page.locator('[data-schedule-phase=upcoming] span')
     expect(count).to_have_text(str(len(pairs)))
     expect(page.locator('[data-schedule-phase=live] span')).to_have_text(str(len(sample['matches'])))
-    expect(page.locator('[data-schedule-phase=recent] span')).to_have_text('1')
+    expect(page.locator('[data-schedule-phase=recent] span')).to_have_text('2')
     for phase in ('live', 'upcoming', 'recent', 'all'):
         tab = page.locator(f'[data-schedule-phase="{phase}"]')
         tab.click()
@@ -192,17 +199,19 @@ def check_live(page, visit):
     expect(slots.locator('summary')).to_contain_text('2 scheduled slots')
     slots.locator('summary').click()
     expect(slots.locator('div > span')).to_have_text('2 slots')
+    check_countdowns(slots.locator('div'), 1)
     for mode in ('grid', 'list'):
         page.locator(f'[data-mode="{mode}"]').click()
         pane = page.locator('.schedule [data-pane=upcoming]')
         rows = pane.locator('.match-tile' if mode == 'grid' else '.schedule-row')
         expect(rows).to_have_count(len(pairs))
+        check_countdowns(rows, len(pairs))
         expect(pane).to_contain_text('Inner Circle x Insanity')
         expect(pane.locator('.match-event-link')).to_have_count(1 if mode == 'list' else len(pairs))
         expect(pane).not_to_contain_text('TBD')
         expect(pane.locator('.play-badge, .row-score')).to_have_count(0)
         expect(page.locator('.schedule [data-pane=live] .play-badge')).to_have_count(len(sample['matches']))
-        expect(page.locator('.schedule [data-pane=recent] .row-score')).to_have_text('Show result')
+        expect(page.locator('.schedule [data-pane=recent] .row-score')).to_have_text(['Show result', 'Show result'])
         for width in SCHEDULE_WIDTHS:
             page.set_viewport_size({'width': width, 'height': 900})
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (mode, width)
@@ -213,13 +222,52 @@ def check_live(page, visit):
     toggle = page.locator('.current-schedule .score-switch')
     toggle.click()
     expect(page.locator('[data-pane=live] .in-play-score b').first).to_contain_text('1 × 0')
-    expect(page.locator('[data-pane=recent] .row-score')).to_have_text('North Wind won')
+    expect(page.locator('[data-row-score="#game/9001848001/900184"]')).to_have_text('1 : 0 · Map')
+    expect(page.locator('[data-row-score="#league/900184/series/series-4814"]')).to_have_text('2 : 1')
     toggle.click()
     expect(toggle).not_to_be_checked()
     check_concealed(page)
+    page.locator('[data-pane=upcoming] .match-details-link').first.click()
+    expect(page.locator('.fixture-detail')).to_be_visible()
+    check_countdowns(page.locator('.fixture-detail'), 1)
+    page.evaluate("localStorage.removeItem('jd.time-display')")
     page.unroute(schedule)
     page.unroute(results)
     page.unroute(pattern)
+
+
+def check_countdowns(rows, count):
+    expect(rows.locator('time[data-due]')).to_have_count(count)
+    for row in rows.all():
+        expect(row.locator('time[data-due]')).to_have_text(re.compile(r'^(?:\d+d \d+h|(?:\d+h )?\d+m)$'))
+        labels = row.evaluate("r => [r.innerText, ...Array.from(r.querySelectorAll('[title]'), e => e.title)].join(' ')")
+        assert not re.search(r'\b\d{1,2}:\d\d\b', labels), labels
+
+
+def check_stages(page, visit):
+    # No curated event overlay: use Valve's real standings and unseeded draw.
+    ticket = SITE/'data/published/league-20635.json'
+    if not ticket.exists():
+        return
+    raw = json.loads(ticket.read_bytes())
+    stages = [child for parent in raw['node_groups'] for child in parent['node_groups']]
+    swiss = next(g for g in stages if g['name'] == 'Swiss')
+    playoffs = next(g for g in stages if g['name'] == 'Playoffs')
+    visit('?view=calendar/DreamLeague%20Season%2030', '.event-summary')
+    summary = page.locator('.event-summary')
+    summary.get_by_role('link', name='View standings').click()
+    expect(page.locator('.group-tables h3')).to_have_text('Swiss stage')
+    expect(page.locator('.group-tables tbody tr')).to_have_count(len(swiss['team_standings']))
+    page.locator('.event-nav').get_by_role('link', name='Overview').click()
+    summary.get_by_role('link', name='View bracket').click()
+    expect(page.locator('.bracket-card')).to_have_count(len(playoffs['nodes']))
+    expect(page.locator('.bracket-board')).to_contain_text('Grand final')
+    check_concealed(page)
+    page.locator('.event-nav').get_by_role('link', name='Matches', exact=True).click()
+    expect(page.locator('.event-content .match-row').first).to_be_visible()
+    expect(page.locator('.event-content .table-team')).not_to_have_count(0)
+    assert 'TBD' not in page.locator('.event-content').inner_text()
+    assert page.locator('.event-content .match-row').count() < len(swiss['nodes'])
 
 
 def check_tournaments(page, visit, cards):
@@ -509,6 +557,7 @@ def check(engine, base, channel, local_only):
 
     if local_only:
         check_tournaments(page, visit, tournaments)
+        check_stages(page, visit)
     else:
         archive_pattern = 'https://web.archive.org/**'
         for path, count in (('events/the-international-2019/', 18), ('events/13256/', 18), ('events/archive/28090/', 16)):

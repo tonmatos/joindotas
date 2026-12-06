@@ -13,7 +13,7 @@ import {
   toggleScores,
   heroPic
 } from './core.js';
-import { additionalLobbyRecords, loadLeague, periodTeam, readRelay, reconcileSeriesGames } from './league.js';
+import { additionalLobbyRecords, leagueGroups, loadLeague, periodTeam, readRelay, reconcileSeriesGames } from './league.js';
 import { archiveMatchContext } from './listings.js';
 import { isHistoricalLeague } from './marks.js';
 import { steamAvatar } from './public-media.js';
@@ -24,7 +24,7 @@ import { compactGame, hasStats, knownStat, sameScoreboard, stats, verifiedDraft 
 import { feedRows, feedHref, feedNote, leagueHref, liveDraft, matchContext, observedLineups } from './ticker.js';
 import { remoteGameContent, seriesView } from './coverage.js';
 import { bracket, eventExtra, eventLayout, eventTeamMark, tournamentInfo, tournamentPage, coverageHead, mainEventLink, qualifierForMap, qualifierView, seriesGameCards } from './event-page.js';
-import { crest, inPlay, matchStatus, matchTable, scoreSwitch } from './match-list.js';
+import { crest, inPlay, matchResult, matchStatus, matchTable, scoreSwitch } from './match-list.js';
 import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, playerImage, photoCredit, mapPlayer, lineupPair, accountIdentity } from './rosters.js';
 import { leagueRow, seriesForMap, rememberLeague, recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
 import { tierFor, tournamentRef, sameTournament } from './tiers.js';
@@ -78,12 +78,13 @@ function leagueTable(d, series) {
   );
 }
 // Valve sometimes closes unused bracket slots at 0–0 without teams or maps.
-function unusedSlot(s) {
-  return !s.teamA && !s.teamB && !s.gameIds?.length && ['finished','unassigned'].includes(s.status);
+function unusedSlot(s, league) {
+  if (s.teamA || s.teamB || s.gameIds?.length) return false;
+  return s.status === 'finished' || s.status === 'unassigned' && league.series.some(n =>
+    n.stageId === s.stageId && n.bracket === 'Final' && n.status === 'finished');
 }
-function leagueBracket(d) {
-  const nodes = d.series.filter((s) => s.bracket && !unusedSlot(s)),
-    rounds = new Map();
+function leagueBracket(d, nodes) {
+  const rounds = new Map();
   for (const s of nodes) {
     const k = s.bracket + '/' + s.roundLabel;
     if (!rounds.has(k))
@@ -96,7 +97,9 @@ function leagueBracket(d) {
     rounds.get(k).seriesIds.push(s.id);
   }
   const rs = [...rounds.values()].sort((a, b) => b.distance - a.distance);
-  return bracket(
+  const note = nodes.length && nodes.every(s => !s.teamA && !s.teamB)
+    ? '<p class="section-source">The playoff draw is published. Team assignments are still pending.</p>' : '';
+  return note + bracket(
     nodes.map((s) => ({
       ...s,
       teamIds: [s.teamA, s.teamB],
@@ -148,7 +151,7 @@ function leagueSeries(d, s) {
     ['Losing team moves to', s.nextLoser]
   ]
     .flatMap(([label, id]) => {
-      const n = d.series.find((x) => x.id === id && !unusedSlot(x));
+      const n = d.series.find((x) => x.id === id && !unusedSlot(x, d));
       return n
         ? [
             `<a href="#league/${d.id}/series/${encodeURIComponent(id)}">${e(label)} · ${e(n.roundLabel || n.label)}</a>`
@@ -162,10 +165,10 @@ function leagueSeries(d, s) {
     ? '<p class="section-source">' + external('https://spectateesports.live/calendar', 'Fixture calendar') + ' · ' +
       e(fixture ? feedNote(calendar) : 'Start time from the saved schedule. Current start unverified.') + '</p>' : '';
   const hasScore = s.scoreA != null && s.scoreB != null;
-  const status = s.status === 'upcoming' ? (s.scheduledTime && s.scheduledTime < Date.now()/1000 ? 'Awaiting result' : 'Upcoming') : 'Result unavailable';
+  const status = s.status === 'unassigned' ? 'Awaiting teams' : 'Result unavailable';
   const format = s.bestOf ? 'Best of ' + s.bestOf : 'Series';
   const row = leagueRow(d, s);
-  const result = inPlay(s) || s.status === 'finished'
+  const result = inPlay(s) || ['finished','upcoming'].includes(s.status)
     ? '<div class="series-score">' + matchStatus(row, row.href) + '<small>' + e(format) + '</small></div>'
     : hasScore
     ? '<button class="series-score concealed" data-scores><strong>' + (state.scores ? score(s.scoreA,s.scoreB) : 'Show Results') +
@@ -176,9 +179,11 @@ function leagueSeries(d, s) {
       ? `<a class="side-head ${right ? 'right' : ''}" href="#league/${d.id}/team/${Number(tid)}">${crest(t)}<strong>${e(t.name || t.tag)}</strong></a>`
       : `<div class="side-head ${right ? 'right' : ''}">${crest(t)}<strong>TBD</strong></div>`;
   const organizerLink = s.organizerResult ? ' · ' + external(s.organizerResult, 'BLAST series result') : '';
+  const when = ['upcoming','unassigned'].includes(s.status) ? '<span>' + e(s.roundLabel || 'Upcoming') + '</span>' :
+    '<button class="subtle" data-settings>' + e(timeLine(s)) + '</button>';
   return (
     crumb([['Matches', '#matches'], [d.name, '#league/' + d.id], [s.roundLabel || s.label || 'Series']]) +
-    `<h1 class="sr-only">${e(nodeTitle(d, s))}</h1><section class="match-head"><div class="match-when"><button class="subtle" data-settings>${e(timeLine(s))}</button>${inPlay(s) ? scoreSwitch() : ''}</div><div class="score-head">${side(sides[0], s.teamA, false)}${result}${side(sides[1], s.teamB, true)}</div></section>
+    `<h1 class="sr-only">${e(nodeTitle(d, s))}</h1><section class="match-head"><div class="match-when">${when}${inPlay(s) ? scoreSwitch() : ''}</div><div class="score-head">${side(sides[0], s.teamA, false)}${result}${side(sides[1], s.teamB, true)}</div></section>
     <div class="detail-columns match-details"><div>${scheduleNote}${live}${registered}${games}${recentMeetings({
       team: s.teamA, opponent: s.teamB || null, before: s.startTime || s.scheduledTime || (s.status === 'upcoming' ? Math.min(d.asOf, Date.now()/1000) : null),
       games: s.gameIds, leagueId: d.id, seriesId: s.seriesId, href: '#league/' + d.id + '/series/' + s.id
@@ -208,7 +213,7 @@ export async function leagueView(id, mode = 'overview', sid) {
   }
   rememberLeague(d);
   if (mode === 'series') {
-    const s = d.series.find((x) => String(x.id) === String(sid));
+    const s = d.series.find(x => String(x.id) === String(sid) || x.seriesId && 'series-' + x.seriesId === sid);
     return s ? leagueSeries(d, s) : empty('This series is absent from the tournament record.');
   }
   if (mode === 'player') {
@@ -281,7 +286,8 @@ export async function leagueView(id, mode = 'overview', sid) {
   // Valve kept Froglings’ four empty play-in slots after publishing the played maps under a new ID.
   const retired = d.id === 20486 && d.series.some(s => s.teamB === 10331884 && s.gameIds.length) &&
     !d.series.some(s => [s.teamA,s.teamB].includes(10331415) && s.gameIds.length);
-  const valid = d.series.filter(s => s.status !== 'unassigned' && !unusedSlot(s) &&
+  const playoffs = d.series.filter(s => s.bracket && !unusedSlot(s, d));
+  const valid = d.series.filter(s => s.status !== 'unassigned' && !unusedSlot(s, d) &&
     !(retired && [s.teamA,s.teamB].includes(10331415)));
   const x = eventExtra(d.id);
   // Draw positions belong in the bracket. A match listing needs both opponents.
@@ -294,7 +300,6 @@ export async function leagueView(id, mode = 'overview', sid) {
   mapped.sort((a,b) => Number(inPlay(b)) - Number(inPlay(a)) ||
     Number(b.status === 'upcoming') - Number(a.status === 'upcoming') ||
     (a.status === 'upcoming' ? (a.time || Infinity) - (b.time || Infinity) : (b.time || 0) - (a.time || 0)));
-  const hasPlayoffs = valid.some((s) => s.bracket);
   const teams = new Map((x?.teams || []).map(t => [t.id, t]));
   for (const t of d.teams) {
     const old = teams.get(t.id);
@@ -322,16 +327,19 @@ export async function leagueView(id, mode = 'overview', sid) {
       d.id === 20395 && [10323378, 10323674].includes(t.id) ? { ...t, qualification:'Showmatch' } : t),
     sourceUrl: d.url || d.sourceUrl,
     sections: [
-      ...(hasPlayoffs ? [{ id: 'playoffs', label: 'Playoffs' }] : []),
+      ...(playoffs.length ? [{ id: 'playoffs', label: 'Playoffs' }] : []),
       { id: 'matches', label: 'Matches' },
       { id: 'teams', label: 'Teams' },
       ...(d.streams.length ? [{ id: 'streams', label: 'Streams' }] : [])
     ],
     streams: d.streams,
-    groups: []
+    groups: leagueGroups(d)
   };
+  if (retired) for (const group of item.groups) for (const row of group.standings)
+    if (row.teamId === 10331415) row.teamId = 10331884;
+  item.bracketSize = playoffs.length;
   const selected = mode === 'overview' ? sid : mode === 'bracket' ? 'playoffs' : mode;
-  return tournamentPage(item, () => leagueBracket(d), mapped, null, selected, source);
+  return tournamentPage(item, () => leagueBracket(d, playoffs), mapped, null, selected, source);
 }
 async function recordedLineup(d, teamId, rows) {
   const played = rows
@@ -555,7 +563,9 @@ export async function remoteGameView(id, leagueId) {
     external(row.url, (row.provider || 'OpenDota') + ' result') + ' · ' +
     e((row.savedAsOf ? 'Saved result · ' : 'Checked · ') + stamp(row.savedAsOf || row.observedAt || state.feeds.reports.asOf)) +
     (row.disagreement ? ' · ' + external(row.disagreement, 'Sources disagree') : '') +
-    (state.scores && row.winner ? ' · ' + e(row['team' + row.winner]) + ' won' : '') +
+    (state.scores && matchResult(row) ? ' · Map result · ' + e(row.teamA + ' ' + matchResult(row) + ' ' + row.teamB) : '') +
+    (state.scores && row.scoreType === 'kills' && [row.scoreA,row.scoreB].every(Number.isInteger)
+      ? ' · Map kills ' + row.scoreA + ' : ' + row.scoreB : '') +
     '</p>' + toggleScores() : '';
   if (!match) {
     const parent = seriesForMap(id);

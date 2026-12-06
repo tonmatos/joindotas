@@ -169,29 +169,31 @@ export function teamTiles(id, teams, urlFor) {
   const cards = teams.map(t => teamTile(id, t, urlFor)).join('');
   return urlFor ? '<div class="entry-teams">' + cards + '</div>' : participantGrid(cards);
 }
-export function stageProgress(rows, base, bracketKey, groups = []) {
+export function stageProgress(rows, base, bracketKey, groups = [], bracketSize) {
   const bracket = rows.filter(r => r.bracket);
-  const stages = bracket.length ? bracket : rows;
+  const size = bracketSize || bracket.length;
+  const stages = size ? bracket : rows;
   const finished = stages.filter(r => ['finished','defwin'].includes(r.status)).length;
   const maps = rows.some(r => r.scoreType === 'game result');
-  if (!bracket.length && (maps || rows.some(r => r.stage === 'Swiss'))) {
+  if (!size && !groups.length && (maps || rows.some(r => r.stage === 'Swiss'))) {
     const counts = [rows.filter(inPlay).length + ' in progress', rows.filter(r => r.status === 'upcoming').length + ' scheduled',
       finished + (maps ? ' completed maps' : ' completed series')].filter(label => !label.startsWith('0 '));
     return '<div class="stage-progress"><div><strong>Match coverage</strong><span>' + counts.join(' · ') +
       '</span></div><a href="' + e(base + '/matches') + '">View matches</a></div>';
   }
-  const title = bracket.length ? 'Playoffs' : 'Recorded matches';
-  const detail = stages.length ? finished + ' of ' + stages.length + ' finished' : 'Stage records unavailable';
-  const sizes = groups.map(group => group.standings?.length || 0);
-  const groupLabel = groups.length + (groups.length === 1 ? ' group' : ' groups') +
+  const title = size ? 'Playoffs' : 'Recorded matches';
+  const total = size || stages.length;
+  const detail = finished + ' of ' + total + ' finished';
+  const sizes = groups.filter(g => !g.tiebreaker).map(group => group.standings?.length || 0);
+  const groupLabel = sizes.length + (sizes.length === 1 ? ' group' : ' groups') +
     (sizes[0] && sizes.every(n => n === sizes[0]) ? ' of ' + sizes[0] + ' teams' : '');
   const final = bracket.find(row => /^grand final(s)?$/i.test(row.stage || ''));
   return (groups.length ? '<div class="stage-progress"><div><strong>Group stage</strong><span>' + groupLabel +
     '</span></div><a href="' + e(base + '/groups') + '">View standings</a></div>' : '') +
-    '<div class="stage-progress"><div><strong>' + title + '</strong><span>' + e(detail) +
-    '</span></div>' + (stages.length ? '<progress aria-label="' + title + ' finished" value="' + finished +
-    '" max="' + stages.length + '"></progress><a href="' + e(base + '/' + (bracket.length ? bracketKey : 'matches')) +
-    '">' + (bracket.length ? 'View bracket' : 'View matches') + '</a>' : '') + '</div>' +
+    (total ? '<div class="stage-progress"><div><strong>' + title + '</strong><span>' + e(detail) +
+    '</span></div><progress aria-label="' + title + ' finished" value="' + finished +
+    '" max="' + total + '"></progress><a href="' + e(base + '/' + (size ? bracketKey : 'matches')) +
+    '">' + (size ? 'View bracket' : 'View matches') + '</a></div>' : '') +
     (final?.href ? '<div class="stage-progress"><div><strong>Grand final</strong><span>' +
       e([final.teamA, final.teamB].join(' vs. ')) + '</span></div><a href="' + e(final.href) + '">Match details</a></div>' : '');
 }
@@ -269,7 +271,7 @@ function groupTables(id, groups, teams, urlFor = (t) => teamLink(id, t)) {
   return `<div class="group-tables">${groups
     .map(
       (g) =>
-        `<section><h3>${e(g.label)}</h3><div class="table-wrap"><table><thead><tr><th>#</th><th>Team</th><th title="Series wins">W</th><th title="Series draws">D</th><th title="Series losses">L</th><th>Games</th></tr></thead><tbody>${(
+        `<section><h3>${e(g.label)}</h3>${g.updated ? '<p class="section-source">Provisional standings including newly reported series.</p>' : ''}<div class="table-wrap"><table><thead><tr><th>#</th><th>Team</th><th title="Series wins">W</th><th title="Series draws">D</th><th title="Series losses">L</th><th>Games</th></tr></thead><tbody>${(
           g.standings || []
         )
           .map((r) => {
@@ -458,9 +460,9 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
   const base = Number(id) === 10749 ? '#event/overview' : '#league/' + id + '/overview';
   const menu = [['overview', 'Overview']];
   if (matchRows.length || archivedTicker) menu.push(['matches', 'Matches']);
+  if (groups.length) menu.push(['groups', 'Groups']);
   if (sources.some((s) => s.id === 'playoffs')) menu.push(['playoffs', 'Bracket']);
   if (item.teams.length) menu.push(['teams', 'Teams & rosters']);
-  if (groups.length) menu.push(['groups', 'Groups']);
   if (item.prizes?.length) menu.push(['prizes', 'Prize money']);
   if (item.qualifiers?.length) menu.push(['qualifiers', 'Qualifiers']);
   if (item.vods?.length || item.streams?.length) menu.push(['media', [item.streams?.length && 'Streams', item.vods?.length && 'VODs'].filter(Boolean).join(' & ')]);
@@ -470,7 +472,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
     (selected === 'qualifiers' && key.startsWith('qualifier-')) ||
     (selected === 'media' && ['vods', 'streams'].includes(key));
   const pages = [...sources];
-  for (const [key, label] of [['matches', 'Matches'], ['streams', 'Streams'], ['vods', 'VODs']])
+  for (const [key, label] of [['matches', 'Matches'], ['groups', 'Group stage'], ['streams', 'Streams'], ['vods', 'VODs']])
     if (!pages.some(page => page.id === key)) pages.push({ id:key, label });
   for (const { id: key, label } of pages.filter((s) => visible(s.id))) {
     let content = '';
@@ -504,7 +506,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
         `<section class="coverage-section" data-section="${e(key)}">${key === 'vods' ? '<h2 class="sr-only">VODs</h2>' : sect(key === 'teams' ? 'Teams & rosters' : label)}${content}</section>`
       );
   }
-  const progress = selected === 'overview' && matchRows.length ? stageProgress(matchRows, base, 'playoffs', groups) : '';
+  const progress = selected === 'overview' ? stageProgress(matchRows, base, 'playoffs', groups, item.bracketSize) : '';
   if (item.ticker?.length && [10749, 13256].includes(Number(id))) {
     matchRows = item.ticker.map((s) => {
       const [ta, tb] = s.teamIds;

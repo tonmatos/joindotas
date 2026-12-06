@@ -19,7 +19,6 @@ import {
   art,
   sect,
   stamp,
-  countdown,
   dateKey,
   empty,
   external,
@@ -28,7 +27,7 @@ import {
   crumb
 } from './core.js';
 
-import { crest, entryTeam, inPlay, inPlayScore, matchPane, matchResult, phaseHeading, schedulePane, scheduleRow, modeButtons, relatedMatches, scoreSwitch } from './match-list.js';
+import { crest, entryTeam, inPlay, inPlayScore, matchPane, matchResult, phaseHeading, schedulePane, scheduleRow, modeButtons, relatedMatches, scoreSwitch, startCountdown } from './match-list.js';
 import { rowTier, sameTournament, tierControl, matchesTier, tournamentRef } from './tiers.js';
 
 const fields = { from: 'From', to: 'To', team1: 'Team 1', team2: 'Team 2', coverage: 'Coverage', player: 'Player' };
@@ -301,14 +300,7 @@ function feedTime(row) {
   if (row.status === 'listed') return '<strong data-heartbeat="' + Number(row.lastUpdate) + '">' +
     (row.advanced ? 'Clock advanced' : 'Lobby listed') + '</strong>';
   if (inPlay(row)) return inPlayScore(row);
-  if (row.status === 'upcoming')
-    return (
-      '<strong class="upcoming" data-due="' +
-      Number(row.time || 0) +
-      '">' +
-      e(countdown(row.time)) +
-      '</strong>'
-    );
+  if (row.status === 'upcoming') return '<strong class="upcoming">' + startCountdown(row.time) + '</strong>';
   return '<strong>' + e(state.scores ? matchResult(row) || 'Finished' : 'vs.') + '</strong>';
 }
 function liveScorecard(row) {
@@ -512,7 +504,7 @@ function calendarSlots(rows) {
   }
   return `<details class="calendar-slots"><summary>Awaiting opponents · ${rows.length} scheduled ${rows.length === 1 ? 'slot' : 'slots'}</summary>` +
     [...slots.values()].map(({ref,team,time,stage,count}) =>
-      `<div><time>${e(stamp(time,'day'))} · ${e(stamp(time,'clock'))}</time><a href="${e(ref.href)}">${e([ref.name,stage,team].filter(Boolean).join(' · '))}</a><span>${count} ${count === 1 ? 'slot' : 'slots'}</span></div>`
+      `<div>${startCountdown(time)}<a href="${e(ref.href)}">${e([ref.name,stage,team].filter(Boolean).join(' · '))}</a><span>${count} ${count === 1 ? 'slot' : 'slots'}</span></div>`
     ).join('') + '</details>';
 }
 
@@ -707,10 +699,11 @@ export function fixtureView(id) {
   });
   const provider = {live:'live', listed:'lobbies', ongoing:'series', upcoming:'upcoming'}[r.status] ||
     (r.reportSeries ? 'reports' : 'recent');
-  const time = r.time ? stamp(r.time) : r.lastUpdate ? 'Updated ' + stamp(r.lastUpdate) : 'Start time unpublished';
+  const when = r.status === 'upcoming' ? '<span>' + e(r.stage || r.format || 'Upcoming') + '</span>' :
+    '<button class="subtle" data-settings>' + e(r.time ? stamp(r.time) : r.lastUpdate ? 'Updated ' + stamp(r.lastUpdate) : 'Start time unpublished') + '</button>';
   return crumb([['Matches','#matches'], [tournamentRef(r).name, leagueHref(r)], [r.stage || 'Match']]) +
     '<h1 class="sr-only">' + e(title) + '</h1><section class="match-head fixture-detail"><div class="match-when">' +
-    '<button class="subtle" data-settings>' + e(time) + '</button>' + (inPlay(r) || r.status === 'finished' ? scoreSwitch() : '') +
+    when + (inPlay(r) || r.status === 'finished' ? scoreSwitch() : '') +
     '</div><div class="score-head">' + sides.join('<div class="series-score">' + feedTime(r) + '<small>' +
       e(r.status === 'upcoming' ? 'until start' : r.format) + '</small></div>') + '</div></section>' +
     '<div class="detail-columns match-details"><div>' + picks + maps + lineup +

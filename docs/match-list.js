@@ -43,8 +43,8 @@ export function seriesResult(row) {
   return row.scoreText || (row.scoreA != null && row.scoreB != null ? row.scoreA + ' : ' + row.scoreB : '');
 }
 export function matchResult(row) {
-  const winner = ['A', 'B'].includes(row.winner) && row['team' + row.winner];
-  return seriesResult(row) || (winner ? winner + ' won' : '');
+  if (row.disputedWinner) return '';
+  return seriesResult(row) || (row.winner === 'A' ? '1 : 0' : row.winner === 'B' ? '0 : 1' : '');
 }
 export function playBadge(row) {
   const live = row.lastUpdate && navigator.onLine && Date.now() / 1000 - row.lastUpdate <= 300;
@@ -57,10 +57,8 @@ export function inPlayScore(row) {
   const score = state.scores && seriesResult(row);
   return `<strong class="in-play-score">${playBadge(row)}${score ? '<b>' + e(score).replace(' : ', ' <span>×</span> ') + '</b>' : ''}</strong>`;
 }
-export function relativeTime(time, now = Date.now() / 1000) {
-  if (!time) return 'TBA';
-  if (state.timeDisplay === 'absolute') return stamp(time);
-  return time - now >= 14 * 86400 ? dateKey(time) : countdown(time, now);
+export function startCountdown(time) {
+  return time ? `<time datetime="${new Date(time * 1000).toISOString()}" data-due="${Number(time)}">${e(countdown(time))}</time>` : 'TBA';
 }
 export function matchStatus(row, key) {
   if (inPlay(row)) return inPlayScore(row);
@@ -74,21 +72,21 @@ export function matchStatus(row, key) {
     return `<span class="live" ${row.historical ? '' : 'data-heartbeat="' + Number(row.lastUpdate) + '"'}>LIVE</span>`;
   if (row.status === 'finished' || row.status === 'defwin') {
     if (row.disputedWinner) return 'Result pending';
-    const displayValue = matchResult(row);
-    if (!displayValue) return 'Finished';
+    const result = matchResult(row);
+    if (!result) return 'Finished';
     const show = isRevealed(key);
-    const kind = row.status === 'defwin' ? 'Walkover score' : seriesResult(row) ? 'Series score' : 'Map winner';
+    const kind = row.status === 'defwin' ? 'Walkover score' : seriesResult(row) ? 'Series score' : 'Map result';
+    const displayValue = kind === 'Map result' ? result + ' · Map' : result;
     return `<button class="row-score" type="button" data-row-score="${e(key)}" data-value="${e(displayValue)}" aria-pressed="${show}" aria-description="${kind} for ${e(row.teamA)} vs. ${e(row.teamB)}" title="${kind}">${show ? e(displayValue) : 'Show result'}</button>`;
   }
   if (row.historical && row.status === 'upcoming') {
     if (!row.time) return 'TBA';
-    if (state.timeDisplay === 'absolute') return e(stamp(row.time));
     if (row.label) return e(row.label);
     const frozen = Date.parse(row.capturedAt || state.march.raw.capturedAt) / 1000;
-    return e(relativeTime(row.time, frozen));
+    return e(countdown(row.time, frozen));
   }
   if (row.status === 'tba' || row.status === 'unassigned') return 'TBA';
-  return `<time datetime="${row.time ? new Date(row.time * 1000).toISOString() : ''}" data-list-time="${Number(row.time || 0)}">${e(relativeTime(row.time))}</time>`;
+  return startCountdown(row.time);
 }
 function teamCell(row, side, href) {
   const t = entryTeam(row, side);
@@ -156,7 +154,7 @@ export function matchTable(rows, hrefFor, layout = 'list', showEvent = false) {
       rows
         .map((r) => {
           const url = hrefFor(r);
-          const context = [r.time && stamp(r.time), r.stage || r.format, r.disagreement && 'Sources disagree'].filter(Boolean).join(' · ');
+          const context = [r.status !== 'upcoming' && r.time && stamp(r.time), r.stage || r.format, r.disagreement && 'Sources disagree'].filter(Boolean).join(' · ');
           return `<article class="match-tile"${sourceLabel(r)}>${showEvent ? tournamentLink(r) : ''}${teamCell(r, 'A', url)}<div>${matchStatus(r, url)}</div>${teamCell(r, 'B', url)}<footer><small>${e(context)}</small>${detailsLink(r, url)}</footer></article>`;
         })
         .join('') +
@@ -164,7 +162,7 @@ export function matchTable(rows, hrefFor, layout = 'list', showEvent = false) {
     );
   function tableRow(r) {
     const href = hrefFor(r);
-    const title = [r.time ? stamp(r.time) : '', r.league].filter(Boolean).join(' · ');
+    const title = [r.status !== 'upcoming' && r.time && stamp(r.time), r.league].filter(Boolean).join(' · ');
     const value = matchStatus(r, href);
     const detail = r.archive && !showEvent
       ? [layout !== 'dated' && stamp(r.time, 'day'), stamp(r.time, 'clock'), r.stage].filter(Boolean).join(' · ')
@@ -200,7 +198,7 @@ export function relatedMatches(current, rows) {
     }
     if (!links.size) return '';
     return '<section class="related-matches"><h3>' + label + '</h3>' + list.filter(r => links.delete(r.href)).map(r =>
-      '<a href="' + e(r.href) + '"><small>' + e(stamp(r.time, r.status === 'upcoming' ? 'full' : 'date')) +
+      '<a href="' + e(r.href) + '"><small>' + (r.status === 'upcoming' ? startCountdown(r.time) : e(stamp(r.time, 'date'))) +
       '</small><strong>' + e(r.teamA) + ' <span>vs</span> ' + e(r.teamB) + '</strong>' +
       (r.league ? '<small>' + e(r.league) + '</small>' : '') + '</a>').join('') + '</section>';
   }
@@ -244,13 +242,10 @@ export function phaseHeading(key, label, count) {
   return `<h2 class="phase-heading">${icon(glyph)}${e(label)}<span>${count}</span></h2>`;
 }
 
-function clockLabel(row, compact) {
+function clockLabel(row) {
+  if (row.status === 'upcoming') return startCountdown(row.time);
   if (!row.time) return '';
-  const time = stamp(row.time, 'clock');
-  const until = row.status === 'upcoming' && state.timeDisplay !== 'absolute'
-    ? `<small data-due="${Number(row.time)}">${e(countdown(row.time))}</small>` : '';
-  const day = compact && (!until || row.time - Date.now()/1000 >= 86400) ? `<small>${e(stamp(row.time, 'day'))}</small>` : '';
-  return `<time datetime="${new Date(row.time*1000).toISOString()}" title="${e(stamp(row.time))}">${day}${e(time)}${day ? '' : until}</time>`;
+  return `<time datetime="${new Date(row.time*1000).toISOString()}" title="${e(stamp(row.time))}">${e(stamp(row.time, 'clock'))}</time>`;
 }
 
 function competition(row) {
@@ -260,9 +255,9 @@ function competition(row) {
 
 export function scheduleRow(r, href, compact = false, shared = false) {
   const upcoming = r.status === 'upcoming';
-  const middle = upcoming ? compact ? clockLabel(r, true) : '<span class="versus">vs</span>' : matchStatus(r, href);
+  const middle = upcoming && !compact ? '<span class="versus">vs</span>' : matchStatus(r, href);
   const matchup = teamCell(r, 'A', href) + '<div class="match-center">' + middle + '</div>' + teamCell(r, 'B', href);
-  const context = compact ? '' : `<div class="match-clock">${clockLabel(r, false)}${r.disagreement ? '<small>Sources disagree</small>' : ''}</div>${shared ? '' : competition(r)}`;
+  const context = compact ? '' : `<div class="match-clock">${clockLabel(r)}${r.disagreement ? '<small>Sources disagree</small>' : ''}</div>${shared ? '' : competition(r)}`;
   return `<article class="match-row schedule-row"${sourceLabel(r)} data-match-id="${e(r.id)}">${context}${matchup}${detailsLink(r, href)}</article>`;
 }
 
