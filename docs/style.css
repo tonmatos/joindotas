@@ -931,6 +931,7 @@ td {
   stroke: var(--red);
   visibility: visible;
 }
+.bracket-card.selected { outline: 2px solid var(--red); }
 .bracket-card {
   position: absolute;
   width: var(--card-width);
@@ -2115,7 +2116,7 @@ dialog[open]:has(#global-search) {
   padding: 20px;
 }
 .prize-table th,
-.group-tables th,
+.group-tables thead th,
 .cover-list th {
   color: var(--gold);
   font: 600 10px/12px var(--heading);
@@ -2139,7 +2140,7 @@ dialog[open]:has(#global-search) {
   color: #bdbdbd;
 }
 .prize-table tr:nth-child(even) td,
-.group-tables tr:nth-child(even) td {
+.group-tables tr:nth-child(even) :is(td, th) {
   background: var(--black);
 }
 .prize-table .mark {
@@ -2179,13 +2180,22 @@ dialog[open]:has(#global-search) {
 }
 .group-tables {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 288px), 1fr));
   gap: 20px;
 }
-.group-tables h3 {
+.group-tables :is(h3, h4) {
   font: 600 16px/20px var(--heading);
   margin: 0 0 10px;
 }
+.group-phase { margin: 20px 0 8px; font: 600 16px/22px var(--heading); color: var(--gold); }
+.group-phase:first-child, .section-title + .group-phase { margin-top: 0; }
+.stage-format { color: var(--gold); margin: 0 0 10px; font-size: 14px; }
+.group-tables > section { min-width: 0; }
+.group-tables tr > :not(:nth-child(2)) { text-align: center; white-space: nowrap; }
+.group-tables tr > :nth-child(2) { text-align: left; width: 58%; }
+.group-tables tbody th { font: 500 13px/1.3 var(--body); background: var(--panel); }
+.group-tables tbody tr:hover :is(td,th) { background: #2a2c32; }
+.group-tables tbody { font-variant-numeric: tabular-nums; }
 .group-tables .team-link {
   gap: 5px;
 }
@@ -2260,7 +2270,6 @@ dialog[open]:has(#global-search) {
 .bracket-shell {
   position: relative;
   background: var(--black);
-  padding: 20px 0 0;
 }
 .bracket-scroll {
   padding: 10px 20px;
@@ -2311,14 +2320,31 @@ dialog[open]:has(#global-search) {
   outline-offset: 1px;
 }
 .bracket-card b { font: 14px/1.2 var(--body); min-width: 0; overflow-wrap: anywhere; }
-.grid-commands {
+.bracket-card:has(.draw-ref) { padding-left: 29px; }
+.draw-ref {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 2;
+  inset: 0 auto 0 0;
+  width: 29px;
+  display: grid;
+  place-items: center;
+  background: #292b31;
+  color: var(--gold);
+  font: 600 11px var(--heading);
+}
+.draw-ref ~ span .mark-space { display: none; }
+.draw-ref ~ span b { font-size: 13px; }
+.grid-commands {
   display: flex;
-  background: var(--panel);
-  border: 1px solid var(--rule);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--rule);
+}
+.grid-commands .score-switch { margin-right: auto; }
+.grid-commands select { max-width: 100%; width: 172px; margin-right: 8px; padding: 6px; font-size: 13px; }
+@media (max-width: 540px) {
+  .grid-commands select { order: 1; width: 100%; margin: 4px 0; }
 }
 .grid-commands button,
 .bracket-bottom button {
@@ -2331,6 +2357,8 @@ dialog[open]:has(#global-search) {
   align-items: center;
 }
 .round-label {
+  width: var(--card-width);
+  scroll-margin-top: 94px;
   text-align: center;
   color: #ccc;
   font: 14px/20px var(--body);
@@ -3065,6 +3093,15 @@ dialog[open]:has(#global-search) {
 .overview .event-summary { grid-area: summary; }
 .overview .event-content { grid-area: content; }
 .event-hub.overview > aside { grid-area: ticker; }
+/* The tables sit alongside the ticker. A draw needs the full page width. */
+.overview .event-content:has(> .coverage-section) { display: contents; }
+.overview .event-content > .coverage-section { min-width: 0; margin-top: 0; }
+.overview .event-content > [data-section="groups"] { grid-area: content; }
+.overview .event-content > :is([data-section="playoffs"], [data-section="bracket"], .participants) { grid-column: 1 / -1; }
+.event-hub.overview:has([data-section="playoffs"], [data-section="bracket"]):not(:has([data-section="groups"])) {
+  grid-template-areas: 'summary ticker';
+  grid-template-rows: auto;
+}
 .event-tier {
   color: var(--gold);
   font: 600 11px/15px var(--heading);
@@ -3361,6 +3398,9 @@ dialog[open]:has(#global-search) {
   .event-hub, .event-hub.overview { display: flex; flex-direction: column; gap: 16px; }
   .event-hub > * { width: 100%; }
   .event-hub.overview .hub-ticker tr:nth-child(n+5 of .match-row) { display: none; }
+  .overview:has(.event-content > .coverage-section) > aside { order: 1; }
+  .overview .event-content > .participants { order: 2; }
+  .overview .event-content > .coverage-section { width: 100%; }
   .event-heading:has(.coverage-art img:not([hidden])) { grid-template-columns: minmax(0, 1fr) 28%; }
   .event-heading > div:first-child { padding: 16px; }
   .event-heading .coverage-art { min-height: 86px; }
@@ -3403,8 +3443,8 @@ dialog[open]:has(#global-search) {
   .related-event .facts { grid-template-columns: minmax(0,1fr); }
 }
 @media (min-width: 991px) {
-  .event-hub:has([data-section="playoffs"], [data-section="bracket"]) { grid-template-columns: minmax(0, 1fr); }
-  .event-hub:has([data-section="playoffs"], [data-section="bracket"]) > aside { grid-area: auto; }
+  .event-hub:not(.overview):has([data-section="playoffs"], [data-section="bracket"]) { grid-template-columns: minmax(0, 1fr); }
+  .event-hub:not(.overview):has([data-section="playoffs"], [data-section="bracket"]) > aside { grid-area: auto; }
   .coverage-tiles .coverage-tile:only-child { grid-template-columns: 32% minmax(0, 1fr); }
 }
 @media (max-width: 660px) {

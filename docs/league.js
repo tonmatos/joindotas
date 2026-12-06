@@ -56,9 +56,13 @@ export const eventDetails = {
     prizePool:550000, url:'https://blast.tv/dota/news/blast-slam-2027-news' },
   20635: { name:'DreamLeague Season 30', startDate:'2026-12-02', endDate:'2026-12-13', host:'ESL', prizePool:562500,
     clubRewards:187500, teamCount:24, schedule:[{name:'Swiss Stage', dates:'2–7 December'}, {name:'Playoffs', dates:'8–13 December'}],
+    groupFormat:'6 Swiss rounds · Best of 3 · Top 8 advance to the playoffs',
     format:'Swiss stage · Double-elimination playoffs',
     url:'https://pro.eslgaming.com/dreamleague/' },
   20486: { startDate:'2026-11-07', endDate:'2026-11-18', host:'BASED Esports', location:'Online · Europe', format:'Play-in and main event',
+    // Published final order after tiebreaks. Valve groups equal W/L records together.
+    poolOrder:{3:[10282069,10331415,10283258,55,10322861], 4:[10291652,2576071,10242397,10020555,10149530],
+      12:[10331884,7119388,10182357]},
     prizePool:200000, url:'https://liquipedia.net/dota2/1win_Essence/3' },
   20395: { host:'FISSURE', startDate: '2026-10-22', endDate: '2026-11-01', prizePool: 250000,
     url: 'https://fissure.pro/news/pari-universe-by-fissure-kicks-off-this-october' },
@@ -227,9 +231,11 @@ function roundLabels(nodes, type) {
 // and tied ranks, but compute both columns from completed series in this group.
 export function leagueGroups(league) {
   const groups = [];
-  for (const stage of league.stages || []) {
-    if (!['Round robin','Swiss','GSL group'].includes(stage.type)) continue;
+  const stages = (league.stages || []).filter(s => ['Round robin','Swiss','GSL group'].includes(s.type));
+  for (const stage of stages) {
     const matches = league.series.filter(s => s.stageId === stage.id);
+    // A parent can list the whole field in addition to the actual pools.
+    if (!matches.length && stages.some(s => s.parentId === stage.id && !s.tiebreaker)) continue;
     const table = new Map((stage.standings || []).map(r => [r.teamId, { ...r }]));
     for (const s of matches) {
       for (const teamId of [s.teamA, s.teamB]) if (teamId && !table.has(teamId)) table.set(teamId, { teamId });
@@ -248,7 +254,9 @@ export function leagueGroups(league) {
       }
       if (s.scoreMaps) updated = true;
     }
-    const standings = [...table.values()];
+    const order = league.poolOrder?.[stage.id];
+    const finalOrder = order && order.length === table.size && order.every(id => table.has(id));
+    const standings = finalOrder ? order.map((id,i) => ({ ...table.get(id), rank:i+1 })) : [...table.values()];
     const swiss = stage.type === 'Swiss' || /^Swiss\b/i.test(stage.name);
     if (updated && swiss) {
       standings.sort((a,b) => b.wins - a.wins || a.losses - b.losses);
@@ -259,11 +267,12 @@ export function leagueGroups(league) {
         prior = row;
       }
     }
-    const parent = league.stages.find(s => s.id === stage.parentId);
-    const label = stage.tiebreaker ? (parent?.name || stage.name) + ' · Tiebreaker' :
-      league.stages.some(s => s !== stage && s.name === stage.name && s.phase !== stage.phase)
-        ? stage.phase + ' · ' + stage.name : stage.name;
-    groups.push({ label:label === 'Swiss' ? 'Swiss stage' : label, standings, updated, tiebreaker:stage.tiebreaker });
+    const pool = stage.tiebreaker ? stages.find(s => s.id === stage.parentId) || stage : stage;
+    const parent = league.stages.find(s => s.id === pool.parentId);
+    const phase = league.id === 20486 && pool.phase === 'Group stage' ? 'Play-in' : parent?.name || pool.phase;
+    const label = pool.name === 'Swiss' ? 'Swiss stage' : pool.name.replace(/^Group С$/, 'Group C');
+    groups.push({ phase, phaseId:pool.parentId, label:label + (stage.tiebreaker ? ' · Tiebreaker' : ''),
+      standings, updated, tiebreaker:stage.tiebreaker });
   }
   return groups;
 }
@@ -483,6 +492,18 @@ export function reconcileSeriesGames(league, games, live = [], event = knownCata
         asOf >= now - 86400 && asOf <= now + 60 && validSeriesScore(node.scoreA,node.scoreB,node.bestOf))
       recentScores.set(key, { a:node.scoreA, b:node.scoreB, asOf, source:node.scoreSource || league.source,
         seriesId:node.seriesId, reportSeries:node.reportSeries, maps:node.scoreMaps });
+  }
+  // A six-team draw can retain eight-team template links through byes, or
+  // reseed lower opponents (BLAST VIII/IX). Follow the actual first lower
+  // match of the losing team, never a forecast or a different stage.
+  const lower = series.filter(s => s.bracket === 'Lower' && s.startTime && s.teamA && s.teamB)
+    .sort((a,b) => a.startTime - b.startTime);
+  for (const s of series) {
+    if (s.bracket !== 'Upper' || !s.nextLoser || !s.startTime || s.status !== 'finished' || !s.winnerId) continue;
+    const loser = s.winnerId === s.teamA ? s.teamB : s.teamA;
+    const next = lower.find(n => n.stageId === s.stageId && n.startTime > s.startTime &&
+      (n.teamA === loser || n.teamB === loser));
+    if (next) s.nextLoser = next.id;
   }
   // Valve preallocates every possible pairing for Swiss stages. A pair of
   // team IDs alone does not mean the draw has assigned them a match.

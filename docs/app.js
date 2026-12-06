@@ -816,7 +816,7 @@ function bindInteractions() {
         const zoom = hit.hasAttribute('data-zoom')
           ? Math.min(2, Math.max(0.2, (Number(board.style.zoom) || 1) + Number(hit.dataset.zoom) * 0.15))
           : fit
-            ? Math.min(1, (viewport.clientWidth - 20) / parseFloat(board.style.width))
+            ? Math.min(1, (viewport.clientWidth - 2 * parseFloat(getComputedStyle(viewport).paddingLeft)) / parseFloat(board.style.width))
             : 1;
         board.style.zoom = zoom;
         const btn = $('[data-bracket-fit]', shell);
@@ -850,6 +850,11 @@ function bindInteractions() {
   });
   document.addEventListener('change', (ev) => {
     const el = ev.target;
+    if (el.hasAttribute('data-bracket-round')) {
+      const label = el.closest('.bracket-shell').querySelectorAll('.round-label')[el.selectedIndex - 1];
+      label?.scrollIntoView({ block:'start', inline:'center' });
+      el.selectedIndex = 0;
+    }
     if (el.id === 'zone-picker') {
       state.zone = el.value;
       writePref('zone', el.value);
@@ -862,15 +867,24 @@ function bindInteractions() {
     }
     if (el.id === 'directory-category') updateDirectory(parts()[0], 'category', el.value);
   });
+  // Keyboard focus can scroll a different card under a stationary pointer.
+  // Change the highlighted path only on intentional movement or focus.
+  let highlighted;
   const highlight = (ev) => {
-    const node = ev.target.closest?.('[data-node]');
+    const node = ev.target.closest?.('.bracket-card');
+    if (node === highlighted) return;
+    highlighted = node;
     for (const edge of document.querySelectorAll('.bracket-board .selected'))
       edge.classList.remove('selected');
-    if (node)
-      for (const edge of document.querySelectorAll('[data-edge="' + CSS.escape(node.dataset.node) + '"]'))
+    if (node) {
+      const board = node.closest('.bracket-board');
+      for (const edge of board.querySelectorAll('[data-edge="' + CSS.escape(node.dataset.node) + '"]')) {
         edge.classList.add('selected');
+        board.querySelector('[data-node="' + CSS.escape(edge.dataset.to) + '"]')?.classList.add('selected');
+      }
+    }
   };
-  for (const event of ['pointerover', 'focusin']) document.addEventListener(event, highlight);
+  for (const event of ['pointermove', 'focusin']) document.addEventListener(event, highlight);
   document.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape' || ev.isComposing || panel.open || !$('#top-nav').classList.contains('open')) return;
     $('#top-nav').classList.remove('open');
