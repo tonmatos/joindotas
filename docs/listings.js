@@ -523,8 +523,11 @@ function historicalEvent(c, requested = 'overview') {
       /(?:upper|lower)[- ]bracket|final|playoff|play-off|decider|knockout/i.test(r.stage || '') &&
       !/playday/i.test(r.stage)
   );
+  // This capture contains selected matches, not complete pools or tie-break rules.
+  const groups = rows.filter(r => /^group\s*stage$/i.test(r.stage));
   const menu = [['overview', 'Overview']];
   if (rows.length) menu.push(['matches', 'Matches']);
+  if (groups.length) menu.push(['groups', 'Groups']);
   if (playoffs.length) menu.push(['bracket', 'Bracket']);
   if (teams.length) menu.push(['teams', 'Teams & rosters']);
   if (d.prizes?.length) menu.push(['prizes', 'Prize money']);
@@ -542,7 +545,13 @@ function historicalEvent(c, requested = 'overview') {
   };
   const cards = ['teams', 'overview'].includes(selected) ? participantGrid(teams.map(historicClubTile).join('')) : '';
   let section = '';
-  if (selected === 'overview' || selected === 'teams') section = cards;
+  if (['overview','groups'].includes(selected) && groups.length)
+    section += '<section class="coverage-section" data-section="groups">' + sect('Recorded group matches') +
+      scoreSwitch() + matchTable(groups, r => r.href || historyHref(r)) + '</section>';
+  if (['overview','bracket'].includes(selected) && playoffs.length)
+    section += '<section class="coverage-section" data-section="bracket">' + sect('Recorded playoff rounds') +
+      scoreSwitch() + historicBracket(playoffs) + '</section>';
+  section += cards;
   if (selected === 'matches') {
     const stages = new Map();
     for (const r of rows) {
@@ -554,7 +563,6 @@ function historicalEvent(c, requested = 'overview') {
       .map(([stage, rs]) => sect(stage) + matchTable(rs, (r) => r.href || historyHref(r)))
       .join('');
   }
-  if (selected === 'bracket') section = sect('Recorded playoff rounds') + scoreSwitch() + historicBracket(playoffs);
   if (selected === 'prizes')
     section =
       sect('Prize money') +
@@ -567,7 +575,7 @@ function historicalEvent(c, requested = 'overview') {
   return (
     crumb([['March 2022 tournaments', '#coverages/2022'], [c.name]]) +
     eventLayout({item:h, tier:tierFor({coverageId:c.id, name:c.name}), count:teams.length && teams.length + ' recorded teams',
-      base, selected, menu, body:`<section data-section="${e(selected)}">${section}</section>`,
+      base, selected, menu, body:section,
       progress:selected === 'overview' && rows.length ? stageProgress(rows.map(r => ({ ...r, bracket: playoffs.includes(r) })), base, 'bracket') : '',
       aside:selected === 'matches' ? coverageHead(h, false) : `<div class="widget hub-ticker"><div class="ticker-head"><h2>Matches</h2>${rows.length ? scoreSwitch() : ''}</div>${rows.length ? matchTable(rows, r => r.href || historyHref(r), 'preview') + '<a class="show-all" href="' + base + '/matches">Show tournament matches</a>' : empty('No match records in this capture.')}</div>`,
       source:`<p class="section-source">${external(c.archiveUrl || externalHistory(c.url, d.capturedAt), 'Original joinDOTA event coverage')}</p>`})

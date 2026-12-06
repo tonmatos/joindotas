@@ -245,6 +245,43 @@ def check_countdowns(rows, count):
 
 
 def check_stages(page, visit):
+    # Repeated pool names belong to separate phases, not a merged standings table.
+    if (SITE/'data/published/league-20486.json').exists():
+        visit('?view=league/20486/overview', '.event-summary')
+        expect(page.locator('.group-phase')).to_have_text(['Play-in', 'Main event'])
+        expect(page.locator('.group-tables table')).to_have_count(6)
+        assert page.locator('.group-tables table').evaluate_all(
+            "ts => ts.map(t => [t.getAttribute('aria-label'), t.tBodies[0].rows.length])") == [
+                [phase + ' · Group ' + name, size] for phase, names, size in
+                [('Play-in', 'AB', 5), ('Main event', 'ABCD', 3)] for name in names]
+        expect(page.locator('.bracket-card')).to_have_count(14)
+    visit('events/13503/', '.event-summary')
+    expect(page.locator('.bracket-card')).to_have_count(14)
+    expect(page.locator('.group-tables, [data-section="groups"]')).to_have_count(0)
+    visit('events/20208/', '.event-summary')
+    expect(page.locator('.group-tables h3')).to_have_text(['Group A', 'Group B', 'Group C', 'Group D'])
+    expect(page.locator('.group-phase')).to_have_text(['Seeding matches', 'Last chance qualifier'])
+    expect(page.locator('.bracket-card')).to_have_count(10)
+    # The six-team event reseeded its lower opponents, bypassing empty ticket slots.
+    for start, target in [(25,36),(27,35),(29,35),(30,36)]:
+        expect(page.locator(f'path.drop[data-edge="{start}"]')).to_have_attribute('data-to',str(target))
+    page.mouse.move(230,370)
+    page.locator('.bracket-card[data-node="25"]').focus()
+    expect(page.locator('.bracket-card.selected[data-node="36"]')).to_have_count(1)
+    page.locator('.bracket-card[data-node="27"]').hover()
+    expect(page.locator('.bracket-card.selected[data-node="35"]')).to_have_count(1)
+    check_concealed(page)
+    page.locator('.grid-commands .score-switch').click()
+    expect(page.locator('.bracket-card .won')).to_have_count(10)
+    page.locator('.grid-commands .score-switch').click()
+    check_concealed(page)
+    page.set_viewport_size({'width': 390, 'height': 844})
+    jump = page.locator('[data-bracket-round]')
+    jump.select_option(label='Grand final')
+    expect(page.locator('.bracket-card[data-node="32"]')).to_be_in_viewport(ratio=0.98)
+    page.locator('[data-bracket-fit]').click()
+    assert page.locator('.bracket-scroll').evaluate('v => v.scrollWidth <= v.clientWidth + 1')
+    page.set_viewport_size({'width': 1440, 'height': 900})
     # No curated event overlay: use Valve's real standings and unseeded draw.
     ticket = SITE/'data/published/league-20635.json'
     if not ticket.exists():
@@ -255,12 +292,21 @@ def check_stages(page, visit):
     playoffs = next(g for g in stages if g['name'] == 'Playoffs')
     visit('?view=calendar/DreamLeague%20Season%2030', '.event-summary')
     summary = page.locator('.event-summary')
+    expect(page.locator('.overview .group-tables tbody tr')).to_have_count(len(swiss['team_standings']))
+    expect(page.locator('.overview .bracket-board')).to_contain_text('Grand final')
+    if not any(n['team_id_1'] or n['team_id_2'] for n in playoffs['nodes']):
+        expect(page.locator('.bracket-card[data-node="284"] b')).to_have_text(['Winner of U7', 'Winner of L6'])
+        expect(page.locator('.bracket-card[data-node="285"] b')).to_have_text(['Loser of U1', 'Loser of U2'])
     summary.get_by_role('link', name='View standings').click()
+    expect(page.locator('.bracket-board')).to_have_count(0)
     expect(page.locator('.group-tables h3')).to_have_text('Swiss stage')
     expect(page.locator('.group-tables tbody tr')).to_have_count(len(swiss['team_standings']))
     page.locator('.event-nav').get_by_role('link', name='Overview').click()
     summary.get_by_role('link', name='View bracket').click()
-    expect(page.locator('.bracket-card')).to_have_count(len(playoffs['nodes']))
+    expect(page.locator('.group-tables')).to_have_count(0)
+    ended = any(n['is_completed'] and not n['winning_node_id'] for n in playoffs['nodes'])
+    expect(page.locator('.bracket-card')).to_have_count(sum(
+        bool(n['team_id_1'] or n['team_id_2'] or not ended and not n['is_completed']) for n in playoffs['nodes']))
     expect(page.locator('.bracket-board')).to_contain_text('Grand final')
     check_concealed(page)
     page.locator('.event-nav').get_by_role('link', name='Matches', exact=True).click()
@@ -296,12 +342,25 @@ def check_tournaments(page, visit, cards):
             assert not invalid, (path, 'undersized crest or distorted fallback', invalid)
             marks += imgs.count()
         tabs = page.locator('.event-nav a:not([aria-current])').all_text_contents()
+        # Stage shortcuts are not a substitute for the tables and draw on Overview.
+        inline = {}
+        for label, key in [('Groups', 'groups'), ('Bracket', 'playoffs,bracket')]:
+            selector = ','.join(f'.event-content > [data-section="{k}"]' for k in key.split(','))
+            panel = page.locator(selector)
+            if label not in tabs:
+                expect(panel).to_have_count(0)
+                continue
+            expect(panel).to_be_visible()
+            inline[label] = (selector, panel.inner_text())
         for label in ['Overview', *tabs]:
             if label != 'Overview':
                 page.locator('.event-nav').get_by_role('link', name=label, exact=True).click()
                 expect(page.locator('.event-nav a[aria-current]')).to_have_text(label)
                 expect(page.locator('.event-heading h1')).to_have_text(title)
                 assert page.locator('.event-content').inner_text().strip(), (path, label, 'empty tab')
+                if label in inline:
+                    selector, expected = inline[label]
+                    expect(page.locator(selector)).to_have_text(expected, use_inner_text=True)
             check_concealed(page)
             # This fixed capture contains live, scheduled, finished and postponed series.
             if path == 'events/archive/28871/' and label in ('Overview', 'Matches'):

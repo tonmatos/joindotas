@@ -1,6 +1,6 @@
 # joindotas
 
-[Open the full site](https://joindotas.pages.dev/). Version 0.4.22, published edition for 2026-12-06 (America/Bogota).
+[Open the full site](https://joindotas.pages.dev/). Version 0.4.23, published edition for 2026-12-06 (America/Bogota).
 
 An independent, noncommercial reconstruction of joinDOTA’s 2019–2022 website. The original application powers the home page, matchticker, search, filters, tournament brackets, draft and scoreboard views, player and team profiles, hero directory and rankings. The [Archive](https://joindotas.pages.dev/archive/) holds the dated historical editions, separate from current news, matches and events. Live scores and completed results are hidden by default. It uses licensed editorial images and open fonts. [Credits](https://joindotas.pages.dev/credits/)
 
@@ -24,7 +24,7 @@ Open directories, hero pages, news and search pick up new published observations
 
 `docs` contains the public application. `python tools/refresh.py` updates its dated observations. `python tools/pages.py` builds the search entry pages and sitemap. `python tools/check.py` verifies the dataset, the individual page URLs and the recorded SHA-256 digests. The Pages workflow restores the last successful public observations before a refresh. A failed deployment leaves the last successful site available.
 
-Tournament overviews link to published group standings and playoff brackets even before playoff opponents are assigned. Standings distinguish series wins, draws and losses from individual games. Swiss updates ahead of the official draw are marked provisional. Unassigned playoff positions and possible Swiss pairings do not count as upcoming matches. Current team marks come from tournament organizers or the team registry. Historical coverage uses event-specific artwork where available. The site displays the team's initials when its image cannot be loaded.
+Tournament overviews show available standings and playoff draws directly, with dedicated Groups and Bracket views. Separate pools, play-ins, main-event groups and tiebreakers keep their own records. Standings distinguish series wins, draws and losses from individual games. Swiss updates ahead of the official draw are marked provisional. Unseeded draws show advancement paths, not confirmed fixtures. Partial archive captures show recorded rounds rather than invented standings. Current team marks come from tournament organizers or the team registry. Historical coverage uses event-specific artwork where available. The site displays the team's initials when its image cannot be loaded.
 
 The March 2022 listings and rosters load when a reader opens the relevant archive, a directory with edition choices or search. Supplementary drafts load only when a reader opens the match or a linked game. All 45 preserved March scoreboards have direct links. Original match sheets retain their game numbering and distinguish default wins from played maps. Where a separate earlier lobby is documented, its draft is labelled separately from the scored game's picks, bans and player statistics.
 

@@ -84,6 +84,13 @@ function unusedSlot(s, league) {
     n.stageId === s.stageId && n.bracket === 'Final' && n.status === 'finished');
 }
 function leagueBracket(d, nodes) {
+  const stages = [...new Set(nodes.map(s => s.stageId))];
+  if (stages.length > 1) return stages.map(id => {
+    const stage = d.stages.find(s => s.id === id);
+    const parent = d.stages.find(s => s.id === stage?.parentId);
+    const title = [parent?.name, stage?.name].filter(Boolean).join(' · ');
+    return '<h3 class="group-phase">' + e(title) + '</h3>' + leagueBracket(d, nodes.filter(s => s.stageId === id));
+  }).join('');
   const rounds = new Map();
   for (const s of nodes) {
     const k = s.bracket + '/' + s.roundLabel;
@@ -98,7 +105,7 @@ function leagueBracket(d, nodes) {
   }
   const rs = [...rounds.values()].sort((a, b) => b.distance - a.distance);
   const note = nodes.length && nodes.every(s => !s.teamA && !s.teamB)
-    ? '<p class="section-source">The playoff draw is published. Team assignments are still pending.</p>' : '';
+    ? '<p class="section-source">Provisional draw · Teams have not been seeded. U and L identify upper and lower bracket matches.</p>' : '';
   return note + bracket(
     nodes.map((s) => ({
       ...s,
@@ -194,6 +201,7 @@ function leagueSeries(d, s) {
 function leagueSource(d) {
   return '<p class="source-line">' + external(d.sourceUrl || d.url, d.source) + ' · ' +
     (d.state === 'snapshot' ? 'Saved record' : 'Checked') + ' ' + e(stamp(d.asOf)) + (d.series.length && d.note ? ' · ' + e(d.note) : '') +
+    (d.stageSource ? ' · ' + external(d.stageSource, 'Tournament format and draw') : '') +
     (d.organizerChecked ? ' · ' + external(d.url,'Organizer dates and venue') + ' · ' + e(stamp(d.organizerChecked)) : '') + '</p>';
 }
 export async function leagueView(id, mode = 'overview', sid) {
@@ -332,9 +340,11 @@ export async function leagueView(id, mode = 'overview', sid) {
       { id: 'teams', label: 'Teams' },
       ...(d.streams.length ? [{ id: 'streams', label: 'Streams' }] : [])
     ],
-    streams: d.streams,
-    groups: leagueGroups(d)
+    streams: d.streams
   };
+  if (!item.groups?.length) item.groups = leagueGroups(d);
+  if (!playoffs.length) item.sections = item.sections.filter(s => s.id !== 'playoffs');
+  item.groupFormat = d.groupFormat;
   if (retired) for (const group of item.groups) for (const row of group.standings)
     if (row.teamId === 10331415) row.teamId = 10331884;
   item.bracketSize = playoffs.length;

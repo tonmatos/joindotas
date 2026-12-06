@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { catalog } from '../docs/catalogs.js';
 import { coverageHead, eventImage, tournamentInfo } from '../docs/event-page.js';
@@ -25,6 +26,48 @@ test('group tables keep official tied ranks, count Bo2 draws and exclude the pla
   assert.equal(groups[0].label,'Group A');
   for (const team of groups[0].standings)
     assert.deepEqual([team.rank,team.wins,team.draws,team.losses,team.gameWins,team.gameLosses],[1,0,1,0,1,1]);
+});
+
+test('phase containers, repeated pool names and tiebreaks stay separate', () => {
+  const teams = [11,22].map(team_id => ({team_id,team_name:'Team '+team_id}));
+  const pool = (id, name, a, b) => ({
+    node_group_id:id, node_group_type:2, name, team_standings:teams,
+    nodes:[{node_id:id, node_type:2, team_id_1:11, team_id_2:22, is_completed:true, team_1_wins:a, team_2_wins:b}]
+  });
+  const data = {info:{league_id:82001}, node_groups:[
+    {node_group_id:1, node_group_type:2, name:'Play-in', team_standings:teams, node_groups:[
+      {...pool(2,'Group A',2,1),node_groups:[{...pool(3,'',0,2),is_tiebreaker:true}]}]},
+    {node_group_id:4, node_group_type:1, name:'Main event',node_groups:[pool(5,'Group A',1,2)]}
+  ]};
+  const groups = leagueGroups(normalizeLeague(data,82001,100));
+  assert.deepEqual(groups.map(g => [g.phase,g.label,g.standings[0].gameWins]), [
+    ['Play-in','Group A',2], ['Play-in','Group A · Tiebreaker',0], ['Main event','Group A',1]
+  ]);
+});
+
+test('archived draws route real winners and losers and omit unused group lobbies', () => {
+  for (const [id,count,edges] of [[10725,10,12],[13503,14,20]]) {
+    const league = JSON.parse(readFileSync(new URL('../docs/data/league-'+id+'.json',import.meta.url)));
+    const nodes = league.series.filter(s => s.bracket);
+    assert.equal(nodes.length,count);
+    let links = 0;
+    for (const s of nodes) {
+      const sides = s.scoreA > s.scoreB ? [s.teamA,s.teamB] : [s.teamB,s.teamA];
+      for (const [i,target] of [s.nextWinner,s.nextLoser].entries()) if (target) {
+        const next = nodes.find(n => n.id === target);
+        assert.ok(next.incoming.includes(s.id) && next.startTime > s.startTime);
+        assert.ok([next.teamA,next.teamB].includes(sides[i]));
+        links++;
+      }
+    }
+    assert.equal(links,edges);
+    const tables = leagueGroups(league);
+    assert.equal(tables.length, id === 10725 ? 2 : 0);
+    for (const g of tables) for (const r of g.standings) {
+      assert.equal(r.wins+r.draws+r.losses,5);
+      assert.equal(r.gameWins+r.gameLosses,10);
+    }
+  }
 });
 
 test('season aliases have to identify one edition, not a qualifier or another year', () => {
