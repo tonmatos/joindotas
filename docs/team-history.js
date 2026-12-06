@@ -2,7 +2,7 @@ import { state, e, sect, stamp, empty, external, tName } from './core.js';
 import { additionalLobbyRecords } from './league.js';
 import { eventPlayer } from './rosters.js';
 import { resultMaps } from './feeds.js';
-import { seriesResult } from './match-list.js';
+import { matchResult } from './match-list.js';
 
 const leagues = new Map();
 export const knownLeague = id => leagues.get(Number(id));
@@ -44,7 +44,7 @@ export function leagueRow(d, s) {
   return {
     id: d.id + '-' + s.id, matchId,
     href: matchId ? '#game/' + matchId + '/' + d.id : '#league/' + d.id + '/series/' + encodeURIComponent(s.id),
-    winner: matchId ? winner : null,
+    winner: matchId ? winner : null, disputedWinner: s.disputedWinner,
     time: s.startTime || s.scheduledTime, league: d.name, leagueId: d.id,
     teamAId: s.teamA, teamBId: s.teamB,
     teamA: a?.name || s.teamAName || (matchId ? 'Radiant' : 'TBD'),
@@ -96,8 +96,7 @@ function historyRows(archived) {
 }
 function historyList(rows) {
   return '<ul class="meeting-list">' + rows.slice(0, 5).map(r => {
-    const mapResult = r.winner === 'A' ? '1 : 0' : r.winner === 'B' ? '0 : 1' : '';
-    const label = state.scores && (seriesResult(r) || mapResult) || 'vs.';
+    const label = state.scores && matchResult(r) || 'vs.';
     return '<li><a href="' + e(r.href) + '"><time datetime="' + new Date(r.time * 1000).toISOString() +
       '">' + e(stamp(r.time, 'date')) + '</time><span><strong>' + e(r.teamA) + ' <b>' + e(label) +
       '</b> ' + e(r.teamB) + '</strong><small>' + e([r.league, r.stage].filter(Boolean).join(' · ')) +

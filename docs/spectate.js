@@ -40,7 +40,7 @@ export async function reportedResults() {
       } catch { /* Keep the provider's game link when the Steam map ID is unpublished. */ }
     }
     return {
-      id: 'report-' + g.id, matchId, reportSeries: series, time, teamA, teamB,
+      id: 'report-' + g.id, matchId, reportSeries: series, seriesType:g.seriesType, time, teamA, teamB,
       league: g.tournament, leagueId:knownTournament({ league:g.tournament })?.id || null,
       stage: name(g.bracketRound), format: 'Game', status: 'finished', url: seriesURL(series),
       winner: g.winnerName === teamA ? 'A' : g.winnerName === teamB ? 'B' : null,

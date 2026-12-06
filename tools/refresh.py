@@ -344,7 +344,7 @@ def main():
             if type(g.get('match_id')) is not int or type(g.get('radiant_win')) is not bool or not 0<(g.get('start_time') or 0)<=NOW:
                 continue
             mid=g['match_id']
-            fresh[mid]={'id':'od-'+str(mid),'matchId':mid,'seriesId':g.get('series_id') or None,'time':g['start_time'],
+            fresh[mid]={'id':'od-'+str(mid),'matchId':mid,'seriesId':g.get('series_id') or None,'seriesType':g.get('series_type'),'time':g['start_time'],
                 'teamA':g.get('radiant_name') or 'Radiant','teamB':g.get('dire_name') or 'Dire','teamAId':g.get('radiant_team_id') or None,
                 'teamBId':g.get('dire_team_id') or None,'league':g.get('league_name') or 'League game','leagueId':g.get('leagueid') or None,
                 'scoreA':g.get('radiant_score'),'scoreB':g.get('dire_score'),'scoreType':'kills','winner':'A' if g['radiant_win'] else 'B',

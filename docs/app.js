@@ -39,10 +39,10 @@ import { leagueView, remoteGameView, fillSeriesGames, calendarView, currentPlaye
 
 import { archiveTournaments, archiveView, homeEvents, coveragesView, coverageResults, coverageFilter, loadMarchArchive, historyView } from './listings.js';
 import { openQualifierGrid, qualifierForMap } from './event-page.js';
-import { relativeTime, setRevealed, resetRevealed } from './match-list.js';
+import { setRevealed, resetRevealed } from './match-list.js';
 import { isPastLeague, rememberLeague } from './team-history.js';
 import { historyLeagueIds, loadLeague, readRelay, reconcileSeriesGames } from './league.js';
-import { loadTiers, toggleTier, tierFor } from './tiers.js';
+import { loadTiers, toggleTier, tierFor, tournamentRef } from './tiers.js';
 import { discoverMissingImage, loadTeamMarks, refreshFeedMarks } from './marks.js';
 import { replaceMissingImage, retryImages } from './public-media.js';
 import { bindRoutes, currentRoute, setPageMetadata } from './navigation.js';
@@ -267,9 +267,11 @@ async function render({ navigate = false } = {}) {
       case 'history':
         html = await historyView(a, b, c);
         break;
-      case 'calendar':
-        html = calendarView(a, b);
+      case 'calendar': {
+        const { leagueId } = tournamentRef({name:a});
+        html = leagueId ? await leagueView(leagueId, b || 'overview', c) : calendarView(a, b);
         break;
+      }
       case 'league':
         if (Number(a) === state.tour.leagueId && b !== 'series') {
           if (b === 'team') html = await historicalProfile('team',c);
@@ -423,7 +425,7 @@ function settingsPanel() {
             '</option>'
         )
         .join('') +
-      `</select></label><label>Match list times<select id="time-display"><option value="relative" ${state.timeDisplay === 'relative' ? 'selected' : ''}>Countdown</option><option value="absolute" ${state.timeDisplay === 'absolute' ? 'selected' : ''}>Local date and time</option></select></label><p class="source-line">Match times and calendar dates use this timezone.</p><button class="btn" data-scores>` +
+      '</select></label><p class="source-line">Calendar dates and past match times use this timezone. Upcoming matches show a countdown.</p><button class="btn" data-scores>' +
       (state.scores ? 'Hide scores' : 'Show scores') +
       '</button>'
   );
@@ -553,8 +555,9 @@ async function refresh(connectionChanged = false) {
       .map((event) => event.leagueId);
     const maps = resultMaps(feeds);
     const active = [
-      ...feeds.upcoming.matches, ...feeds.live.matches, ...feeds.series.matches,
-      ...maps.filter((r) => [1, 2, 3].includes(tierFor({ leagueId: r.leagueId, name: r.league })?.tier))
+      ...(feeds.upcoming.events || []), ...feeds.upcoming.matches, ...feeds.live.matches, ...feeds.series.matches,
+      ...maps.filter(r => r.seriesId && [1,2].includes(r.seriesType) ||
+        [1, 2, 3].includes(tierFor({ leagueId: r.leagueId, name: r.league })?.tier))
     ];
     const leagueIds = new Set([...discovered, ...covered, ...active.map((r) => r.leagueId).filter(Boolean)]);
     expireLeagueChecks(navigator.onLine ? leagueIds : new Set());
@@ -589,8 +592,6 @@ function tick() {
     }
   }
   if ($('#header-clock')) $('#header-clock').textContent = stamp(Date.now() / 1000, 'zoned');
-  for (const el of document.querySelectorAll('[data-list-time]'))
-    el.textContent = relativeTime(Number(el.dataset.listTime));
   for (const el of document.querySelectorAll('[data-due]'))
     el.textContent = countdown(Number(el.dataset.due));
 }
@@ -849,11 +850,6 @@ function bindInteractions() {
   });
   document.addEventListener('change', (ev) => {
     const el = ev.target;
-    if (el.id === 'time-display') {
-      state.timeDisplay = el.value;
-      writePref('time-display', el.value);
-      render();
-    }
     if (el.id === 'zone-picker') {
       state.zone = el.value;
       writePref('zone', el.value);

@@ -10,7 +10,7 @@ import {
   stamp,
   external
 } from './core.js';
-import { entryTeam, crest, inPlay, matchTable, modeButtons, scoreSwitch, relatedMatches } from './match-list.js';
+import { entryTeam, crest, inPlay, matchStatus, matchTable, modeButtons, scoreSwitch, relatedMatches } from './match-list.js';
 import { recentMeetings, editionCutoff, isPastLeague, listedLeagues, rosterMoves } from './team-history.js';
 import { mainEventLink, eventDates, eventExtra, eventLayout, coverageHead, tournamentInfo, tournamentBanner, tournamentCard, stageProgress, participantGrid } from './event-page.js';
 import { marchArtwork } from './public-media.js';
@@ -614,6 +614,9 @@ export async function historyView(type, id, section) {
     ? '<p class="section-source">The match sheet lists ' + e(day) + ' UTC. The archived event directory lists ' +
       e(c.startDate) + ' – ' + e(c.endDate) + '.</p>' : '';
   const result = m.detail.score || m.scoreText;
+  const upcoming = !result && m.status === 'upcoming';
+  const when = upcoming ? 'Scheduled at capture' : m.time ? stamp(m.time) : 'March 2022 archive';
+  const status = upcoming ? matchStatus(m) : e(result ? (state.scores ? result : 'Show Results') : m.label || m.status);
   const side = (t, key) => {
     const id = m['team' + key + 'Id'],
       css = 'side-head' + (key === 'B' ? ' right' : '');
@@ -624,6 +627,6 @@ export async function historyView(type, id, section) {
   };
   return (
     crumb([['Matches', '#matches/2022'], ...(c ? [[c.name, historyCoverage(c.id)]] : []), [title]]) +
-    `<h1 class="sr-only">${e(title)}</h1><section class="match-head"><div class="match-when"><button class="subtle" data-settings>${e(m.time ? stamp(m.time) : 'March 2022 archive')}</button><span>${e(m.stage || m.league)}</span></div><div class="score-head">${side(a, 'A')}<button class="series-score concealed" data-scores><strong>${e(result ? (state.scores ? result : 'Show Results') : m.label || m.status)}</strong><small>${e(m.format)}</small></button>${side(b, 'B')}</div></section><div class="detail-columns match-details"><div>${rosters}${dateNote}${recentMeetings({ team: m.teamAId, opponent: m.teamBId || null, before: m.time, archived: true, href: historyHref(m) })}${drafts}<p class="section-source">${external(m.source, 'Original joinDOTA match record')}${m.detail.capturedAt ? ' · Match page preserved ' + e(m.detail.capturedAt.slice(0, 10)) : ''}</p></div>${archiveMatchContext(m)}</div>`
+    `<h1 class="sr-only">${e(title)}</h1><section class="match-head"><div class="match-when"><button class="subtle" data-settings>${e(when)}</button><span>${e(m.stage || m.league)}</span></div><div class="score-head">${side(a, 'A')}<button class="series-score concealed" data-scores><strong>${status}</strong><small>${e(m.format)}</small></button>${side(b, 'B')}</div></section><div class="detail-columns match-details"><div>${rosters}${dateNote}${recentMeetings({ team: m.teamAId, opponent: m.teamBId || null, before: m.time, archived: true, href: historyHref(m) })}${drafts}<p class="section-source">${external(m.source, 'Original joinDOTA match record')}${m.detail.capturedAt ? ' · Match page preserved ' + e(m.detail.capturedAt.slice(0, 10)) : ''}</p></div>${archiveMatchContext(m)}</div>`
   );
 }

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { normalizeLeague, reconcileSeriesGames } from '../docs/league.js';
+import { leagueGroups, normalizeLeague, reconcileSeriesGames } from '../docs/league.js';
 import { reportedLive } from '../docs/spectate.js';
 import { resultMaps } from '../docs/feeds.js';
 import { loadTiers, tournamentRef } from '../docs/tiers.js';
-import { searchKey, state } from '../docs/core.js';
-import { inPlayScore, matchStatus, relatedMatches, relativeTime } from '../docs/match-list.js';
+import { countdown, searchKey, state } from '../docs/core.js';
+import { inPlayScore, matchStatus, relatedMatches, startCountdown } from '../docs/match-list.js';
 import { isPastLeague, leagueRow, rememberLeague } from '../docs/team-history.js';
 import { feedRows, fixtureView, indexMatchSeries, upcomingRows } from '../docs/ticker.js';
 
@@ -27,10 +27,13 @@ test('directory and match filters ignore accents, spacing and punctuation but pr
 });
 test('the matchticker counts the final minute until the scheduled instant', () => {
   const start = 1800000000;
-  assert.equal(relativeTime(start, start - 3599), '1h 0m');
-  assert.equal(relativeTime(start, start - 1), '1m');
-  assert.equal(relativeTime(start, start), 'Due');
-  assert.equal(relativeTime(null, start), 'TBA');
+  assert.equal(countdown(start, start - 3599), '1h 0m');
+  assert.equal(countdown(start, start - 1), '1m');
+  assert.equal(countdown(start, start), 'Due');
+  assert.equal(startCountdown(null), 'TBA');
+  const distant = startCountdown(Math.floor(Date.now()/1000) + 21*86400);
+  assert.match(distant, /data-due="\d+">21d 0h<\/time>/);
+  assert.doesNotMatch(distant, /title=/);
 });
 test('the actual grand final decides archive placement even if the organizer date is unavailable', async () => {
   const league = await json('league-20208');
@@ -55,14 +58,51 @@ test('single map records open the map and never present a series score', () => {
   const row = leagueRow(d, {teamA:1, teamB:2, gameIds:[77], scoreType:'game result',
     scoreA:0, scoreB:1, winnerId:2, status:'finished'});
   assert.equal(row.href, '#game/77/20635');
-  assert.match(matchStatus(row, row.href), /data-value="Red won"/);
+  assert.match(matchStatus(row, row.href), /data-value="0 : 1 · Map"/);
   const unnamed = leagueRow(d, {gameIds:[78], scoreType:'game result', scoreA:0, scoreB:1, status:'finished'});
   assert.deepEqual([unnamed.teamA, unnamed.teamB], ['Radiant', 'Dire']);
-  assert.match(matchStatus(unnamed, unnamed.href), /data-value="Dire won"/);
+  assert.match(matchStatus(unnamed, unnamed.href), /data-value="0 : 1 · Map"/);
 });
 const now = Math.floor(Date.now() / 1000);
 const league = normalizeLeague(raw, 20208, now - 3600);
 const final = record => record.series.find(s => s.id === 32);
+
+test('a delayed Swiss draw gets one verified series and its standings, not three separate map results', () => {
+  const entry = {info:{league_id:81005}, node_groups:[{node_group_id:1, node_group_type:2, name:'Swiss',
+    team_standings:[{team_id:10,team_name:'Red',standing:1},{team_id:20,team_name:'Blue',standing:1}],
+    nodes:[{node_id:5,node_type:2,team_id_1:10,team_id_2:20}]}]};
+  const ticket = normalizeLeague(entry,81005,now-7000);
+  const first = {leagueId:81005, seriesId:701, seriesType:1, matchId:31, time:now-6000, observedAt:now,
+    teamAId:20, teamBId:10, winner:'A', scoreA:13, scoreB:40, scoreType:'kills', provider:'OpenDota'};
+  const second = {...first, matchId:32, time:now-4000, teamAId:10, teamBId:20};
+  const third = {...first, matchId:33, time:now-2000};
+  const reconcile = games => reconcileSeriesGames(ticket, games);
+  for (const game of [null, {...third,winner:null}, {...third,disputedWinner:true}, {...third,teamBId:30},
+    {...third,leagueId:888}, {...third,seriesId:702}, {...third,seriesType:2}])
+    assert.equal(reconcile([first, second, game].filter(Boolean)).series.length, 0);
+  const result = reconcile([third,second,first,second]);
+  assert.equal(result.series.length, 1);
+  const [s] = result.series;
+  assert.deepEqual([s.id,s.status,s.scoreA,s.scoreB,s.winnerId,s.gameIds],[5,'finished',1,2,20,[31,32,33]]);
+  assert.equal(ticket.series[0].status,'upcoming');
+  assert.deepEqual(leagueGroups(result)[0].standings, [
+    {teamId:20,rank:1,wins:1,draws:0,losses:0,gameWins:2,gameLosses:1},
+    {teamId:10,rank:2,wins:0,draws:0,losses:1,gameWins:1,gameLosses:2}
+  ]);
+  const official = {...s,scoreA:2,scoreB:1,winnerId:10};
+  assert.deepEqual(reconcileSeriesGames({...ticket,series:[official]},[first,second,third]).series,[official]);
+});
+
+test('results-only leagues group clinched best-of-fives but reject extra games and incomplete scores', () => {
+  const league = {id:81006, teams:[{id:10,name:'Red'},{id:20,name:'Blue'}], series:[]};
+  const maps = ['A','B','B','A','B'].map((winner,i) => ({matchId:50+i, time:now-5000+i*900, leagueId:league.id,
+    seriesId:90, seriesType:2, teamAId:10, teamBId:20, winner, observedAt:now}));
+  const read = games => reconcileSeriesGames(league,games).series;
+  assert.equal(read(maps.slice(0,4)).length,0);
+  assert.equal(read([...maps,{...maps[4],matchId:57}]).length,0);
+  assert.equal(read(maps.map(g=>({...g, seriesType:undefined}))).length,0);
+  assert.deepEqual(read(maps).map(s=>[s.scoreA,s.scoreB,s.winnerId]),[[2,3,20]]);
+});
 
 test('a started Valve node opens at zero and leaves an unplayed slot empty', () => {
   const node = { node_id: 1, team_id_1: 10, team_id_2: 20, has_started: true };
@@ -211,7 +251,7 @@ test('the live series covers its lobby and completed maps while a separate meeti
   assert.equal(inPlayScore(series).replace(/<[^>]+>/g, ''), 'Live');
   assert.equal(matchStatus(series, 'series'), inPlayScore(series));
   state.scores = true;
-  assert.match(matchStatus(map, 'map'), /Blue won/);
+  assert.match(matchStatus(map, 'map'), /0 : 1 · Map/);
   for (const row of [map, { ...map, scoreType: undefined, format: 'Game' }])
     assert.doesNotMatch(matchStatus(row, 'map'), /36|51|kills/i);
   assert.equal(inPlayScore(lobby).replace(/<[^>]+>/g, ''), 'Live');

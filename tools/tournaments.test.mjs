@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { catalog } from '../docs/catalogs.js';
 import { coverageHead, eventImage, tournamentInfo } from '../docs/event-page.js';
-import { loadLeague } from '../docs/league.js';
+import { leagueGroups, loadLeague, normalizeLeague, reconcileSeriesGames } from '../docs/league.js';
 import { knownTournament, loadTiers, tournamentRef } from '../docs/tiers.js';
 import { confirmedPair, state } from '../docs/core.js';
 import { indexMatchSeries, upcomingRows } from '../docs/ticker.js';
@@ -11,6 +11,21 @@ import { indexMatchSeries, upcomingRows } from '../docs/ticker.js';
 const cup = {id:31900, name:'Winter Cup Season 18', startDate:'2030-01-30', endDate:'2030-02-06',
   banner:'https://assets.blast.tv/images/tournament/winter-cup-season-18', ticket:false,
   prizePool:65000, clubRewards:5000, host:'Winter League'};
+
+test('group tables keep official tied ranks, count Bo2 draws and exclude the playoffs', () => {
+  const table = [{team_id:10, team_name:'Red', standing:1}, {team_id:20, team_name:'Blue', standing:1}];
+  const node = {node_id:1,node_type:4,team_id_1:10,team_id_2:20,is_completed:true,team_1_wins:1,team_2_wins:1};
+  const league = normalizeLeague({info:{league_id:321},node_groups:[
+    {node_group_id:1,node_group_type:1,phase:2,team_standings:table,node_groups:[
+      {node_group_id:2,name:'Group A',node_group_type:2,team_standings:table,nodes:[node]}]},
+    {node_group_id:3,node_group_type:5,team_standings:table,nodes:[{...node,node_id:2,node_type:2,team_1_wins:2,team_2_wins:0}]}
+  ]},321,100);
+  const groups = leagueGroups(reconcileSeriesGames(league,[]));
+  assert.equal(groups.length,1);
+  assert.equal(groups[0].label,'Group A');
+  for (const team of groups[0].standings)
+    assert.deepEqual([team.rank,team.wins,team.draws,team.losses,team.gameWins,team.gameLosses],[1,0,1,0,1,1]);
+});
 
 test('season aliases have to identify one edition, not a qualifier or another year', () => {
   const rows = [cup, {...cup, id:31901, name:cup.name + ' Qualifier'}];

@@ -3649,7 +3649,7 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
   font: 600 14px/1.4 var(--heading);
   font-variant-numeric: tabular-nums;
 }
-.schedule-row time small, .match-competition small { color: #b3b9c4; font: 11px/1.5 var(--body); }
+.match-competition small { color: #b3b9c4; font: 11px/1.5 var(--body); }
 .match-center { grid-area: center; text-align: center; }
 .versus { font: 600 12px/1 var(--heading); color: #aeb4be; text-transform: uppercase; }
 .match-competition { grid-area: competition; border-left: 1px solid #ffffff17; padding: 0 8px 0 18px; }
@@ -3706,8 +3706,8 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
 .ticker .schedule-row .table-team.away { flex-direction: row-reverse; text-align: end; }
 .ticker .schedule-row .mark { width: 26px; height: 26px; }
 .ticker .schedule-row time { font-size: 13px; }
-.ticker .schedule-row time small { font-size: 10px; }
 .ticker .schedule-row .row-score { min-width: 0; font-size: 10px; padding: 4px; }
+.schedule-row .row-score[aria-pressed=true] { font-size: 13px; min-width: min(56px, 100%); }
 .ticker .schedule-row .match-details-link .glyph { font-size: 9px; }
 .ticker .show-all { border-radius: 7px; font: 600 13px/22px var(--heading); }
 @container (max-width: 334px) {

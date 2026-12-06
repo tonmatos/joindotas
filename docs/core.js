@@ -30,7 +30,6 @@ const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 export const state = {
   zone: readPref('zone', localZone),
   localZone,
-  timeDisplay: readPref('time-display', 'relative'),
   scores: readPref('scores', 'false') === 'true',
   tour: null,
   feeds: null,
