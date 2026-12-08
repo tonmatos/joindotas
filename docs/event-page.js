@@ -75,7 +75,8 @@ export function tournamentInfo(input) {
   if (calendar && (facts.ticket || !facts.startDate))
     Object.assign(facts, { startDate:calendar.startDate, endDate:calendar.endDate, ticket:false });
   facts.type ||= facts.format;
-  return { leagueId, title:extra?.title || record?.name || league?.name || input.name || input.title || input.league,
+  const title = extra?.title || record?.name || league?.name || input.name || input.title || input.league;
+  return { leagueId, title:title?.trim(),
     banner:record?.banner || input.banner || league?.banner || extra?.banner || calendar?.banner, facts,
     sourceUrl:extra?.sourceUrl || league?.url || record?.url || reviewed?.url || calendar?.url || league?.sourceUrl };
 }

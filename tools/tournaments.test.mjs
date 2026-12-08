@@ -103,6 +103,7 @@ test('a newly published tournament opens before any results and needs no bundled
   await catalog('tournaments');
   const ref = tournamentRef({league:'Winter Cup S18 2030'});
   assert.equal(ref.href,'#league/31900');
+  assert.equal(tournamentInfo({leagueId:19944, name:'EPL Masters 2026 '}).title, 'EPL Masters 2026');
   const item = tournamentInfo(ref);
   assert.match(eventImage(item),/src="https:\/\/assets\.blast\.tv\/images\/tournament\/winter-cup-season-18"/);
   assert.match(coverageHead(item),/\$65,000 prizes · \$5,000 club rewards/);
