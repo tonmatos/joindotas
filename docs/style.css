@@ -2009,9 +2009,6 @@ dialog[open]:has(#global-search) {
 .tile-dates, .coverage-status { display: block; color: #c4c6cc; font-size: .79rem; line-height: 1.45; }
 .coverage-status { margin-top: 3px; font-size: .75rem; }
 .tile-info { display: block; margin-top: 3px; color: #eee; font-size: .8rem; line-height: 1.5; }
-.coverage-feed-note { margin-top: 12px; color: var(--gold); font-size: .8rem; }
-.coverage-feed-note summary { cursor: pointer; }
-.coverage-feed-note p { margin: 8px 0 0; color: var(--text); }
 .cover-list :is(td, th) { overflow-wrap: anywhere; white-space: normal; }
 .cover-list :is(td, th):last-child { width: 32%; }
 .cover-list tr:nth-child(even) td {
@@ -3045,9 +3042,6 @@ dialog[open]:has(#global-search) {
 .scorecard-team > strong { font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
 .scorecard-score .in-play-score { flex-direction: column; gap: 2px; min-width: 44px; }
 .scorecard-score .play-badge:not(.is-live) { font-size: 9px; }
-.ticker-sources { padding: 8px 12px; color: #b6b7bc; font-size: 12px; }
-.ticker-sources .ticker-footnote { margin: 0; padding: 5px 0; color: inherit; }
-
 .directory-photo { width: 44px; height: 48px; flex: 0 0 auto; object-fit: cover; object-position: center 22%; border-radius: 5px; background: #30333b; }
 .ticker-head .score-switch {
   width: auto;
@@ -3607,7 +3601,7 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
 }
 .schedule-tabs button[aria-pressed=true] { color: white; border-color: #ff454d; }
 .schedule-tabs button:hover { color: white; }
-.schedule-tabs button span, .phase-heading > span:last-child {
+.schedule-tabs button span {
   font: 600 11px/18px var(--heading);
   color: #d9dce2;
   background: #ffffff12;
@@ -3733,7 +3727,6 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
   background: #101216;
   border-bottom: 1px solid #ffffff0f;
 }
-.ticker .phase-heading > span:last-child { margin-left: auto; color: var(--phase); }
 .ticker-event { padding: 7px 12px; color: var(--gold); }
 .ticker .schedule-row {
   grid-template-areas: 'team-a center team-b open';
@@ -3749,7 +3742,7 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
 .ticker .schedule-row .row-score { min-width: 0; font-size: 10px; padding: 4px; }
 .schedule-row .row-score[aria-pressed=true] { font-size: 13px; min-width: min(56px, 100%); }
 .ticker .schedule-row .match-details-link .glyph { font-size: 9px; }
-.ticker .show-all { border-radius: 7px; font: 600 13px/22px var(--heading); }
+.ticker .show-all { width: 100%; border-radius: 7px; font: 600 13px/22px var(--heading); }
 @container (max-width: 334px) {
   .ticker .schedule-row .table-team, .ticker .schedule-row .table-team.away {
     flex-direction: column;

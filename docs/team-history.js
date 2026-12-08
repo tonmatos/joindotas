@@ -131,9 +131,7 @@ export function recentMeetings({ team, opponent, before, archived = false, games
     r.href !== href && !(seriesId && r.leagueId === leagueId && r.seriesId === seriesId) &&
     !r.gameIds?.some(id => current.has(id)) && sameTeam(r, team) && (!pair || sameTeam(r, opponent))
   ).sort((a, b) => b.time - a.time);
-  return title + (filtered.length ? historyList(filtered) : empty(pair ? 'No earlier meeting in the covered records.' : 'No completed team matches in the covered records.')) +
-    '<p class="section-source">Covered ' + (archived ? 'joinDOTA match sheets' : 'Valve series and OpenDota games') +
-    ' through ' + e(stamp(before, 'date')) + '.</p>';
+  return title + (filtered.length ? historyList(filtered) : empty(pair ? 'No earlier meetings found.' : 'No completed matches found.'));
 }
 export function rosterMoves(team, before, leagueId, archived = false) {
   const id = archived ? state.teamCoverage.marchTeams[team] : team;

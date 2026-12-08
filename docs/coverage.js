@@ -207,38 +207,29 @@ function gameContent(g, names, useArchive = true, order = null) {
     )
     .join('');
   const observed = g.valveChecked || g.statsChecked;
-  const provider = g.valveSource ? 'Valve' : g.statsProvider || 'OpenDota';
-  const sourceURL = g.valveSource || g.statsSource || 'https://www.opendota.com/matches/' + Number(g.id);
-  const saved = g.saved === 'edition' ? 'Saved edition · ' : g.saved === 'browser' ? 'Saved in this browser · ' :
-    g.saved || !navigator.onLine ? 'Saved in this tab · ' : '';
-  const checkedTime = value => value
-    ? '<time datetime="' + new Date(value * 1000).toISOString() + '">' + e(stamp(value)) + '</time>' : 'Unverified';
-  const source = external(sourceURL, provider + (g.valveSource ? ' map ' : ' game ') + g.id) +
-    (useArchive && !observed ? ' · TI9 archive · ' + e(stamp(g.startTime,'date')) : '') +
-    (observed ? ' · ' + saved + 'Checked ' + checkedTime(observed) : !useArchive ? ' · Bundled game record' : '') +
-    (g.summarySource ? ' · ' + external(g.summarySource, (g.summaryProvider || 'OpenDota') + ' map summary') + ' · ' +
-      (g.summarySaved || g.saved ? 'Saved · ' : '') + checkedTime(g.summaryChecked) : '') +
-    (g.disagreement ? ' · ' + external(g.disagreement, g.earlierSheetLobby ? 'Original joinDOTA match sheet' : 'Sources disagree on this map') : '') +
-    (g.supplements || []).map(s => ' · ' + external(s.url, s.name + ' ' + s.fields) + ' · ' +
-      (s.saved ? 'Saved · ' : '') + checkedTime(s.checked)).join('') +
-    (!useArchive && !draft.length && !g.priorDraftId ? ' · Draft order unavailable.' : '') +
-    (!useArchive && g.players.some(p => p.kills == null || p.deaths == null || p.assists == null) ? ' · Some player statistics are unpublished.' : '');
+  const notes = [
+    useArchive && !observed && 'TI9 archive · ' + e(stamp(g.startTime,'date')),
+    observed && (g.saved || !navigator.onLine) && 'Last update · ' + e(stamp(observed)),
+    g.disagreement && (g.earlierSheetLobby ? external(g.disagreement, 'Original joinDOTA match sheet') : 'Map details under review'),
+    !useArchive && !draft.length && !g.priorDraftId && 'Draft order unavailable.',
+    !useArchive && g.players.some(p => p.kills == null || p.deaths == null || p.assists == null) && 'Some player statistics are unavailable.'
+  ].filter(Boolean);
   const draftLog = (moves, label, css) => moves?.length
     ? `<details class="${css}"><summary>${e(label)} · ${moves.length} picks and bans</summary><ol>${moves.map((p) => `<li><span>${e(names[p.side ?? sides.indexOf(p.teamId)])}</span><b>${p.isPick ? 'Pick' : 'Ban'}</b><a href="#hero/${Number(p.heroId)}">${e(state.hero.get(Number(p.heroId))?.name || 'Unknown')}</a></li>`).join('')}</ol></details>`
     : '';
   const log = draftLog(draft, 'Draft order', 'draft-log') + (g.priorDraftId ?
-    '<p class="source-line">Scored map ' + e(g.id) + ' used All Pick and has no recorded bans. A separate, earlier lobby recorded the same ten team picks: ' +
-    external('https://www.opendota.com/matches/' + g.priorDraftId, 'Draft for lobby ' + g.priorDraftId) + '.</p>' +
-    draftLog(g.priorDraft, 'Earlier lobby ' + g.priorDraftId, 'prior-draft') : '') +
+    '<p class="source-line">The scored game used All Pick and has no recorded bans. A separate, earlier lobby recorded the same ten team picks: ' +
+    external('https://www.opendota.com/matches/' + g.priorDraftId, 'Earlier draft') + '.</p>' +
+    draftLog(g.priorDraft, 'Earlier lobby', 'prior-draft') : '') +
     (g.earlierSheetLobby ? '<p class="source-line">The original joinDOTA sheet used picks from ' +
-      external('https://www.opendota.com/matches/' + g.earlierSheetLobby, 'earlier lobby ' + g.earlierSheetLobby) +
+      external('https://www.opendota.com/matches/' + g.earlierSheetLobby, 'an earlier lobby') +
       '. The draft and player statistics shown here are from the scored map.</p>' : '');
   const kills = [g.radiantScore, g.direScore];
   const mapScore = state.scores && kills.every(Number.isInteger)
     ? '<span>Map kills · ' + e(names[first]) + ' ' + kills[first] + ' : ' + kills[1 - first] + ' ' + e(names[1 - first]) + '</span>' : '';
   return (
     '<div class="draft-pair">' + half(first) + half(1 - first) + '</div>' +
-    `<div class="game-meta"><span>${e(stamp(g.startTime))}</span><span>${icon('clock')} ${duration(g.duration)}</span>${mapScore}${state.scores && winner >= 0 ? '<strong>' + e(names[winner]) + ' win</strong>' : ''}</div>${log}<details class="game-stats"><summary>Player statistics</summary><button class="score-switch" type="button" role="switch" data-map-stats="${e(statsKey)}" aria-checked="${showStats}"><span aria-hidden="true"></span>Show kills, deaths and assists</button><div class="stat-tables">${stats}</div></details><p class="source-line">${source}</p>`
+    `<div class="game-meta"><span>${e(stamp(g.startTime))}</span><span>${icon('clock')} ${duration(g.duration)}</span>${mapScore}${state.scores && winner >= 0 ? '<strong>' + e(names[winner]) + ' win</strong>' : ''}</div>${log}<details class="game-stats"><summary>Player statistics</summary><button class="score-switch" type="button" role="switch" data-map-stats="${e(statsKey)}" aria-checked="${showStats}"><span aria-hidden="true"></span>Show kills, deaths and assists</button><div class="stat-tables">${stats}</div></details>${notes.length ? '<p class="source-line">' + notes.join(' · ') + '</p>' : ''}`
   );
 }
 export function remoteGameContent(g, names, order = null) {
@@ -280,8 +271,7 @@ export function seriesView(id, gameId, current) {
   }
   const played = sides.every(side => side.players.length === 5) &&
     new Set(sides.flatMap(side => side.players.map(p => p.accountId))).size === 10;
-  const lineups = played ? lineupPair('Game ' + (s.gameIds.indexOf(mapId) + 1) + ' lineups · played', sides, 10749,
-    '<p class="section-source">' + external('https://www.opendota.com/matches/' + mapId, 'Map ' + mapId) + '</p>') :
+  const lineups = played ? lineupPair('Game ' + (s.gameIds.indexOf(mapId) + 1) + ' lineups · played', sides, 10749) :
     lineupPair('Tournament starters', ids.map(id => ({ name: tName(id), players: eventRoster(10749,id)?.starters })), 10749,
       '<p class="section-source">Map lineup unverified.</p>');
   const teamHead = (id, i) =>

@@ -1,10 +1,10 @@
 import { recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
-import { state, e, art, heroPic, teamMark, tName, tag, sect, crumb, empty, external, stamp, indexHeroes, searchKey } from './core.js';
+import { state, e, art, heroPic, teamMark, tName, tag, sect, crumb, empty, stamp, indexHeroes, searchKey } from './core.js';
 import { seriesList, teamCards, roster, countryRole } from './coverage.js';
 import { eventRoster, rosterBlock, rosterList, playerImage } from './rosters.js';
 import { teamTile, eventExtra } from './event-page.js';
 import { eventClubs, historicClubTile, archivePlayers } from './listings.js';
-import { catalog, catalogStamp, directoryRows, knownCatalog, observed } from './catalogs.js';
+import { catalog, catalogStamp, directoryRows, knownCatalog } from './catalogs.js';
 import { dota, positiveId, read } from './providers.js';
 import { resolveTeamMark } from './marks.js';
 import { crest, pager } from './match-list.js';
@@ -85,7 +85,7 @@ function editionPicker(kind, selected) {
     .filter((c) => eventClubs(c.id).length)
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((c) => option('march-' + c.id, c.name));
-  return `<label>Edition<select id="directory-edition" data-directory="${e(kind)}">${option('current','OpenDota directory')}<optgroup label="Featured tournaments">${featured.join('')}</optgroup><optgroup label="March 2022 archive">${archive.join('')}</optgroup></select></label>`;
+  return `<label>Edition<select id="directory-edition" data-directory="${e(kind)}">${option('current','Current directory')}<optgroup label="Featured tournaments">${featured.join('')}</optgroup><optgroup label="March 2022 archive">${archive.join('')}</optgroup></select></label>`;
 }
 function editionDirectory(kind, f) {
   const old = f.edition.startsWith('march-');
@@ -142,7 +142,7 @@ export function directoryContent(kind) {
   let body, count;
   if (kind !== 'heroes' && f.edition === 'current') {
     const feed = knownCatalog(kind);
-    if (!feed) return empty('The OpenDota directory is currently unavailable.');
+    if (!feed) return empty('The directory is currently unavailable.');
     const players = kind === 'players';
     const rows = directoryRows(kind, f.text);
     const size = 100;
@@ -244,10 +244,9 @@ export async function directoryView(kind, edition = 'current') {
     title +
     '</h1><p class="intro">' +
     (kind === 'heroes'
-      ? heroCredit() + ' · TI9 draft records.'
+      ? catalogStamp('heroes') + ' · TI9 draft records.'
       : edition === 'current'
-        ? external('https://api.opendota.com/api/' + (kind === 'players' ? 'proPlayers' : 'teams'), 'OpenDota ' + kind) +
-          ' · ' + catalogStamp(kind)
+        ? catalogStamp(kind)
       : !original
         ? 'Tournament lineups and player profiles.'
         : kind === 'players'
@@ -289,33 +288,16 @@ export async function directoryView(kind, edition = 'current') {
     '</div>'
   );
 }
-export async function profileObservation(kind, value) {
+export function currentProfileLink(kind, value) {
   const id = positiveId(value);
-  const player = kind === 'player';
-  if (!id) return '';
-  const url = dota + (player ? 'players/' : 'teams/') + id;
-  let status = 'Current API record unavailable';
-  try {
-    const response = await read(url,3600);
-    if (positiveId(player ? response.data.profile?.account_id : response.data.team_id) === id) {
-      status = observed(response);
-    }
-  } catch { /* Keep the historical appearance available. */ }
-  return '<p class="section-source">' + external(url,'OpenDota ' + kind + ' record') + ' · ' + e(status) + ' · <a href="#pro' + kind +
-    '/' + id + '">Open published profile</a></p>';
+  return id ? '<p class="section-source"><a href="#pro' + kind + '/' + id + '">View current profile</a></p>' : '';
 }
-export async function historicalProfile(kind, value) {
+export function historicalProfile(kind, value) {
   const player = kind === 'player';
   const html = player ? playerView(value) : teamView(value);
   if (!(player ? state.players : state.teams).has(positiveId(value))) return html;
   return html + '<p class="section-source">The International 2019 archive · ' + e(state.tour.startDate) + ' – ' +
-    e(state.tour.endDate) + ' · ' + external(state.tour.sources[0].url,'Tournament source') + '</p>' +
-    await profileObservation(kind,value);
-}
-function heroCredit() {
-  return external('https://www.dota2.com/datafeed/herolist?language=english', 'Valve roster') + ' · ' +
-    external('https://api.opendota.com/api/heroStats','OpenDota attributes') + ' · ' +
-    catalogStamp('heroes');
+    e(state.tour.endDate) + '</p>' + currentProfileLink(kind,value);
 }
 
 export async function currentTeamView(value) {
@@ -324,13 +306,11 @@ export async function currentTeamView(value) {
   const [teams, players, results] = await Promise.all([catalog('teams'), catalog('players'),
     read(dota + 'teams/' + id + '/matches', 600).catch(() => null)]);
   let team = teams?.data.rows.find(row => row.id === id);
-  let checked = teams;
   if (!team || !resolveTeamMark(team).src) {
     try {
       const direct = await read(dota + 'teams/' + id, 3600);
       if (positiveId(direct.data.team_id) === id && direct.data.name) {
         team = { id, name: direct.data.name, tag: direct.data.tag, logo: direct.data.logo_url };
-        checked = direct;
       }
     } catch { /* The team may be outside the published directory. */ }
   }
@@ -344,22 +324,17 @@ export async function currentTeamView(value) {
     '<a href="#proplayer/' + p.id + '">' + playerImage(p, true, 'directory-photo') + '<strong>' + e(p.name) +
     '</strong></a>').join('') + '</div>';
   const maps = Array.isArray(results?.data) ? results.data.filter(m => positiveId(m.match_id) && positiveId(m.start_time)).slice(0,20) : [];
-  return crumb([['Teams','#teams'],[team?.name || 'Team ' + id]]) +
+  return crumb([['Teams','#teams'],[team?.name || 'Team profile']]) +
     '<h1 class="team-title">' + (team ? crest(resolveTeamMark(team), 'mark', true) : '') +
-    e(team?.name || 'Team ' + id) + '</h1><p class="section-source">' +
-    external('https://www.opendota.com/teams/' + id, 'OpenDota team') + ' · ' + e(observed(team && checked)) + '</p>' +
-    sect(roster.length ? 'Players listed by BLAST' : 'Players listed by OpenDota') +
+    e(team?.name || 'Team profile') + '</h1>' +
+    sect(roster.length ? 'Tournament roster' : 'Players') +
     (shown.length ? memberList(shown) : empty('No player associations available.')) +
-    '<p class="section-source">' + (roster.length ? external('https://data.blast.tv/teams/' + club.id + '/roster-history.json','BLAST roster') +
-      ' · ' + e(stamp(club.checked)) : e(observed(players))) + '</p>' +
-    (otherMembers.length ? '<details><summary>Other players listed by OpenDota</summary>' + memberList(otherMembers) +
-      '<p class="section-source">' + e(observed(players)) + '</p></details>' : '') +
+    (otherMembers.length ? '<details><summary>Other players</summary>' + memberList(otherMembers) + '</details>' : '') +
     sect('Recent matches') + (maps.length ? '<div class="list-links team-directory">' + maps.map(m =>
       '<a href="#game/' + m.match_id + (positiveId(m.leagueid) ? '/' + Number(m.leagueid) : '') + '">' +
       crest(resolveTeamMark({ id:m.opposing_team_id, name:m.opposing_team_name, logo:m.opposing_team_logo })) +
       '<span><strong>' + e(m.opposing_team_name || 'Opponent unavailable') + '</strong><small>' + e(m.league_name || '') + ' · ' +
-      e(stamp(m.start_time)) + '</small></span></a>').join('') + '</div>' : empty(results ? 'No matches returned.' : 'Team match history is currently unavailable.')) +
-    '<p class="section-source">' + e(observed(results)) + '</p>';
+      e(stamp(m.start_time)) + '</small></span></a>').join('') + '</div>' : empty(results ? 'No recent matches.' : 'Team match history is currently unavailable.'));
 }
 export function heroView(id) {
   const h = state.hero.get(Number(id));
@@ -381,7 +356,7 @@ export function heroView(id) {
     e([h.attack, ...h.roles].filter(Boolean).join(' · ')) +
     '</p><small>Complexity ' +
     h.complexity +
-    ' / 3 · ' + heroCredit() + '</small></div></div>' +
+    ' / 3 · ' + catalogStamp('heroes') + '</small></div></div>' +
     sect('The International 2019') +
     '<div class="metrics">' +
     metric(a.picks, 'Picks') +
@@ -473,10 +448,7 @@ export function playerView(id) {
       .join('') +
     '</div>' +
     sect('Recent matches') +
-    seriesList(series, 12) +
-    '<p class="source-line">' +
-    external('https://www.opendota.com/players/' + p.id, 'OpenDota player profile') +
-    '</p>'
+    seriesList(series, 12)
   );
 }
 export function teamView(id) {

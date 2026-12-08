@@ -138,6 +138,7 @@ def check_live(page, visit):
     page.route(results, lambda route: route.fulfill(json=[game, *series], headers=headers))
     # Simultaneous starts, a mirrored listing, and two unknown slots at the same time.
     pairs = ['Crystal City vs Inner Circle x Insanity', 'Sunset vs Sunrise', 'Ocean vs Mountain', 'Red vs Blue']
+    pairs += [f'Northern Club {i} vs Southern Club {i}' for i in range(10)]
     fixtures = [*pairs, 'Blue vs Red', 'TBD vs TBD', 'TBD vs TBD']
     calendar = 'BEGIN:VCALENDAR\n' + ''.join(
         f'BEGIN:VEVENT\nUID:spectate-match-{9001848000+i}@spectateesports.live\nDTSTAMP:{now:%Y%m%dT%H%M%SZ}\n'
@@ -145,6 +146,7 @@ def check_live(page, visit):
         'DESCRIPTION:Tournament: Layout Test Cup\nEND:VEVENT\n' for i, pair in enumerate(fixtures)) + 'END:VCALENDAR'
     schedule = '**/api/tournaments?mode=calendar-all'
     page.route(schedule, lambda route: route.fulfill(body=calendar, headers=headers))
+    page.clock.install()
     page.evaluate("localStorage.setItem('jd.time-display', 'absolute')")
     visit('', '.live-scorecard')
     card = page.locator('.live-scorecard', has_text=live['teamA'])
@@ -156,11 +158,19 @@ def check_live(page, visit):
     expect(home.locator('[data-pane=upcoming] .schedule-row').first).to_be_visible()
     expect(home.locator('[data-pane=recent] .row-score').first).to_be_visible()
     expect(home.locator('[data-pane=upcoming]')).not_to_contain_text('TBD')
-    check_countdowns(home.locator('[data-pane=upcoming] .schedule-row'), len(pairs))
+    preview = home.locator('[data-pane=upcoming] .schedule-row')
+    check_countdowns(preview, 12)
+    expand = home.get_by_role('button', name='Show all upcoming matches')
+    expand.click()
+    check_countdowns(preview, len(pairs))
+    home.get_by_role('button', name='Show fewer matches').click()
+    expect(preview).to_have_count(12)
+    expect(expand).to_be_focused()
+    expect(home).not_to_contain_text(re.compile(r'OpenDota|Spectate Esports|data sources', re.I))
+    expect(home.locator('[title*="OpenDota"], [aria-description*="Spectate"]')).to_have_count(0)
     check_stripes(page, '.ticker [data-pane=live]', '.live-scorecard')
     check_stripes(page, '.ticker [data-pane=upcoming]', '.schedule-row')
-    for pane in home.locator('[data-pane]').all():
-        expect(pane.locator('.phase-heading > span:last-child')).to_have_text(str(pane.locator('.live-scorecard, .schedule-row').count()))
+    expect(home.locator('.phase-heading > span:not(.glyph)')).to_have_count(0)
     for width in SCHEDULE_WIDTHS:
         page.set_viewport_size({'width': width, 'height': 900})
         # Refreshes can replace the card while WebKit is measuring it.
@@ -182,6 +192,7 @@ def check_live(page, visit):
     expect(page.locator('.match-row', has_text=live['teamA']).first).to_be_visible()
     check_concealed(page)
     page.locator('.match-secondary > summary').click()
+    expect(page.locator('.match-lobby')).not_to_contain_text(re.compile('OpenDota|Spectate Esports|Sources & update times'))
     page.locator('#match-coverage').fill(live['tournament'])
     page.locator('.match-secondary > summary').click()
     count = page.locator('[data-schedule-phase=upcoming] span')
@@ -230,6 +241,23 @@ def check_live(page, visit):
     page.locator('[data-pane=upcoming] .match-details-link').first.click()
     expect(page.locator('.fixture-detail')).to_be_visible()
     check_countdowns(page.locator('.fixture-detail'), 1)
+    # The same open page should pick up a changed live score, fixture and result.
+    visit('matches/', '.schedule-row .play-badge')
+    busy = page.locator('#matches-body[aria-busy=true]')
+    expect(busy).to_have_count(0)
+    page.locator('.current-schedule .score-switch').click()
+    live_row = page.locator('.schedule-row', has_text=live['teamA'])
+    expect(live_row.locator('.in-play-score b')).to_have_text('1 × 0')
+    expect(page.locator('.schedule')).to_contain_text('Crystal City')
+    sample['matches'][0].update(seriesScore='1-1', currentGame=3)
+    calendar = calendar.replace('Crystal City', 'Crystal Coast')
+    game['radiant_name'] = 'North Star'
+    page.clock.fast_forward(30000)
+    expect(live_row.locator('.in-play-score b')).to_have_text('1 × 1')
+    expect(busy).to_have_count(0)
+    page.clock.fast_forward(30000)
+    expect(page.locator('[data-pane=upcoming]')).to_contain_text('Crystal Coast')
+    expect(page.locator('[data-pane=recent]')).to_contain_text('North Star')
     page.evaluate("localStorage.removeItem('jd.time-display')")
     page.unroute(schedule)
     page.unroute(results)
@@ -401,7 +429,9 @@ def check_discovery(page, base, visit):
     expect(page.locator('.draft-log li')).to_have_count(24)
     assert page.url == base + 'partidas/6481083229/'
     page.locator('main a[data-app-route="history/match/493103"]').first.click()
-    expect(page.get_by_role('link', name='Open map 6481083229')).to_have_attribute('href', base + 'partidas/6481083229/')
+    map_link = page.locator('.series-game a[data-app-route="game/6481083229"]')
+    expect(map_link).to_have_text(re.compile(r'^Open game [1-9]$'))
+    expect(map_link).to_have_attribute('href', base + 'partidas/6481083229/')
 
     visit('archive/march-2022/events/', '.coverage-tile')
     page.locator('[data-filter-toggle]').click()
@@ -784,11 +814,11 @@ def check(engine, base, channel, local_only):
             expect(game.locator('.ban-line .hero-cell')).to_have_count(0 if no_bans else 14)
             expect(game.locator('.draft-log li')).to_have_count(0 if no_bans else 24)
             if no_bans:
-                expect(game).to_contain_text('Scored map 6483430009 used All Pick and has no recorded bans.')
+                expect(game).to_contain_text('The scored game used All Pick and has no recorded bans.')
                 game.locator('.prior-draft summary').click()
                 expect(game.locator('.prior-draft li')).to_have_count(24)
                 expect(game.locator('.prior-draft li').first).to_be_visible()
-                expect(game.get_by_role('link',name='Draft for lobby 6483389726')).to_have_attribute(
+                expect(game.get_by_role('link',name='Earlier draft')).to_have_attribute(
                     'href', 'https://www.opendota.com/matches/6483389726')
 
     # A direct bookmark uses the same historical names, order, and source-backed map as its sheet.

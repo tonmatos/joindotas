@@ -49,8 +49,8 @@ export function matchResult(row) {
 export function playBadge(row) {
   const live = row.lastUpdate && navigator.onLine && Date.now() / 1000 - row.lastUpdate <= 300;
   const last = state.scores && seriesResult(row) ? 'Last score' : 'Started';
-  const title = [row.scoreSource || row.provider, (row.scoreAsOf || row.lastUpdate) && stamp(row.scoreAsOf || row.lastUpdate)]
-    .filter(Boolean).join(' · ');
+  const updated = row.scoreAsOf || row.lastUpdate;
+  const title = updated ? 'Updated ' + stamp(updated) : '';
   return `<small class="play-badge${live ? ' is-live' : ''}" title="${e(title)}"${live ? ' data-heartbeat="' + Number(row.lastUpdate) + '" data-expired="' + last + '"' : ''}>${live ? 'Live' : last}</small>`;
 }
 export function inPlayScore(row) {
@@ -106,13 +106,6 @@ function tournamentLink(r, compact = false) {
   const label = compact && r.detail?.competition ? r.detail.competition : event?.name || r.league;
   return `<a class="match-event-link" href="${e(url)}" aria-label="${e(title)}" title="${e(title)}">${tier ? '<b>' + e(compact ? tier.replace('Tier ', 'T') : tier) + '</b> ' : ''}${e(label)}</a>`;
 }
-function sourceLabel(row) {
-  const credit = [row.provider, row.supplement && 'Additional fields from ' + row.supplement.provider,
-    row.disagreement && 'Sources disagree', row.savedAsOf && 'Saved result · ' + stamp(row.savedAsOf),
-    row.reportedAsOf && 'Maps listed by Spectate · ' + stamp(row.reportedAsOf)].filter(Boolean).join(' · ');
-  return credit ? ` title="${e(credit)}" aria-description="${e(credit)}"` : '';
-}
-
 const phaseIcons = {live:'start', upcoming:'clock', recent:'trophy', other:'list'};
 
 // Preserve the capture's status rather than inferring it from today's clock.
@@ -127,7 +120,7 @@ function tableGroups(rows, layout) {
   phases.upcoming.sort((a,b) => (a.time || Infinity) - (b.time || Infinity));
   const groups = [];
   // Limit only the preview, after prioritizing active and nearest scheduled matches.
-  let remaining = layout === 'preview' ? 10 : rows.length;
+  let remaining = layout === 'preview' ? 12 : rows.length;
   for (const [key, matches] of Object.entries(phases)) {
     if (!matches.length || !remaining) continue;
     const archived = matches[0].historical;
@@ -154,8 +147,8 @@ export function matchTable(rows, hrefFor, layout = 'list', showEvent = false) {
       rows
         .map((r) => {
           const url = hrefFor(r);
-          const context = [r.status !== 'upcoming' && r.time && stamp(r.time), r.stage || r.format, r.disagreement && 'Sources disagree'].filter(Boolean).join(' · ');
-          return `<article class="match-tile"${sourceLabel(r)}>${showEvent ? tournamentLink(r) : ''}${teamCell(r, 'A', url)}<div>${matchStatus(r, url)}</div>${teamCell(r, 'B', url)}<footer><small>${e(context)}</small>${detailsLink(r, url)}</footer></article>`;
+          const context = [r.status !== 'upcoming' && r.time && stamp(r.time), r.stage || r.format, r.disagreement && 'Result under review'].filter(Boolean).join(' · ');
+          return `<article class="match-tile">${showEvent ? tournamentLink(r) : ''}${teamCell(r, 'A', url)}<div>${matchStatus(r, url)}</div>${teamCell(r, 'B', url)}<footer><small>${e(context)}</small>${detailsLink(r, url)}</footer></article>`;
         })
         .join('') +
       '</div>'
@@ -237,9 +230,9 @@ export function matchPane(title, rows, hrefFor, filter, key, notice) {
   return `<section class="matches-pane" data-pane="${e(key)}"><div class="pane-heading">${sect(title)}</div>${body}${pager(rows.length, page, key)}</section>`;
 }
 
-export function phaseHeading(key, label, count) {
+export function phaseHeading(key, label) {
   const glyph = phaseIcons[key];
-  return `<h2 class="phase-heading">${icon(glyph)}${e(label)}<span>${count}</span></h2>`;
+  return `<h2 class="phase-heading">${icon(glyph)}${e(label)}</h2>`;
 }
 
 function clockLabel(row) {
@@ -257,12 +250,12 @@ export function scheduleRow(r, href, compact = false, shared = false) {
   const upcoming = r.status === 'upcoming';
   const middle = upcoming && !compact ? '<span class="versus">vs</span>' : matchStatus(r, href);
   const matchup = teamCell(r, 'A', href) + '<div class="match-center">' + middle + '</div>' + teamCell(r, 'B', href);
-  const context = compact ? '' : `<div class="match-clock">${clockLabel(r)}${r.disagreement ? '<small>Sources disagree</small>' : ''}</div>${shared ? '' : competition(r)}`;
-  return `<article class="match-row schedule-row"${sourceLabel(r)} data-match-id="${e(r.id)}">${context}${matchup}${detailsLink(r, href)}</article>`;
+  const context = compact ? '' : `<div class="match-clock">${clockLabel(r)}${r.disagreement ? '<small>Result under review</small>' : ''}</div>${shared ? '' : competition(r)}`;
+  return `<article class="match-row schedule-row" data-match-id="${e(r.id)}">${context}${matchup}${detailsLink(r, href)}</article>`;
 }
 
 export function schedulePane(key, title, rows, hrefFor, filter) {
-  const size = 12;
+  const size = 24;
   const page = Math.min(filter.pages[key] || 1, Math.max(1, Math.ceil(rows.length / size)));
   const groups = new Map();
   for (const row of rows.slice((page-1)*size, page*size)) {
@@ -282,5 +275,5 @@ export function schedulePane(key, title, rows, hrefFor, filter) {
     const header = date || shared ? `<div class="schedule-date">${date}${shared ? competition(first) : ''}</div>` : '';
     return `<div class="schedule-day${shared ? ' shared-event' : ''}">${header}${body}</div>`;
   }).join('');
-  return `<section class="matches-pane phase" data-pane="${key}">${phaseHeading(key,title,rows.length)}${days}${pager(rows.length,page,key,size)}</section>`;
+  return `<section class="matches-pane phase" data-pane="${key}">${phaseHeading(key,title)}${days}${pager(rows.length,page,key,size)}</section>`;
 }

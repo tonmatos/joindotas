@@ -122,7 +122,7 @@ export function mapPlayer(league, team, id, name, matchId) {
   const entry = [...(roster?.starters || []), ...(roster?.substitutes || [])].find(p => p.accountId === id);
   if (entry) return entry;
   const identity = accountIdentity(id);
-  return { ...identity, accountId: id, name: name || identity.name || (id ? 'Player ' + id : 'Unknown player'),
+  return { ...identity, accountId: id, name: name || identity.name || 'Unknown player',
     href: id ? '#proplayer/' + id + (matchId ? '/' + matchId + (league ? '/' + league : '') : '') : '' };
 }
 export function lineupPair(label, sides, league, note = '', open = true) {
@@ -134,5 +134,5 @@ export function lineupPair(label, sides, league, note = '', open = true) {
 export function playerCard(p, current = false) {
   const photo = p.portrait || !p.accountId ? p : accountIdentity(p.accountId);
   const credit = photoCredit({ ...photo, accountId:p.accountId }, current);
-  return `<div class="profile-head box">${playerImage(p,current,'portrait')}<div><h2>${e(p.realName || p.name)}</h2><p>${e([country(p), playerRole(p) || 'Position unverified'].filter(Boolean).join(' · '))}</p>${p.accountId ? external('https://www.opendota.com/players/' + Number(p.accountId), 'OpenDota player profile') : ''}${credit ? '<p data-photo-credit>' + credit + '</p>' : ''}</div></div>`;
+  return `<div class="profile-head box">${playerImage(p,current,'portrait')}<div><h2>${e(p.realName || p.name)}</h2><p>${e([country(p), playerRole(p) || 'Position unverified'].filter(Boolean).join(' · '))}</p>${credit ? '<p data-photo-credit>' + credit + '</p>' : ''}</div></div>`;
 }

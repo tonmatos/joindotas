@@ -202,7 +202,7 @@ export function stageProgress(rows, base, bracketKey, groups = [], bracketSize) 
       e([final.teamA, final.teamB].join(' vs. ')) + '</span></div><a href="' + e(final.href) + '">Match details</a></div>' : '');
 }
 export function bracket(series, rounds, getTeam, getUrl, label = 'Play-off', scope = '') {
-  if (!series.length) return empty('The provider has not published a play-off bracket.');
+  if (!series.length) return empty('The playoff bracket is not yet available.');
   const ids = new Map(series.map((s) => [String(s.id), s])),
     positions = new Map(),
     labels = [];
@@ -388,11 +388,11 @@ function qualifierEnd(q) {
   return end || 0;
 }
 export function seriesGameCards(ids, leagueId, teams = [], showSwitch = true) {
-  if (!ids?.length) return empty('No map IDs or drafts have been published for this series yet.');
+  if (!ids?.length) return empty('Games and drafts are not yet available for this series.');
   const href = id => '#game/' + Number(id) + (leagueId ? '/' + Number(leagueId) : '');
   const links = ids.map((id, i) => `<a href="${href(id)}">Game ${i + 1}</a>`).join('');
   return `<div class="listing-tools"><nav class="game-jump" aria-label="Games in this series">${links}</nav>${showSwitch ? toggleScores() : ''}</div>` +
-    ids.map((id, i) => `<section class="series-game">${sect('Game ' + (i + 1) + ' Details')}<div class="box game-detail" data-series-game="${Number(id)}" data-league="${Number(leagueId) || ''}" data-team-a="${Number(teams[0]) || ''}" data-team-b="${Number(teams[1]) || ''}"><p role="status">Loading map record…</p></div><a class="show-all" href="${href(id)}">Open map ${Number(id)}</a></section>`).join('');
+    ids.map((id, i) => `<section class="series-game">${sect('Game ' + (i + 1) + ' Details')}<div class="box game-detail" data-series-game="${Number(id)}" data-league="${Number(leagueId) || ''}" data-team-a="${Number(teams[0]) || ''}" data-team-b="${Number(teams[1]) || ''}"><p role="status">Loading map record…</p></div><a class="show-all" href="${href(id)}">Open game ${i + 1}</a></section>`).join('');
 }
 export function qualifierView(id, qid, key) {
   const item = eventExtra(id),

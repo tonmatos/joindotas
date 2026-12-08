@@ -20,7 +20,6 @@ import {
   matchesView,
   matchWidget,
   matchColumns, matchChoices, matchSets, clearMatchFields,
-  matchFeedNotes,
   fixtureView, completedFixture,
   tickerFilter,
   tickerClick, broadcastChannels,
@@ -148,7 +147,7 @@ function shell() {
       .join('') +
     '</div></div>';
   $('#footer').innerHTML =
-    '<div class="foot-inner"><a href="#home" aria-label="joindotas home"><span class="wordmark">join<b>DOTA</b><small>s</small></span></a><nav aria-label="Footer"><a href="#news">News</a><a href="#archive">Archive</a><a href="#matches">Matches</a><a href="#coverages">Coverages</a><a href="#rankings/teams">Team rankings</a><a href="#rankings/players">Player rankings</a><a href="#heroes">Heroes</a><a href="#sources">Sources & credits</a><a href="directory/">Page index</a><button class="subtle" data-settings>Time settings</button></nav><p>Independent public edition of the joinDOTA reconstruction. Dota 2 is a trademark of Valve. <span id="release-version"></span></p></div>';
+    '<div class="foot-inner"><a href="#home" aria-label="joindotas home"><span class="wordmark">join<b>DOTA</b><small>s</small></span></a><nav aria-label="Footer"><a href="#news">News</a><a href="#archive">Archive</a><a href="#matches">Matches</a><a href="#coverages">Coverages</a><a href="#rankings/teams">Team rankings</a><a href="#rankings/players">Player rankings</a><a href="#heroes">Heroes</a><a href="#sources">Sources & credits</a><a href="directory/">Page index</a><button class="subtle" data-settings>Time settings</button></nav><p>Independent public edition of the joinDOTA reconstruction. Dota 2 is a trademark of Valve.</p></div>';
   tick();
 }
 function parts() {
@@ -298,11 +297,8 @@ async function render({ navigate = false } = {}) {
         html = '<h1>Page unavailable</h1><a class="btn" href="#home">Home</a>';
     }
     if (page === 'event' || page === 'league' && Number(a) === state.tour.leagueId && !['player','team'].includes(b)) {
-      const official = await readRelay('/api/league/' + state.tour.leagueId).catch(() => null);
-      const matched = official?.data.info?.league_id === state.tour.leagueId;
       html += '<p class="section-source">The International 2019 archive · ' + e(state.tour.startDate) + ' – ' +
-        e(state.tour.endDate) + ' · ' + external(state.tour.sources[0].url,'Valve tournament record') +
-        (matched ? ' · Source checked ' + e(stamp(official.asOf)) : ' · API record unavailable') + '</p>';
+        e(state.tour.endDate) + '</p>';
     }
     if (page === 'history' && state.march) {
       html += '<p class="section-source">March 2022 edition · ' + external(state.march.raw.sources?.matches,'Archived match listing') +
@@ -445,7 +441,7 @@ function searchPanel() {
   searchMarkup = searchResults('');
   showPanel(
     'Search joinDOTA',
-    '<label>Team, player, hero, tournament or match ID<input type="search" id="global-search" autocomplete="off" placeholder="Try Io, Team Liquid or 4986133311"></label>' +
+    '<label>Team, player, hero, tournament or match ID<input type="search" id="global-search" autocomplete="off" placeholder="Try Io, Team Liquid or OG"></label>' +
       '<p id="search-status" class="source-line" role="status">Checking directories…</p><div class="dialog-results">' +
       searchMarkup +
       '</div>'
@@ -463,12 +459,11 @@ function searchPanel() {
 }
 function updateMatchLists() {
   const [p, a] = parts();
-  if (['home', 'news'].includes(p) && $('#home-ticker')) replaceCatalogLinks($('#home-ticker'), matchWidget());
+  if ($('#home-ticker')) replaceCatalogLinks($('#home-ticker'), matchWidget());
   if (p === 'matches' && !a && $('#matches-body')) {
     const sets = matchSets();
     replaceCatalogLinks($('#matches-body'), matchColumns('', sets));
     $('#match-choices').innerHTML = matchChoices(sets);
-    $('.match-secondary .feed-note').innerHTML = matchFeedNotes();
   }
   if (p === 'coverages' && !a && $('#coverages-body'))
     replaceCatalogLinks($('#coverages-body'), coverageResults(), $('#coverage-search'));
@@ -488,7 +483,7 @@ function replacementControl(container, previous) {
     return matches.find(a => a.className === previous.className) || matches[0];
   }
   const key = ['data-node','data-bracket-fit','data-zoom','data-row-score','data-map-stats','data-mobile-pane-button',
-    'data-schedule-phase','data-page-key','data-tier','data-group','data-scores','data-mode','data-filter-toggle'].find(attr => previous.hasAttribute(attr));
+    'data-schedule-phase','data-page-key','data-tier','data-group','data-expand-upcoming','data-scores','data-mode','data-filter-toggle'].find(attr => previous.hasAttribute(attr));
   return key && [...container.querySelectorAll('[' + key + ']')].find(el =>
     el.getAttribute(key) === previous.getAttribute(key) && el.dataset.page === previous.dataset.page);
 }
@@ -534,13 +529,15 @@ async function refresh(connectionChanged = false) {
   if (refresh.running && !connectionChanged) return refreshCatalogViews(refreshId);
   const run = ++refreshId;
   refresh.running = true;
+  const list = $('#matches-body') || $('#home-ticker');
+  list?.setAttribute('aria-busy', 'true');
   try {
     const discovery = navigator.onLine ? readRelay('/api/recent-leagues', 1800).then(r => Array.isArray(r.data) ? r.data : []).catch(() => []) : [];
     const [feeds] = await Promise.all([loadFeeds(state.feeds, (key, section) => {
       if (run === refreshId) {
         const hadLiveSeries = state.feeds.series?.matches.length;
         state.feeds = { ...state.feeds, [key]: section };
-        updateMatchLists();
+        if (['live','series','upcoming'].includes(key)) updateMatchLists();
         if (key === 'upcoming' && $('#home-events')) replaceCatalogLinks($('#home-events'), homeEvents(), null);
         if (key === 'series' && (hadLiveSeries || section.matches.length) && parts()[0] === 'league') render();
       }
@@ -578,7 +575,10 @@ async function refresh(connectionChanged = false) {
     if ($('#archive-tournaments')) replaceCatalogLinks($('#archive-tournaments'), archiveTournaments(), null);
     if (['fixture', 'calendar', 'rankings', 'game', 'proteam', 'proplayer', 'league'].includes(parts()[0])) await render();
   } finally {
-    if (run === refreshId) refresh.running = false;
+    if (run === refreshId) {
+      refresh.running = false;
+      list?.removeAttribute('aria-busy');
+    }
   }
 }
 function tick() {
@@ -790,9 +790,9 @@ function bindInteractions() {
     if (hit.hasAttribute('data-close')) return panel.close();
     if (hit.hasAttribute('data-retry')) return render();
     if (hit.hasAttribute('data-refresh')) {
-      hit.textContent = 'Checking feeds…';
+      hit.textContent = 'Refreshing matches…';
       refresh().finally(() => {
-        if (hit.isConnected) hit.textContent = 'Refresh feeds';
+        if (hit.isConnected) hit.textContent = 'Refresh matches';
       });
       return;
     }
@@ -927,9 +927,11 @@ function bindInteractions() {
   setInterval(() => {
     if (!document.hidden) tick();
   }, 10000);
+  let halfMinute = false;
   setInterval(() => {
-    if (!document.hidden) refresh();
-  }, 60000);
+    halfMinute = !halfMinute;
+    if (!document.hidden && (!halfMinute || ['home','story','matches','fixture','league','calendar','coverages'].includes(parts()[0]))) refresh();
+  }, 30000);
 }
 async function start() {
   shell();
@@ -945,7 +947,6 @@ async function start() {
       feeds,
       extras,
       featured,
-      release,
       featuredLeague,
       tiers,
       rosters,
@@ -957,7 +958,6 @@ async function start() {
       loadFeedSeed(),
       data('event-extras'),
       optional('featured-games', 'featured scoreboards', { games: {} }),
-      optional('release', 'release information'),
       loadLeague(20208, [], [], false),
       data('tiers'),
       optional('rosters', 'tournament rosters', { leagues: {} }),
@@ -971,9 +971,8 @@ async function start() {
     loadTiers(tiers);
     state.rosters = rosters;
     state.featured = featured;
-    if (release) $('#release-version').textContent = 'v' + release.version + ' · ' + release.date;
     if (missing.size) {
-      $('#release-version').insertAdjacentHTML('afterend', ' <span role="status">Unavailable · ' +
+      $('#footer .foot-inner').insertAdjacentHTML('beforeend', ' <span role="status">Unavailable · ' +
         e([...missing].join(', ')) + '</span> <button class="subtle" id="retry-records">Retry loading records</button>');
       $('#retry-records').addEventListener('click', () => location.reload());
     }

@@ -38,9 +38,9 @@ def build():
         ('news','news/','Dota 2 news','The latest official Dota 2 announcements, tournament stories and gameplay updates from Valve.'),
         ('matches','matches/','Dota 2 live matches and spoiler-free results','Browse live, upcoming and completed Dota 2 series and games. Filter by tournament, team, player and tier.'),
         ('coverages','events/','Dota 2 tournaments and brackets','Browse current and recently played events, their participants, brackets, qualifiers and recorded matches.'),
-        ('heroes','heroes/','Hero directory','Browse the Valve hero roster, OpenDota attributes and historical draft records.'),('teams','teams/','Team directory','Search OpenDota teams, their match histories and the archived tournament rosters.'),
-        ('players','players/','Player directory','Browse the OpenDota professional player directory, profiles and tournament archives.'),('rankings/teams','rankings/teams/','Team rankings','OpenDota’s world team ratings and a link to the publisher’s monthly E-Rankings standings.'),
-        ('rankings/players','rankings/players/','Player rankings','Valve regional ranked matchmaking leaderboards with dated observations.'),('matches/2022','matches/march-2022/','March 2022 matches','Historical match listings captured on March 20, 2022.'),
+        ('heroes','heroes/','Hero directory','Explore hero attributes, roles and historical draft records.'),('teams','teams/','Team directory','Search teams, their match histories and the archived tournament rosters.'),
+        ('players','players/','Player directory','Browse the professional player directory, profiles and tournament archives.'),('rankings/teams','rankings/teams/','Team rankings','World team ratings and monthly tournament standings.'),
+        ('rankings/players','rankings/players/','Player rankings','Regional ranked matchmaking leaderboards.'),('matches/2022','matches/march-2022/','March 2022 matches','Historical match listings captured on March 20, 2022.'),
         ('event/overview','events/the-international-2019/','The International 2019','Groups, squads, prize distribution, results and playoffs from Shanghai.'),('event/bracket','events/the-international-2019/playoffs/','The International 2019 playoffs','The 16-team double-elimination bracket in Shanghai.'),
         ('sources','sources/','Sources and credits','Tournament records, publishers, data sources and artwork used in this independent edition.'),('story/ti10','news/team-spirit-bucharest/','Team Spirit in Bucharest','The International 2021 grand final and the tournament records behind the report.')]:
         add(key,path,title,desc,'Coverage')
@@ -63,7 +63,7 @@ def build():
         add('series/'+sid,f'series/{sid}/',teams+' · The International 2019',f'{teams} at The International 2019 in Shanghai. {day}. Series lineups, hero drafts and maps.','TI9 series')
         for i,game in enumerate(series['gameIds'],1):
             path=f'partidas/{game}/'; game_paths[game]=path
-            add('game/'+str(game),path,f'{teams} · Game {i} · TI9',f'Game {game}, map {i} of {teams} at The International 2019. Explore lineups and drafts.','Games')
+            add('game/'+str(game),path,f'{teams} · Game {i} · TI9',f'Game {i} of {teams} at The International 2019. Explore lineups and drafts.','Games')
             # The archive also links to the same map as a tab of its TI9 series.
             routes[f'series/{sid}/{game}']=routes['game/'+str(game)]
     march=data('march-2022'); history=data('march-rosters')
@@ -76,7 +76,7 @@ def build():
         add(f'history/match/{sid}',f'matches/archive/{sid}/',teams+' · '+event, f'{stage}, {event}. {date(m.get("time"))}. Archived match sheet with any preserved lineups and drafts.', 'Historical matches')
         for gid in m.get('mapIds') or [g['mapId'] for g in m.get('detail', {}).get('games', []) if g.get('mapId')]:
             march_maps.add(gid)
-            add(f'game/{gid}', f'partidas/{gid}/', f'{teams} · Game {gid}',
+            add(f'game/{gid}', f'partidas/{gid}/', f'{teams} · {event}',
                 f'{event}. {date(m.get("time"))}. Archived map, draft and scoreboard from the March 2022 edition.', 'Games')
     for t in history['players']:
         last=t.get('url','').rstrip('/').split('/')[-1].split('-')[0]
@@ -105,8 +105,8 @@ def build():
         add(f'league/{lid}',f'events/{lid}/',label,f'{label}: publisher-reported tournament information, teams and match records.','Tournaments')
     for gid,lid,a,b,ev,stamp in catalog['games']:
         if not str(gid).isdigit() or not lid:continue
-        key=f'game/{gid}/{lid}';path=f'partidas/{gid}/';teams=f'{a or "Radiant"} vs. {b or "Dire"}'; title=f'{teams} · Game {gid}'
-        if path not in groups['Games']:add(key,path,title,f'{ev or "Dota 2"}, {date(stamp)}. Match {gid}, its teams, public map record and available scoreboard.','Games')
+        key=f'game/{gid}/{lid}';path=f'partidas/{gid}/';teams=f'{a or "Radiant"} vs. {b or "Dire"}'; title=f'{teams} · {date(stamp)}'
+        if path not in groups['Games']:add(key,path,title,f'{ev or "Dota 2"}, {date(stamp)}. Game details, lineups and scoreboard.','Games')
         if key not in routes and 'game/'+str(gid) in routes:routes[key]=routes['game/'+str(gid)]
         if key in routes:routes.setdefault('game/'+str(gid),routes[key])
     (SITE/'routes.js').write_text('export const routes = '+json.dumps(routes,ensure_ascii=False,separators=(',',':'))+';\n'
@@ -130,7 +130,7 @@ def build():
         if key in ('home','news'):
             items = ''.join(f'<li><a href="{escape(row["url"])}">{escape(row["title"])}</a> · {date(row["posted"])} UTC</li>'
                             for row in (bulletins if key == 'news' else bulletins[:3]))
-            listing = f'<section id="news-snapshot" class="box"><h2>Latest from Valve</h2><ul>{items}</ul></section>'
+            listing = f'<section id="news-snapshot" class="box"><h2>Latest Dota 2 news</h2><ul>{items}</ul></section>'
         if key in ('home','archive','matches','coverages'):
             heading = 'Dota 2 tournament records' if key == 'coverages' else 'Explore the joinDOTA archive'
             links = ('matches/2022', 'coverages/2022', 'league/13256', 'event/overview', 'event/bracket', 'series/gf-1')

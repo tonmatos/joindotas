@@ -15,11 +15,11 @@ const shortcuts = [
   ['The International 2021', 'Coverage', '#league/13256', 'TI10'],
   ['BLAST SLAM IX', 'Coverage', '#league/20208'],
   ['Hero directory', 'Heroes', '#heroes'],
-  ['Player rankings', 'Valve', '#rankings/players'],
-  ['Team rankings', 'OpenDota', '#rankings/teams'],
+  ['Player rankings', 'Regional standings', '#rankings/players'],
+  ['Team rankings', 'World standings', '#rankings/teams'],
   ['Monthly team standings', 'E-Rankings', 'https://www.e-rankings.com/dota-2/ranking/teams/'],
-  ['Player directory', 'OpenDota and tournament archives', '#players'],
-  ['Team directory', 'OpenDota and tournament archives', '#teams']
+  ['Player directory', 'Current and historical', '#players'],
+  ['Team directory', 'Current and historical', '#teams']
 ];
 
 export function searchResults(query) {
@@ -60,13 +60,13 @@ export function searchResults(query) {
     for (const kind of ['teams', 'players']) {
       for (const row of directoryRows(kind, query)) {
         const team = kind === 'teams';
-        add(row.name, team ? 'Team · OpenDota' : 'Player · ' + (row.team || 'OpenDota'),
+        add(row.name, team ? 'Team' : row.team ? 'Player · ' + row.team : 'Player',
           (team ? '#proteam/' : '#proplayer/') + row.id, row.tag, row.id);
       }
     }
     for (const event of knownCatalog('tournaments')?.data.rows || []) {
       const ref = tournamentRef({leagueId:event.id, name:event.name});
-      add(ref.name, 'Tournament · ' + (event.host || 'Valve league ' + event.id), ref.href, event.name, event.id);
+      add(ref.name, event.host ? 'Tournament · ' + event.host : 'Tournament', ref.href, event.name, event.id);
     }
     for (const event of state.feeds?.upcoming?.events || []) {
       const ref = tournamentRef(event);
@@ -106,7 +106,7 @@ export function searchResults(query) {
     }
     for (const row of state.march?.games.values() || []) {
       const event = state.march.coverages.get(Number(row.coverageId))?.name;
-      match(row.teamA, row.teamB, event, [event, 'Match ' + row.id, stamp(row.time, 'date')].filter(Boolean).join(' · '),
+      match(row.teamA, row.teamB, event, [event, stamp(row.time, 'date')].filter(Boolean).join(' · '),
         '#history/match/' + row.id, row.id);
     }
   }
