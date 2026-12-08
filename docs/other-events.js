@@ -21,14 +21,14 @@ import { dota, now, positiveId, read as readProvider, savedObservation, saveObse
 import { resultMaps } from './feeds.js';
 import { publishedMap } from './spectate.js';
 import { compactGame, hasStats, knownStat, sameScoreboard, stats, verifiedDraft } from './scoreboard.js';
-import { feedRows, feedHref, feedNote, leagueHref, liveDraft, matchContext, observedLineups } from './ticker.js';
+import { feedRows, feedHref, scheduleNotice, leagueHref, liveDraft, matchContext, observedLineups } from './ticker.js';
 import { remoteGameContent, seriesView } from './coverage.js';
 import { bracket, eventExtra, eventLayout, eventTeamMark, tournamentInfo, tournamentPage, coverageHead, mainEventLink, qualifierForMap, qualifierView, seriesGameCards } from './event-page.js';
 import { crest, inPlay, matchResult, matchStatus, matchTable, scoreSwitch } from './match-list.js';
 import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, playerImage, photoCredit, mapPlayer, lineupPair, accountIdentity } from './rosters.js';
 import { leagueRow, seriesForMap, rememberLeague, recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
 import { tierFor, tournamentRef, sameTournament } from './tiers.js';
-import { profileObservation } from './profiles.js';
+import { currentProfileLink } from './profiles.js';
 import { catalog, observed } from './catalogs.js';
 
 const gameCache = new Map();
@@ -45,24 +45,21 @@ export function calendarView(name, requested) {
   const item = tournamentInfo({ ...event, ...tournamentRef({name, leagueId:event?.leagueId}) });
   const selected = requested === 'matches' && matches.length ? 'matches' : 'overview';
   const scheduled = rows.length ? matchTable(rows, feedHref) : empty('No upcoming series published in this calendar.');
-  const reported = other.length ? sect('Reported matches') + matchTable(other, feedHref) + '<p class="section-source">' +
-    e(feedNote(state.feeds.reports)) + ' · ' + e(feedNote(state.feeds.series)) + '</p>' : '';
-  const source = (event ? external(event.url, 'Tournament dates') + (event.datesChecked ? ' · Checked ' + e(stamp(event.datesChecked)) : '') + ' · ' : '') +
-    e(feedNote(calendar));
+  const reported = other.length ? sect('Matches and results') + matchTable(other, feedHref) : '';
   const ticker = '<div class="widget hub-ticker"><div class="ticker-head"><h2>Scheduled series</h2>' +
     (rows.length ? scoreSwitch() : '') + '</div>' + scheduled + (rows.length > 3 ? '<a class="show-all" href="' + e(base + '/matches') +
     '">Show all matches</a>' : '') + '</div>';
   return crumb([['Coverages', '#coverages'], [name]]) + eventLayout({
     item, tier:tierFor({name}), base, selected, menu, count:item.facts.teamCount && item.facts.teamCount + ' teams', progress:'',
     body:selected === 'matches' ? sect('Scheduled series') + scheduled + reported : reported,
-    aside:selected === 'overview' ? ticker : coverageHead(item, false), source:'<p class="section-source">' + source + '</p>'
+    aside:selected === 'overview' ? ticker : coverageHead(item, false), source:scheduleNotice()
   });
 }
 const eventTeam = (d, id) => d.teams.find((t) => t.id === id)?.name || (id ? 'Team ' + id : 'TBD');
 const nodeTitle = (d, s) => eventTeam(d, s.teamA) + ' vs. ' + eventTeam(d, s.teamB);
 const timeLine = (s) =>
   s.scheduledTime
-    ? 'Scheduled ' + stamp(s.scheduledTime) + (s.scheduleSource ? ' · ' + s.scheduleSource : '')
+    ? 'Scheduled ' + stamp(s.scheduledTime)
     : s.startTime
       ? 'Started ' + stamp(s.startTime)
       : 'Time TBA';
@@ -166,11 +163,7 @@ function leagueSeries(d, s) {
         : [];
     })
     .join('');
-  const calendar = state.feeds?.upcoming;
-  const fixture = calendar?.matches?.find(r => r.leagueId === d.id && r.leagueNodeId === s.id && r.time === s.scheduledTime);
-  const scheduleNote = s.scheduleSource === 'Spectate Esports'
-    ? '<p class="section-source">' + external('https://spectateesports.live/calendar', 'Fixture calendar') + ' · ' +
-      e(fixture ? feedNote(calendar) : 'Start time from the saved schedule. Current start unverified.') + '</p>' : '';
+  const scheduleNote = s.status === 'upcoming' && s.scheduleSource === 'Spectate Esports' ? scheduleNotice() : '';
   const hasScore = s.scoreA != null && s.scoreB != null;
   const status = s.status === 'unassigned' ? 'Awaiting teams' : 'Result unavailable';
   const format = s.bestOf ? 'Best of ' + s.bestOf : 'Series';
@@ -185,7 +178,6 @@ function leagueSeries(d, s) {
     tid
       ? `<a class="side-head ${right ? 'right' : ''}" href="#league/${d.id}/team/${Number(tid)}">${crest(t)}<strong>${e(t.name || t.tag)}</strong></a>`
       : `<div class="side-head ${right ? 'right' : ''}">${crest(t)}<strong>TBD</strong></div>`;
-  const organizerLink = s.organizerResult ? ' · ' + external(s.organizerResult, 'BLAST series result') : '';
   const when = ['upcoming','unassigned'].includes(s.status) ? '<span>' + e(s.roundLabel || 'Upcoming') + '</span>' :
     '<button class="subtle" data-settings>' + e(timeLine(s)) + '</button>';
   return (
@@ -195,14 +187,12 @@ function leagueSeries(d, s) {
       team: s.teamA, opponent: s.teamB || null, before: s.startTime || s.scheduledTime || (s.status === 'upcoming' ? Math.min(d.asOf, Date.now()/1000) : null),
       games: s.gameIds, leagueId: d.id, seriesId: s.seriesId, href: '#league/' + d.id + '/series/' + s.id
     })}${(s.extraGameIds || []).map(id => '<p class="section-source"><a href="#game/' + id +
-      '">Additional lobby record ' + id + '</a> · Excluded from the series score.</p>').join('')}${nav ? sect('Bracket progression') + '<div class="list-links">' + nav + '</div>' : ''}<p class="source-line">${external(d.sourceUrl, d.source + ' league record')} · ${e(stamp(d.asOf))}${organizerLink}</p></div>${matchContext(row, d)}</div>`
+      '">Additional lobby</a> · Excluded from the series score.</p>').join('')}${nav ? sect('Bracket progression') + '<div class="list-links">' + nav + '</div>' : ''}${leagueSource(d)}</div>${matchContext(row, d)}</div>`
   );
 }
 function leagueSource(d) {
-  return '<p class="source-line">' + external(d.sourceUrl || d.url, d.source) + ' · ' +
-    (d.state === 'snapshot' ? 'Saved record' : 'Checked') + ' ' + e(stamp(d.asOf)) + (d.series.length && d.note ? ' · ' + e(d.note) : '') +
-    (d.stageSource ? ' · ' + external(d.stageSource, 'Tournament format and draw') : '') +
-    (d.organizerChecked ? ' · ' + external(d.url,'Organizer dates and venue') + ' · ' + e(stamp(d.organizerChecked)) : '') + '</p>';
+  if (d.state === 'snapshot') return '<p class="source-line">Last tournament update · ' + e(stamp(d.asOf)) + '</p>';
+  return d.state === 'results-only' ? '<p class="source-line">Tournament coverage may be incomplete.</p>' : '';
 }
 export async function leagueView(id, mode = 'overview', sid) {
   const maps = resultMaps(state.feeds);
@@ -241,7 +231,7 @@ export async function leagueView(id, mode = 'overview', sid) {
       '<p class="section-source">Tournament roster and recorded appearances · ' + e(state.rosters.asOf) + '</p>' +
       sect('Tournament appearance') +
       `<div class="appearance box"><a class="team-link" href="${teamUrl}">${crest(lookupTeam(d, team.teamId))}${e(team.name)}</a><span>${e(d.name)}</span>${Number.isInteger(player.gamesPlayed) ? '<span>' + player.gamesPlayed + ' recorded games</span>' : ''}</div>` +
-      match + await profileObservation('player', sid)
+      match + currentProfileLink('player', sid)
     );
   }
   if (mode === 'team') {
@@ -255,10 +245,7 @@ export async function leagueView(id, mode = 'overview', sid) {
     const before = Math.min(editionCutoff(d.endDate), d.asOf || Infinity);
     const lineup = roster
       ? sect('Tournament roster') +
-        rosterBlock(d.id, roster) +
-        (roster.sourceUrls?.length
-          ? '<p class="section-source">' + external(roster.sourceUrls[0], 'Roster source') + ' · ' + e(state.rosters.asOf) + '</p>'
-          : '')
+        rosterBlock(d.id, roster)
       : await recordedLineup(d, t.id, rows);
     return (
       crumb([
@@ -276,7 +263,6 @@ export async function leagueView(id, mode = 'overview', sid) {
       '</h3><p>' +
       rows.length +
       ' recorded series or games</p>' +
-      external('https://www.opendota.com/teams/' + t.id, 'OpenDota team profile') +
       '</div></div>' +
       lineup +
       recentMeetings({ team: t.id, leagueId: d.id, before }) +
@@ -285,7 +271,7 @@ export async function leagueView(id, mode = 'overview', sid) {
       leagueTable(
         d,
         rows.sort((a, b) => (b.startTime || b.scheduledTime || 0) - (a.startTime || a.scheduledTime || 0))
-      ) + await profileObservation('team', sid)
+      ) + currentProfileLink('team', sid)
     );
   }
   const source = leagueSource(d) + (d.id === 20486 ? '<p class="source-line">' +
@@ -362,11 +348,7 @@ async function recordedLineup(d, teamId, rows) {
   return (
     sect('Recorded lineup') +
     rosterList(players, d.id) +
-    '<p class="section-source">Players in <a href="#game/' +
-    id + '/' + d.id +
-    '">match ' +
-    id +
-    '</a></p>'
+    '<p class="section-source"><a href="#game/' + id + '/' + d.id + '">View last game</a></p>'
   );
 }
 function supplement(game, other) {
@@ -494,8 +476,7 @@ export function fillSeriesGames(main, disclosures, afterReady) {
       const row = resultMaps(state.feeds).find(r => r.matchId === id);
       const sides = parent && recordedSides(parent.league, teams, id, game);
       const roster = sides && completeSides(sides) ?
-        lineupPair('Players on this map', sides, leagueId, '<p class="section-source">' +
-          external(game?.valveSource || game?.statsSource || 'https://www.opendota.com/matches/' + id, 'Map ' + id) + '</p>', false) : '';
+        lineupPair('Players on this map', sides, leagueId, '', false) : '';
       panel.innerHTML = (game ? renderApiGame(game, row, teams) : empty('The scoreboard and draft for this map are not published in the available records.')) + roster;
       panel.querySelectorAll('details').forEach(detail => {
         const open = disclosures.get(id + '/' + detail.className);
@@ -524,7 +505,7 @@ export async function checkedQualifierView(id, region, key) {
   let source = '<p class="section-source">' + external(group.sourceUrl || item.sourceUrl, 'Qualifier archive') +
     (qualifierDate ? ' · ' + e(stamp(qualifierDate,'date')) : '') + '</p>';
   const teamId = key?.startsWith('team-') && Number(key.slice(5));
-  if (teamId && group.teams.some(t => t.id === teamId)) source += await profileObservation('team', teamId);
+  if (teamId && group.teams.some(t => t.id === teamId)) source += currentProfileLink('team', teamId);
   return html + source;
 }
 
@@ -556,23 +537,16 @@ export async function remoteGameView(id, leagueId) {
     }));
     const series = '#league/' + extra.leagueId + '/series/' + extra.nodeId;
     return crumb([['Matches', '#matches'], [sides.map(s => s.name).join(' vs. '), series], ['Additional lobby record']]) +
-      '<h1>Additional lobby record ' + id + '</h1><p>' + e(stamp(extra.startTime)) +
+      '<h1>Additional lobby</h1><p>' + e(stamp(extra.startTime)) +
       ' · This lobby overlaps the second scored game.</p>' +
       lineupPair('Recorded lobby players', sides, extra.leagueId,
-        '<p class="section-source">' + groups.reduce((n,s) => n + s.accounts.length, 0) + ' identified accounts · ' +
-        e(checked ? observed(checked) : 'Tournament roster edition · ' + state.rosters.asOf) + '</p>') +
-      '<a class="show-all" href="' + series + '">Back to the scored games</a><p class="section-source">' +
-      external('https://www.opendota.com/matches/' + id, 'OpenDota lobby record') + ' · ' +
-      external('https://api.opendota.com/api/leagues/' + extra.leagueId + '/matches', 'OpenDota league results') +
-      ' · ' + external('https://www.dota2.com/webapi/IDOTA2League/GetLeagueData/v001?league_id=' + extra.leagueId, 'Valve bracket') + '</p>';
+        checked ? '' : '<p class="section-source">Tournament roster · ' + e(state.rosters.asOf) + '</p>') +
+      '<a class="show-all" href="' + series + '">Back to the scored games</a>';
   }
   const match = await getGame(id, leagueId),
     row = feedRows(true).find((r) => r.matchId === id);
-  const across = external('https://www.opendota.com/matches/' + id, 'View game on OpenDota');
-  const summary = row?.status === 'finished' ? '<p class="source-line">' + e(stamp(row.time)) + ' · ' +
-    external(row.url, (row.provider || 'OpenDota') + ' result') + ' · ' +
-    e((row.savedAsOf ? 'Saved result · ' : 'Checked · ') + stamp(row.savedAsOf || row.observedAt || state.feeds.reports.asOf)) +
-    (row.disagreement ? ' · ' + external(row.disagreement, 'Sources disagree') : '') +
+  const summary = row?.status === 'finished' ? '<p class="source-line">' + e(stamp(row.time)) +
+    (row.disagreement ? ' · Result under review' : '') +
     (state.scores && matchResult(row) ? ' · Map result · ' + e(row.teamA + ' ' + matchResult(row) + ' ' + row.teamB) : '') +
     (state.scores && row.scoreType === 'kills' && [row.scoreA,row.scoreB].every(Number.isInteger)
       ? ' · Map kills ' + row.scoreA + ' : ' + row.scoreB : '') +
@@ -583,11 +557,11 @@ export async function remoteGameView(id, leagueId) {
       const { league, series } = parent;
       const sides = recordedSides(league, [series.teamA, series.teamB], id);
       const url = '#league/' + league.id + '/series/' + series.id;
-      return crumb([['Matches', '#matches'], [league.name, '#league/' + league.id], ['Series', url], ['Map ' + id]]) +
+      return crumb([['Matches', '#matches'], [league.name, '#league/' + league.id], ['Series', url], ['Game details']]) +
         '<h1>' + e(nodeTitle(league, series)) + '</h1><div class="detail-columns match-details"><div>' +
         (completeSides(sides) ? lineupPair('Players on this map', sides, league.id) : empty('Map lineup unverified.')) +
         recentMeetings({ team: series.teamA, opponent: series.teamB || null, leagueId: league.id, before: series.startTime, games: series.gameIds }) +
-        summary + empty('Detailed map statistics are unavailable in this edition.') + across +
+        summary + empty('Detailed map statistics are unavailable in this edition.') +
         '</div>' + matchContext(leagueRow(league, series), league) + '</div>';
     }
     if (!row) {
@@ -595,20 +569,17 @@ export async function remoteGameView(id, leagueId) {
       const saved = index?.games.find(([gid, lid]) => Number(gid) === id && (!leagueId || Number(leagueId) === lid));
       if (saved) {
         const [, lid, a, b, event, time] = saved;
-        return crumb([['Matches', '#matches'], [event, mainEventLink(lid)], ['Map ' + id]]) +
+        return crumb([['Matches', '#matches'], [event, mainEventLink(lid)], ['Game details']]) +
           '<h1>' + e(a + ' vs. ' + b) + '</h1><p class="source-line">Saved match listing · ' + e(stamp(time)) + '</p>' +
-          empty('The detailed game record and map lineup are currently unavailable.') + across;
+          empty('The detailed game record and map lineup are currently unavailable.');
       }
     }
     return (
       '<h1>' +
-      e(row ? row.teamA + ' vs. ' + row.teamB : 'Game ' + id) +
+      e(row ? row.teamA + ' vs. ' + row.teamB : 'Game details') +
       '</h1><div class="detail-columns match-details"><div>' +
       summary + empty('The detailed game record and map lineup are currently unavailable.') +
       recentMeetings({ team: row?.teamAId, opponent: row?.teamBId || null, before: row?.time, games: [id], seriesId: row?.seriesId, leagueId: row?.leagueId }) +
-      '<p>' +
-      across +
-      '</p>' +
       '</div>' + (row ? matchContext(row) : '') + '</div>'
     );
   }
@@ -637,7 +608,7 @@ export async function remoteGameView(id, leagueId) {
       [eventName, eventHref],
       ...(qualifier ? [[seriesNames.join(' vs. '), qualifier.href]] : []),
       ...(march ? [[march.teamA + ' vs. ' + march.teamB, '#history/match/' + march.id]] : []),
-      [String(id)]
+      ['Game details']
     ]) +
     `<h1>${e(sides.map(side => side.name).join(' vs. '))}</h1><div class="detail-columns match-details"><div>${sect('Game Details')}<div class="box game-detail">${renderApiGame(match, row, seriesTeams, teams)}</div><div class="listing-tools">${toggleScores()}</div>${mapRoster}${history}</div>${context}</div>`
   );
@@ -725,7 +696,7 @@ export async function currentPlayerView(value, originGame, leagueId) {
     profile = info?.data;
   const identity = accountIdentity(id);
   const listed = directory?.data.rows.find(p => p.id === id);
-  const name = profile?.name || listed?.name || row?.name || row?.personaname || profile?.personaname || identity.name || 'Player ' + id;
+  const name = profile?.name || listed?.name || row?.name || row?.personaname || profile?.personaname || identity.name || 'Player profile';
   const pick = row && state.hero.get(row.hero_id);
   const person = { ...identity, ...listed, id, name, avatar:profile?.avatar || listed?.avatar };
   const credit = photoCredit(person, true);
@@ -746,16 +717,11 @@ export async function currentPlayerView(value, originGame, leagueId) {
       (state.scores ? ' · Deaths ' + e(row.deaths ?? '–') + ' · Assists ' + e(row.assists ?? '–') : '') +
       '</p><a class="tile-link" href="#game/' +
       Number(originGame) + (game.valveSource ? '/' + game.leagueid : '') +
-      '">Open game ' +
-      Number(originGame) +
-      '</a>' + (game.valveSource ? '<p class="section-source">' + external(game.valveSource, 'Valve map record') +
-        (game.saved === 'edition' ? ' · Saved edition · Checked ' : game.saved || !navigator.onLine ? ' · Saved observation · Checked ' : ' · Checked ') +
-      e(stamp(game.valveChecked)) + '</p>' : '') + '</div>'
+      '">Open game</a></div>'
     : '';
   const heroList = top.length
     ? sect('Most played heroes') +
-      '<p class="intro">Games recorded on this OpenDota account · ' + (heroes.saved ? 'Saved · ' : 'Checked · ') +
-      e(stamp(heroes.asOf)) + '</p><div class="hero-grid">' +
+      (heroes.saved ? '<p class="intro">' + e(observed(heroes)) + '</p>' : '') + '<div class="hero-grid">' +
       top
         .map(
           (h) =>
@@ -778,15 +744,10 @@ export async function currentPlayerView(value, originGame, leagueId) {
     e(name) +
     '</h1><div class="profile-head box">' +
     playerImage(person, true, 'portrait') +
-    '<div>' + (identity.realName ? '<h2>' + e(identity.realName) + '</h2>' : '') + '<p>Account ' +
-    id +
-    (profile?.loccountrycode || identity.country ? ' · ' + e(profile?.loccountrycode || identity.country) : '') +
-    '</p>' + (credit ? '<p data-photo-credit>' + credit + '</p>' : '') +
-    external('https://www.opendota.com/players/' + id, 'OpenDota player profile') +
-    (profile ? ' · ' + (info.saved ? 'Saved · ' : 'Checked · ') + e(stamp(info.asOf)) : '') +
-    '</div></div>' +
-    (!profile && listed ? '<p class="section-source">OpenDota player directory · ' + e(observed(directory)) + '</p>' :
-      !profile && identity.name ? '<p class="section-source">Tournament identity · ' + e(state.rosters.asOf) + '</p>' : '') +
+    '<div>' + (identity.realName ? '<h2>' + e(identity.realName) + '</h2>' : '') +
+    (profile?.loccountrycode || identity.country ? '<p>' + e(profile?.loccountrycode || identity.country) + '</p>' : '') +
+    (credit ? '<p data-photo-credit>' + credit + '</p>' : '') + '</div></div>' +
+    (info?.saved ? '<p class="section-source">' + e(observed(info)) + '</p>' : '') +
     match +
     heroList +
     (!profile && !top.length ? empty('Additional public player statistics are unavailable.') : '')

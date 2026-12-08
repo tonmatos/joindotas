@@ -72,7 +72,7 @@ function kills(value) {
 
 async function recentGames(which) {
   const circuit = which === 'circuit';
-  const response = circuit ? await readRelay('/api/valve-results', 300) : await read(dota + 'proMatches', 300);
+  const response = circuit ? await readRelay('/api/valve-results', 300) : await read(dota + 'proMatches', 50);
   const asOf = response.asOf, data = circuit ? response.data?.games : response.data;
   if (!Array.isArray(data)) throw Error('Invalid results feed');
   const matches = data
@@ -109,12 +109,12 @@ async function recentGames(which) {
 }
 
 async function listedLobbies() {
-  const { data, asOf } = await read(dota + 'live', 45);
+  const { data, asOf } = await read(dota + 'live', 20);
   if (!Array.isArray(data) || now() - asOf > 300 || asOf > now() + 60) throw Error('Expired lobby list');
   const active = data.filter(g => !g.deactivate_time && g.last_update_time >= now() - 300 && g.last_update_time <= now() + 60);
   if (data.length && !active.length && !data.some(g => g.last_update_time >= now() - 300 && g.last_update_time <= now() + 60)) throw Error('Stale spectator feed');
   const matches = active.filter(g => positiveId(g.match_id) && positiveId(g.league_id)).map(g => ({
-    id: 'lobby-' + g.match_id, matchId: Number(g.match_id), leagueId: Number(g.league_id), league: 'League ' + g.league_id,
+    id: 'lobby-' + g.match_id, matchId: Number(g.match_id), leagueId: Number(g.league_id), league: knownTournament({leagueId:g.league_id})?.name || 'League game',
     teamA: g.team_name_radiant || 'Unknown', teamB: g.team_name_dire || 'Unknown', time: null,
     gameTime: Number.isInteger(g.game_time) ? g.game_time : null,
     lastUpdate: g.last_update_time, status: 'listed', provider: 'OpenDota',
@@ -219,7 +219,7 @@ export function resultMaps(feeds, includeUnlinked = false) {
 }
 
 async function liveGames(recent) {
-  const { data, asOf } = await read(dota + 'live', 45);
+  const { data, asOf } = await read(dota + 'live', 20);
   if (!Array.isArray(data)) throw Error('Invalid live feed');
   if (now() - asOf > 300) throw Error('Expired spectator observation');
   // OpenDota includes closed lobbies in this response. A live badge requires a recent heartbeat.
@@ -294,7 +294,7 @@ function fieldValue(value) {
 }
 
 async function upcomingSeries() {
-  const [response, esl, blast] = await Promise.all([read(calendar, 1800, 'text').catch(async () => {
+  const [response, esl, blast] = await Promise.all([read(calendar, 50, 'text').catch(async () => {
     const stored = await readRelay('/api/spectate/calendar');
     return { data:stored.data.calendar, saved:true };
   }), organizer('esl'), organizer('blast'), catalog('tournaments')]);

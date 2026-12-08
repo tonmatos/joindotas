@@ -18,7 +18,7 @@ import { tierFor, tierControl, tierLabel, matchesTier, tournamentRef } from './t
 import { rosterList, playerCard } from './rosters.js';
 import { draftSide } from './coverage.js';
 import { renderApiGame } from './other-events.js';
-import { feedNote, feedRows } from './ticker.js';
+import { feedRows } from './ticker.js';
 
 export const coverageFilter = { text: '', host: '', layout: 'grid', open: false };
 const originalTeamId = (url) => Number(String(url || '').match(/\/teams\/(\d+)(?:-|\/|$)/)?.[1]) || 0;
@@ -248,10 +248,8 @@ function eventRows(source) {
   const feed = all.filter(r => ['upcoming', 'live', 'ongoing', 'listed'].includes(r.status) && !isPastLeague(r.leagueId, today));
   const scheduled = (calendar?.events || []).map(c => ({ ...c, ...tournamentRef(c) }))
     .filter(c => c.endDate >= today && !isPastLeague(c.leagueId, today));
-  const checked = calendar?.asOf ? (calendar.state === 'snapshot' ? 'Saved calendar' : 'Calendar issued') + ' · ' + stamp(calendar.asOf) : '';
-  const activityNote = r => r.status === 'listed' ? 'OpenDota spectator selection · ' + stamp(r.lastUpdate)
-    : r.status === 'ongoing' ? 'Series in progress · ' + stamp(r.lastUpdate)
-    : r.status === 'live' ? 'Spectator update · ' + stamp(r.lastUpdate) : checked;
+  const schedule = calendar?.state === 'snapshot' ? 'Last schedule update · ' + stamp(calendar.asOf) : '';
+  const activityNote = r => r.status === 'listed' ? 'Lobby open' : inPlay(r) ? 'In progress' : schedule;
   const sameEvent = (row, id, tier) => row.leagueId ? row.leagueId === id :
     !!tier && tierFor({name:row.league || row.name}) === tier;
   const curated = Object.values(state.extras.events).map(({leagueId}) => {
@@ -265,13 +263,13 @@ function eventRows(source) {
       href: mainEventLink(x.leagueId), host: x.facts.host, startDate: x.facts.startDate,
       endDate: x.facts.endDate, banner: x.banner,
       active: observation || listed ? true : withinDates ? 'unverified' : false,
-      note: observation ? activityNote(observation) : listed ? checked : withinDates ? 'Status unverified' : ''
+      note: observation ? activityNote(observation) : listed ? schedule : withinDates ? 'Status unverified' : ''
     };
   }).filter(c => c.active);
   const active = new Map();
   for (const c of scheduled) {
     if (curated.some(x => sameEvent(c, x.id, x.tier))) continue;
-    active.set(c.leagueId || c.name, { ...c, id:c.leagueId, active:true, note:checked });
+    active.set(c.leagueId || c.name, { ...c, id:c.leagueId, active:true, note:schedule });
   }
   for (const r of feed) {
     if (!r.league || curated.some(x => sameEvent(r, x.id, x.tier))) continue;
@@ -284,7 +282,7 @@ function eventRows(source) {
     if (curated.some(c => c.id === league.id) || !league.startDate || !league.endDate || league.endDate < today) continue;
     const event = active.get(league.id);
     active.set(league.id, { ...leagueCard(league), active:league.ticket ? 'unverified' : true,
-      note:league.ticket ? 'Valve league window · Schedule unconfirmed' : 'Organizer dates', ...event });
+      note:league.ticket ? 'Schedule unconfirmed' : '', ...event });
   }
   const leagues = new Set([...curated, ...active.values()].map(c => c.id).filter(Boolean));
   for (const r of all.filter(r => r.status === 'finished' && r.time >= Date.now() / 1000 - 7 * 86400)) {
@@ -339,10 +337,7 @@ export function coverageResults(source) {
         f.layout === 'list'
           ? `<div class="cover-list"><table><thead><tr><th>Tournament</th><th>Dates</th></tr></thead><tbody>${rows.map((c) => `<tr><td><a href="${e(c.href)}">${e(c.name)}</a><small class="coverage-status">${e([tierLabel(c.tier), c.host, c.location, c.note].filter(Boolean).join(' · '))}</small></td><td>${e(eventDates(c.startDate,c.endDate) || 'Not listed')}</td></tr>`).join('')}</tbody></table></div>`
           : `<div class="coverage-tiles">${rows.map(tournamentCard).join('')}</div>`;
-      const note = active === true && source !== '2022'
-        ? '<details class="coverage-feed-note"><summary>Schedule and live sources</summary><p>' +
-          ['upcoming','series','live','lobbies'].map(k => e(feedNote(state.feeds?.[k]))).join('<br>') + '</p></details>' : '';
-      return `<section class="coverage-list-section">${sect(title)}${rows.length ? content : empty('No coverages to display.')}${note}</section>`;
+      return `<section class="coverage-list-section">${sect(title)}${content}</section>`;
     })
     .join('');
 }
@@ -390,7 +385,7 @@ function historicPicks(match, boards = state.march.raw.maps) {
       const teams = { ids: [board.radiant_team_id, board.dire_team_id], names: [board.radiant_team.name, board.dire_team.name] };
       const order = match.detail.mapTeamIds || [teams.ids[teams.names.indexOf(match.teamA)]];
       content = renderApiGame(board, null, order, teams) +
-        '<a class="show-all" href="#game/' + Number(g.mapId) + '">Open map ' + e(g.mapId) + '</a>';
+        '<a class="show-all" href="#game/' + Number(g.mapId) + '">Open game ' + e(g.number) + '</a>';
       if (board.earlierSheetLobby && g.teams?.length)
         content += '<details class="game-stats earlier-lobby"><summary>Earlier lobby picks from the original match sheet</summary>' +
           preservedDraft(g, false) + '</details>';

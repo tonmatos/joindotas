@@ -16,7 +16,7 @@ function issued(feed, key) {
 }
 
 export async function reportedResults() {
-  const response = await read(tournaments + 'recent-completed', 420).catch(async () =>
+  const response = await read(tournaments + 'recent-completed', 50).catch(async () =>
     ({ ...await readRelay('/api/spectate/results'), saved:true }));
   const { data } = response;
   const asOf = issued(data, 'games');
@@ -78,7 +78,7 @@ function seriesWins(s) {
 }
 
 export async function reportedLive() {
-  const { data } = await read(spectate + 'live-matches', 60);
+  const { data } = await read(spectate + 'live-matches', 20);
   const asOf = issued(data, 'matches');
   if (now() - asOf > 300) throw Error('Expired live series observation');
   const matches = data.matches.flatMap(s => {

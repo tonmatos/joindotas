@@ -44,6 +44,8 @@ export function clearMatchFields() {
 }
 clearMatchFields();
 let grouped = false;
+const previewSize = 12;
+let allUpcoming = false;
 function sameLiveMatch(game, series) {
   if (game.leagueId && series.leagueId && game.leagueId !== series.leagueId) return false;
   if (game.seriesId && series.seriesId && game.seriesId !== series.seriesId) return false;
@@ -140,7 +142,7 @@ const leagueResults = new Map();
 const schedules = new Map();
 export function upcomingRows() {
   const now = Date.now() / 1000;
-  const recentSchedules = [...schedules.values()].filter(s => now - s.asOf <= 1800).flatMap(s => s.rows);
+  const recentSchedules = [...schedules.values()].filter(s => now - s.asOf <= 7200).flatMap(s => s.rows);
   const published = (state.feeds?.upcoming?.matches || []).flatMap(row => {
     const schedule = schedules.get(row.leagueId);
     if (schedule?.started.has(row.leagueNodeId)) return [];
@@ -314,20 +316,19 @@ function liveScorecard(row) {
     team('A') + '<div class="scorecard-score">' + inPlayScore(row) + '</div>' + team('B') + '</div></a>';
 }
 export function matchWidget() {
-  const feeds = state.feeds || {};
   const included = row => matchesTier(rowTier(row)) && confirmedPair(row);
   const [fixtures, results] = matchSets('');
   const tier = row => rowTier(row)?.tier || 4;
   // A busy live slate must not consume the space reserved for confirmed starts.
   const live = fixtures.filter(r => inPlay(r) && included(r)).sort((a,b) =>
     Number(b.scoreType === 'series') - Number(a.scoreType === 'series') || tier(a) - tier(b));
-  const upcoming = fixtures.filter(r => r.status === 'upcoming' && included(r)).slice(0, 8);
+  const upcoming = fixtures.filter(r => r.status === 'upcoming' && included(r));
   const recent = results
     .filter(r => included(r) && matchResult(r) && (!r.disagreement || r.scoreType === 'series'))
     .sort((a,b) => dateKey(b.time).localeCompare(dateKey(a.time)) ||
       Number(b.scoreType === 'series') - Number(a.scoreType === 'series') || tier(a) - tier(b) || b.time - a.time)
-    .slice(0, 5);
-  function widgetRows(key, title, rows) {
+    .slice(0, 10);
+  function widgetRows(key, title, rows, more = '') {
     if (!rows.length) return '';
     const groups = new Map();
     for (const row of rows) {
@@ -338,10 +339,10 @@ export function matchWidget() {
     const body = [...groups].map(([name, list]) =>
       (name ? '<h4 class="ticker-event">' + e(name) + '</h4>' : '') +
       list.map(row => inPlay(row) ? liveScorecard(row) : scheduleRow(row, feedHref(row), true)).join('')).join('');
-    return `<section class="phase" data-pane="${key}">${phaseHeading(key,title,rows.length)}${body}</section>`;
+    return `<section class="phase" data-pane="${key}">${phaseHeading(key,title)}${body}${more}</section>`;
   }
   return (
-    '<aside class="ticker widget"><div class="ticker-head"><h3>Matches</h3><button type="button" data-group aria-label="Group matches by tournament" aria-pressed="' +
+    '<aside class="ticker widget"><div class="ticker-head"><h3><a href="#matches">Matches</a></h3><button type="button" data-group aria-label="Group matches by tournament" aria-pressed="' +
     grouped +
     '" title="Group by tournament">' +
     icon('bracket') +
@@ -350,20 +351,13 @@ export function matchWidget() {
     '</div>' +
     tierControl() +
     widgetRows('live', 'Live now', live) +
-    widgetRows('upcoming', 'Upcoming', upcoming) +
+    widgetRows('upcoming', 'Upcoming', allUpcoming ? upcoming : upcoming.slice(0, previewSize), upcoming.length > previewSize
+      ? '<button class="show-all" data-expand-upcoming aria-expanded="' + allUpcoming + '">' +
+        (allUpcoming ? 'Show fewer matches' : 'Show all upcoming matches') + '</button>' : '') +
     widgetRows('recent', 'Recent results', recent) +
     (!live.length && !upcoming.length && !recent.length ? empty('No verified matches for the selected tiers.') : '') +
-    '<details class="ticker-sources"' + (document.querySelector('.ticker-sources[open]') ? ' open' : '') +
-    '><summary>Match data sources</summary><p class="ticker-footnote">' + e(seriesStatus(feeds.series)) + '</p>' +
-    (feeds.live?.state === 'unavailable' ? '<p class="ticker-footnote">OpenDota lobby status unavailable.</p>' : '') +
-    (feeds.recent?.state === 'unavailable' ? '<p class="ticker-footnote">OpenDota results unavailable.</p>' : '') +
-    (feeds.live?.state === 'partial' ? '<p class="ticker-footnote">Partial spectator coverage.</p>' : '') +
-    (recent.some(r => r.seriesHref && r.savedAsOf) ? '<p class="ticker-footnote">Saved bracket · ' +
-      e(stamp(Math.min(...recent.filter(r => r.seriesHref && r.savedAsOf).map(r => r.savedAsOf)))) + '</p>' : '') +
-    (feeds.upcoming?.state === 'snapshot' ? '<p class="ticker-footnote">Saved schedule · ' + e(stamp(feeds.upcoming.asOf)) + '</p>' : '') +
-    (feeds.upcoming?.state === 'unavailable' ? '<p class="ticker-footnote">Schedule feed unavailable.</p>' : '') +
-    '<p class="ticker-footnote">' + e(resultsStatus(feeds)) + '</p>' + lobbyList() +
-    '</details><a class="show-all" href="#matches">Show all matches</a></aside>'
+    scheduleNotice() +
+    '<a class="show-all" href="#matches">Show all matches</a></aside>'
   );
 }
 export function feature() {
@@ -373,7 +367,7 @@ export function feature() {
   const details = item.changes ? [heroes.length + ' heroes', item.changes.items + ' items'].join(' · ') : '';
   const url = item.patch ? 'https://www.dota2.com/patches/' + encodeURIComponent(item.patch) : item.url;
   return '<article class="current-feature"><div class="current-feature-art">' + newsImage(item,true) + '</div>' +
-    '<div class="current-feature-copy"><small>' + icon(item.patch ? 'patch' : 'content') + 'Valve · ' +
+    '<div class="current-feature-copy"><small>' + icon(item.patch ? 'patch' : 'content') +
     e(stamp(item.posted,'date')) + '</small><h2><a href="' + e(item.url) + '">' + e(item.title) + '</a></h2>' +
     (details ? '<div class="patch-changes"><span class="patch-heroes">' + heroes.slice(0,4).map(id =>
       heroPic(id, state.hero.get(id)?.name || '')).join('') + '</span>' + e(details) + '</div>' :
@@ -416,7 +410,7 @@ export function storyView() {
     art('spirit.webp') +
     '" alt="Team Spirit’s Miposhka, pictured in 2024"><div class="box"><p class="meta">17 October 2021 · Bucharest</p><p>Team Spirit beat PSG.LGD 3–2 in the grand final. Spirit took the first two games, PSG.LGD levelled the series, and the deciding game gave Spirit the Aegis of Champions.</p><p><a class="btn" href="#league/13256">Explore the tournament</a></p><p class="source-line">' +
     external(original, 'Read the original joinDOTA report') +
-    '</p></div></article><div>' +
+    '</p></div></article><div id="home-ticker">' +
     matchWidget() +
     '</div></div>'
   );
@@ -431,57 +425,21 @@ export function archiveRows() {
     }))
     .sort((a, b) => b.time - a.time);
 }
-export function feedNote(section) {
-  if (!section) return 'Waiting for feed.';
-  const prefix = { checking: 'Checking', snapshot: 'Saved copy', unavailable: 'Unavailable', partial: 'Partial coverage' }[section.state] || 'Checked';
-  return [section.source, prefix + (section.asOf ? ' ' + stamp(section.asOf) : ''), section.note]
-    .filter(Boolean)
-    .join(' · ');
-}
-function seriesStatus(series) {
-  if (!series || series.state === 'checking') return 'Checking live series…';
-  if (series.state === 'unavailable' || Date.now() / 1000 - series.asOf > 300) return 'Spectate live series unavailable.';
-  const count = series.matches.length;
-  return (count ? count + ' series in progress on Spectate' : 'No live series listed by Spectate') +
-    (series.state === 'partial' ? ' (partial)' : '') + ' · ' + stamp(series.asOf);
-}
-function resultsStatus(feeds) {
-  const reports = feeds.reports;
-  const status = [];
-  if (reports?.asOf) status.push((reports.state === 'snapshot' ? 'Saved Spectate selection' : 'Spectate tournament selection') +
-    ' · ' + reports.matches.length + ' reported maps · ' + stamp(reports.asOf));
-  else status.push('Spectate results unavailable.');
-  if (reports?.emptyAt) status.push('Spectate returned an empty selection · ' + stamp(reports.emptyAt));
-  if (feeds.recent.state === 'snapshot') status.push('Saved game results from OpenDota · ' + stamp(feeds.recent.asOf));
-  else if (feeds.recent.state === 'unavailable') status.push('OpenDota results unavailable.');
-  else status.push('OpenDota · ' + (feeds.recent.returned ?? feeds.recent.matches.length) + ' completed games returned · ' + stamp(feeds.recent.asOf));
-  for (const s of [feeds.recent, feeds.circuit]) {
-    if (!s?.asOf) { if (s?.source === 'Valve') status.push('Valve map records unavailable.'); continue; }
-    if (s.source === 'Valve') status.push((s.state === 'snapshot' ? 'Saved Valve results' : 'Valve') +
-      ' · ' + (s.returned ?? s.matches.length) + ' league maps · ' + stamp(s.asOf));
-    if (s.state === 'partial') {
-      const retained = s.matches.filter(r => r.retained).length;
-      status.push(s.source + ' partial coverage' + (retained ? ' · ' + retained + ' earlier observations retained' : ''));
-    }
-    const newest = s.matches.find(r => !r.retained);
-    if (newest) status.push(s.source + ' latest map · ' + stamp(newest.time));
-  }
-  return status.join(' · ');
+export function scheduleNotice() {
+  const calendar = state.feeds?.upcoming;
+  if (calendar?.state === 'unavailable') return '<p class="ticker-footnote">Schedule temporarily unavailable.</p>';
+  return calendar?.state === 'snapshot' && calendar.asOf
+    ? '<p class="ticker-footnote">Last schedule update · ' + e(stamp(calendar.asOf)) + '</p>' : '';
 }
 
 function lobbyList() {
-  const group = state.feeds?.lobbies;
-  if (!group?.asOf || !navigator.onLine || Date.now() / 1000 - group.asOf > 300)
-    return '<p class="ticker-footnote">OpenDota league lobby listing unavailable. ' + external('https://www.datdota.com/live', 'Check datdota’s own live page') + '</p>';
   const completed = completedMaps(), rows = otherLobbies(liveRows(completed), completed);
   if (!rows.length) return '';
   const open = document.querySelector('.league-lobbies[open]') ? ' open' : '';
-  return '<details class="league-lobbies" data-lobby-as-of="' + Number(group.asOf) + '"' + open + '><summary>League lobbies on OpenDota · ' + rows.length +
-    '</summary><p>League games with a recent heartbeat in the public spectator feed. Checked ' + e(stamp(group.asOf)) + '. ' +
-    external('https://www.datdota.com/live', 'More lobbies on datdota') + '</p><ul>' +
+  return '<details class="league-lobbies" data-lobby-as-of="' + Number(state.feeds.lobbies.asOf) + '"' + open +
+    '><summary>Other league lobbies</summary><ul>' +
     rows.map(r => '<li><a href="' + e(feedHref(r)) + '">' + e(r.league + ' · ' + (r.teamA === 'Unknown' && r.teamB === 'Unknown'
-      ? 'Game ' + r.matchId : r.teamA + ' vs. ' + r.teamB)) +
-      '</a>' + (r.advanced ? ' · Clock advanced' : '') + '</li>').join('') + '</ul></details>';
+      ? 'Teams pending' : r.teamA + ' vs. ' + r.teamB)) + '</a></li>').join('') + '</ul></details>';
 }
 export function matchSets(source) {
   if (source === 'archive') return [[], archiveRows()];
@@ -548,12 +506,7 @@ export function matchColumns(source = '', sets = matchSets(source)) {
       return a.includes(t1) && b.includes(t2) || b.includes(t1) && a.includes(t2);
     })
   );
-  if (!source) {
-    const feeds = state.feeds;
-    const stale = feeds.upcoming.state === 'snapshot' ? 'Saved schedule · ' + stamp(feeds.upcoming.asOf) :
-      feeds.upcoming.state === 'unavailable' ? 'Schedule feed unavailable.' : '';
-    return (stale ? '<p class="section-source">' + e(stale) + '</p>' : '') + scheduleView(current, recent, notice) + lobbyList();
-  }
+  if (!source) return scheduleNotice() + scheduleView(current, recent, notice) + lobbyList();
   const pane = f.mobilePanes[source] || (current.length || !recent.length ? 'upcoming' : 'recent');
   const archive = source === '2022' ? '20 March 2022 archive' : 'TI9 archive';
   const upcomingEmpty = 'No matching fixtures in the ' + archive + '.';
@@ -592,18 +545,10 @@ export function matchesView(source = '') {
     <div class="match-options">${tierControl()}${source ? scoreSwitch() : modeButtons(f.layout, 'matches')}</div>
     <details class="match-secondary" ${f.advanced ? 'open' : ''}><summary>${icon('filter')} ${source ? 'Filters &amp; display' : 'Filters'}</summary>
       <div class="original-filters">${controls}</div><div id="match-choices" hidden>${matchChoices(sets)}</div>
-      <div class="listing-tools">${source ? modeButtons(f.layout, 'matches') : ''}<button data-clear-filters>Clear fields</button><button data-settings>${icon('clock')} ${e(state.zone)}</button>${source ? '' : '<button data-refresh>Refresh feeds</button>'}</div>
-      ${source ? '' : '<details class="feed-details"><summary>Sources &amp; update times</summary><p class="feed-note">' + matchFeedNotes() + '</p></details>'}
+      <div class="listing-tools">${source ? modeButtons(f.layout, 'matches') : ''}<button data-clear-filters>Clear fields</button><button data-settings>${icon('clock')} ${e(state.zone)}</button>${source ? '' : '<button data-refresh>Refresh matches</button>'}</div>
     </details></header><div id="matches-body">${matchColumns(source, sets)}</div></div>`;
 }
 
-export function matchFeedNotes() {
-  return e(seriesStatus(state.feeds.series)) + '<br>' + e(resultsStatus(state.feeds)) + '<br>' +
-    ['live', 'lobbies', 'series', 'upcoming', 'recent', 'circuit', 'reports'].map((k) => e(feedNote(state.feeds[k]))).join('<br>') +
-    [...leagueResults.entries()].filter(([, l]) => l.rows.length).map(([id, l]) =>
-      '<br>' + e(l.rows[0].league + ' · ' + (l.state === 'snapshot' ? 'Saved bracket' : 'League record') + ' · ' + stamp(l.asOf)) +
-      ' · ' + external('https://www.dota2.com/webapi/IDOTA2League/GetLeagueData/v001?league_id=' + id, 'Valve')).join('');
-}
 const observedPlayers = (row, side) => row.lineups?.[side] ||
   (row.status === 'live' ? row.players?.filter(p => p.side === side) : null) || [];
 
@@ -666,8 +611,7 @@ export function observedLineups(row) {
     players:observedPlayers(row, side).map(p => mapPlayer(row.leagueId, row['team' + side + 'Id'],
       p.accountId, p.name, row.currentMapId || row.matchId))
   }));
-  return sides.some(s => s.players.length) ? lineupPair('Observed lobby players', sides, row.leagueId,
-    '<p class="section-source">OpenDota spectator lobby.</p>') : '';
+  return sides.some(s => s.players.length) ? lineupPair('Observed lobby players', sides, row.leagueId) : '';
 }
 
 export function fixtureView(id) {
@@ -675,7 +619,7 @@ export function fixtureView(id) {
   if (!r)
     return (
       '<h1>Match information</h1>' +
-      empty('This fixture has left the current feed. Its tournament may have posted a result.') +
+      empty('This match is no longer on the schedule. Check recent results.') +
       '<a class="btn" href="#matches">Open matchticker</a>'
     );
   const starters = ['A','B'].map(side => ({ name:r['team' + side],
@@ -689,7 +633,7 @@ export function fixtureView(id) {
     empty(r.status === 'upcoming' ? 'Picks and bans will appear after the draft is published.' :
       'No draft or scoreboard has been published for this fixture yet.');
   const title = r.status === 'listed' && r.teamA === 'Unknown' && r.teamB === 'Unknown' ?
-    r.league + ' · Game ' + r.matchId : r.teamA + ' vs. ' + r.teamB;
+    r.league + ' · Teams pending' : r.teamA + ' vs. ' + r.teamB;
   const sides = ['A','B'].map(side => {
     const t = entryTeam(r, side), tid = r['team' + side + 'Id'];
     const label = crest(t) + '<strong>' + e(t.name) + '</strong>';
@@ -697,8 +641,6 @@ export function fixtureView(id) {
     return tid && r.leagueId ? '<a' + cls + ' href="#league/' + r.leagueId + '/team/' + tid + '">' + label + '</a>' :
       '<div' + cls + '>' + label + '</div>';
   });
-  const provider = {live:'live', listed:'lobbies', ongoing:'series', upcoming:'upcoming'}[r.status] ||
-    (r.reportSeries ? 'reports' : 'recent');
   const when = r.status === 'upcoming' ? '<span>' + e(r.stage || r.format || 'Upcoming') + '</span>' :
     '<button class="subtle" data-settings>' + e(r.time ? stamp(r.time) : r.lastUpdate ? 'Updated ' + stamp(r.lastUpdate) : 'Start time unpublished') + '</button>';
   return crumb([['Matches','#matches'], [tournamentRef(r).name, leagueHref(r)], [r.stage || 'Match']]) +
@@ -709,8 +651,8 @@ export function fixtureView(id) {
     '<div class="detail-columns match-details"><div>' + picks + maps + lineup +
     (r.teamAId && r.teamBId ? recentMeetings({ team:r.teamAId, leagueId:r.leagueId, opponent:r.teamBId,
       before:r.time || r.lastUpdate, games:[r.matchId] }) : '') +
-    '<p class="source-line">' + (r.gameTime != null ? 'Game clock ' + (r.gameTime < 0 ? 'Pregame' : duration(r.gameTime)) + ' · ' : '') +
-    e(feedNote(state.feeds[provider])) + ' · ' + external(r.url, 'Match source') + '</p></div>' +
+    (r.gameTime != null ? '<p class="source-line">Game clock · ' + (r.gameTime < 0 ? 'Pregame' : duration(r.gameTime)) + '</p>' : '') +
+    (r.status === 'upcoming' ? scheduleNotice() : '') + '</div>' +
     matchContext({ ...r, href:feedHref(r) }) + '</div>';
 }
 export function tickerClick(target) {
@@ -720,10 +662,14 @@ export function tickerClick(target) {
     $('#matches-body [data-schedule-phase][aria-pressed=true]').focus({preventScroll:true});
     return true;
   }
-  if (target.hasAttribute('data-group')) {
-    grouped = !grouped;
+  if (target.hasAttribute('data-group') || target.hasAttribute('data-expand-upcoming')) {
+    const expand = target.hasAttribute('data-expand-upcoming');
+    if (expand) allUpcoming = !allUpcoming;
+    else grouped = !grouped;
     $('#home-ticker').innerHTML = matchWidget();
-    $('#home-ticker [data-group]').focus({ preventScroll: true });
+    const control = $(expand ? '#home-ticker [data-expand-upcoming]' : '#home-ticker [data-group]');
+    const next = expand && allUpcoming && document.querySelectorAll('#home-ticker [data-pane=upcoming] .table-team:not(.away)')[previewSize];
+    (next || control)?.focus({ preventScroll: !expand || allUpcoming });
     return true;
   }
   return false;

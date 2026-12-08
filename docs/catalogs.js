@@ -1,4 +1,4 @@
-import { e, external, icon, sect, stamp, empty, searchKey } from './core.js';
+import { e, icon, sect, stamp, empty, searchKey } from './core.js';
 import { readRelay } from './providers.js';
 import { availableImages, gameArtwork } from './public-media.js';
 
@@ -48,19 +48,16 @@ export async function organizer(key) {
 }
 
 export function observed(record) {
-  if (!record) return 'Observation unavailable';
+  if (!record) return 'Update unavailable';
   const old = record.saved || !navigator.onLine || Date.now() / 1000 - record.asOf > 7200;
-  return (old ? 'Last saved observation' : 'Source checked') + ' · ' + stamp(record.asOf);
+  return (old ? 'Last update' : 'Updated') + ' · ' + stamp(record.asOf);
 }
 
 export function catalogLabel(key) {
   const record = knownCatalog(key);
-  if (key === 'news' && record) {
-    const checks = [['Announcements', record.data.steamAt], ['Patch list', record.data.valveAt]];
-    return (record.saved ? 'Saved edition · ' : '') + checks.filter(([,at]) => at)
-      .map(([source,at]) => source + ' checked ' + stamp(at)).join(' · ');
-  }
-  return key === 'heroes' && !record ? 'Archived observation · 28 November 2026' : observed(record);
+  if (record?.saved) return 'Saved edition · ' + stamp(record.asOf);
+  if (key === 'news') return '';
+  return key === 'heroes' && !record ? 'Archive · 28 November 2026' : observed(record);
 }
 
 export function catalogStamp(key) {
@@ -83,10 +80,8 @@ export function officialNews(full = false) {
       newsImage(item) + icon(item.patch ? 'patch' : 'content')) +
     '</span><span><small>' + e(stamp(item.posted,'date')) + '</small><strong>' + e(item.title) + '</strong>' +
     (full && item.excerpt ? '<span class="bulletin-excerpt">' + e(item.excerpt) + '</span>' : '') + '</span></a>';
-  return (rows.length ? sect('More from Valve') + '<div class="bulletin-grid">' + rows.map(link).join('') + '</div>' : '') +
-    (!feed ? empty('Valve news is currently unavailable.') : '') +
+  return (rows.length ? sect('More news') + '<div class="bulletin-grid">' + rows.map(link).join('') + '</div>' : '') +
+    (!feed ? empty('News is currently unavailable.') : '') +
     (!full ? '<a class="outline-link" href="#news">All Dota 2 news</a>' : '') +
-    '<p class="section-source">' + catalogStamp('news') + ' · ' +
-    external('https://store.steampowered.com/news/app/570', 'Steam announcements') + ' · ' +
-    external('https://www.dota2.com/patches', 'Valve patch notes') + '</p>';
+    catalogStamp('news');
 }
