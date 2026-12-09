@@ -3735,15 +3735,20 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
   padding: 1px 3px 1px 9px;
 }
 .ticker [data-pane=recent] .schedule-row { grid-template-columns: minmax(0,1fr) 84px minmax(0,1fr) 22px; }
-.ticker .schedule-row .table-team { flex-direction: row; text-align: start; padding-inline: 1px; gap: 6px; font-size: 12px; }
-.ticker .schedule-row .table-team.away { flex-direction: row-reverse; text-align: end; }
+.ticker .schedule-row .table-team { flex-direction: row; text-align: start; padding-inline: 1px 10px; gap: 6px; font-size: 12px; }
+.ticker .schedule-row .table-team.away { flex-direction: row-reverse; text-align: end; padding-inline: 10px 1px; }
 .ticker .schedule-row .mark { width: 26px; height: 26px; }
-.ticker .schedule-row time { font-size: 13px; }
+.ticker .schedule-row time { font-size: 13px; white-space: nowrap; }
 .ticker .schedule-row .row-score { min-width: 0; font-size: 10px; padding: 4px; }
 .schedule-row .row-score[aria-pressed=true] { font-size: 13px; min-width: min(56px, 100%); }
 .ticker .schedule-row .match-details-link .glyph { font-size: 9px; }
 .ticker .show-all { width: 100%; border-radius: 7px; font: 600 13px/22px var(--heading); }
-@container (max-width: 334px) {
+.ticker abbr { display: none; text-decoration: none; }
+@container (max-width: 440px) {
+  .ticker .team-full { display: none; }
+  .ticker abbr { display: inline; }
+}
+@container (max-width: 354px) {
   .ticker .schedule-row .table-team, .ticker .schedule-row .table-team.away {
     flex-direction: column;
     justify-content: center;

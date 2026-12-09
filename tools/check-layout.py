@@ -83,6 +83,12 @@ def check_labels(page, path, width):
                 issues.push(['missing team or details target', row.innerText]);
                 continue;
             }
+            if (row.matches('.ticker .schedule-row')) {
+                const center = row.querySelector('.match-center').getBoundingClientRect();
+                const [left, right] = [...teams].map(t => t.lastElementChild.getBoundingClientRect());
+                if (center.left - left.right < 9 || right.left - center.right < 9)
+                    issues.push(['crowded ticker', row.innerText]);
+            }
             const score = row.querySelector('.row-score')?.getBoundingClientRect();
             if (score && link.getBoundingClientRect().left <= score.left + score.width / 2)
                 issues.push(['details in score column', row.innerText]);
@@ -138,7 +144,8 @@ def check_live(page, visit):
     page.route(results, lambda route: route.fulfill(json=[game, *series], headers=headers))
     # Simultaneous starts, a mirrored listing, and two unknown slots at the same time.
     pairs = ['Crystal City vs Inner Circle x Insanity', 'Sunset vs Sunrise', 'Ocean vs Mountain', 'Red vs Blue']
-    pairs += [f'Northern Club {i} vs Southern Club {i}' for i in range(10)]
+    pairs += ['Natus Vincere vs Team Spirit', 'Team Liquid vs Xtreme Gaming']
+    pairs += [f'Northern Club {i} vs Southern Club {i}' for i in range(8)]
     fixtures = [*pairs, 'Blue vs Red', 'TBD vs TBD', 'TBD vs TBD']
     calendar = 'BEGIN:VCALENDAR\n' + ''.join(
         f'BEGIN:VEVENT\nUID:spectate-match-{9001848000+i}@spectateesports.live\nDTSTAMP:{now:%Y%m%dT%H%M%SZ}\n'
@@ -178,6 +185,13 @@ def check_live(page, visit):
             .find(el => el.textContent.includes(team))?.getBoundingClientRect().height""", arg=live['teamA']).json_value()
         assert 0 < height <= 100, (width, 'live match height', height)
         check_labels(page, 'live home', width)
+        narrow = home.bounding_box()['width'] <= 440
+        for name, short in [('Natus Vincere', 'NAVI'), ('Team Spirit', 'Spirit'),
+                            ('Team Liquid', 'Liquid'), ('Xtreme Gaming', 'Xtreme')]:
+            team = home.locator('[data-pane=upcoming]').get_by_role('link', name=name, exact=True)
+            expect(team).to_have_text(short if narrow else name, use_inner_text=True)
+            if narrow:
+                expect(team.locator('abbr')).to_have_attribute('title', name)
     switch = page.locator('.ticker').get_by_role('switch', name='Show scores')
     switch.click()
     expect(card.locator('.scorecard-score')).to_contain_text(re.compile(r'1\s*[:×]\s*0'))
@@ -218,6 +232,7 @@ def check_live(page, visit):
         expect(rows).to_have_count(len(pairs))
         check_countdowns(rows, len(pairs))
         expect(pane).to_contain_text('Inner Circle x Insanity')
+        expect(pane.get_by_role('link', name='Natus Vincere', exact=True)).to_have_text('Natus Vincere')
         expect(pane.locator('.match-event-link')).to_have_count(1 if mode == 'list' else len(pairs))
         expect(pane).not_to_contain_text('TBD')
         expect(pane.locator('.play-badge, .row-score')).to_have_count(0)

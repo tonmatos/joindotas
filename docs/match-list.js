@@ -88,9 +88,16 @@ export function matchStatus(row, key) {
   if (row.status === 'tba' || row.status === 'unassigned') return 'TBA';
   return startCountdown(row.time);
 }
-function teamCell(row, side, href) {
+export function tickerName({ name, tag }) {
+  // Keep recognizable names before falling back to a club's tournament tag.
+  let short = name.replace(/^Team | Gaming$/gi, '').replace(/ Academy$/i, ' Acad.').replace(/ Philippines$/i, ' PH');
+  if (short.length > 10 && tag && tag.length < short.length) short = tag;
+  if (!short || short === name) return e(name);
+  return `<span class="team-full">${e(name)}</span><abbr title="${e(name)}" aria-label="${e(name)}">${e(short)}</abbr>`;
+}
+function teamCell(row, side, href, compact = false) {
   const t = entryTeam(row, side);
-  return `<a class="table-team ${side === 'B' ? 'away' : ''}" href="${e(href)}">${crest(t, 'mark', true)}<span>${e(t.name)}</span></a>`;
+  return `<a class="table-team ${side === 'B' ? 'away' : ''}" href="${e(href)}">${crest(t, 'mark', true)}<span>${compact ? tickerName(t) : e(t.name)}</span></a>`;
 }
 function detailsLink(row, href) {
   const label = row.matchId && row.scoreType !== 'series' ? 'Map details' : 'Match details';
@@ -249,7 +256,7 @@ function competition(row) {
 export function scheduleRow(r, href, compact = false, shared = false) {
   const upcoming = r.status === 'upcoming';
   const middle = upcoming && !compact ? '<span class="versus">vs</span>' : matchStatus(r, href);
-  const matchup = teamCell(r, 'A', href) + '<div class="match-center">' + middle + '</div>' + teamCell(r, 'B', href);
+  const matchup = teamCell(r, 'A', href, compact) + '<div class="match-center">' + middle + '</div>' + teamCell(r, 'B', href, compact);
   const context = compact ? '' : `<div class="match-clock">${clockLabel(r)}${r.disagreement ? '<small>Result under review</small>' : ''}</div>${shared ? '' : competition(r)}`;
   return `<article class="match-row schedule-row" data-match-id="${e(r.id)}">${context}${matchup}${detailsLink(r, href)}</article>`;
 }
