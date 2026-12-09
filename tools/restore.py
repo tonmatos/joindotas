@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
+from time import sleep
 from urllib.error import HTTPError
 from urllib.request import urlopen
 from refresh import DATA, OUT, NOW, load, save
@@ -12,10 +13,19 @@ ROOT=PAGES_URL+'data/'
 
 
 def download(path):
-    with urlopen(ROOT+path,timeout=20) as response:
-        body=response.read(8_000_001)
-        if len(body)>8_000_000:raise ValueError('Previous record exceeds size bound')
-        return body
+    for attempt in range(3):
+        try:
+            with urlopen(ROOT+path,timeout=20) as response:
+                body=response.read(8_000_001)
+                if len(body)>8_000_000:raise ValueError('Previous record exceeds size bound')
+                return body
+        except HTTPError as exc:
+            if attempt == 2 or exc.code not in (500,502,503,504):
+                raise
+            delay = exc.headers.get('Retry-After') or str(2**attempt)
+            if not delay.isdigit() or int(delay)>20:
+                raise
+            sleep(int(delay))
 
 
 def main():

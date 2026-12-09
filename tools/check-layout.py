@@ -1,5 +1,6 @@
 """Check responsive page geometry and navigation in a real browser, using the built site."""
 import argparse
+import hashlib
 import os
 import json
 import re
@@ -285,6 +286,64 @@ def check_countdowns(rows, count):
         expect(row.locator('time[data-due]')).to_have_text(re.compile(r'^(?:\d+d \d+h|(?:\d+h )?\d+m)$'))
         labels = row.evaluate("r => [r.innerText, ...Array.from(r.querySelectorAll('[title]'), e => e.title)].join(' ')")
         assert not re.search(r'\b\d{1,2}:\d\d\b', labels), labels
+
+
+def check_live_tournament(page, visit):
+    # Use the clock from check_live and a dated, digest-checked event independent of the hourly edition.
+    now = datetime.fromtimestamp(page.evaluate('Date.now()')/1000, timezone.utc)
+    stages = [dict(id=i,name=name,checked=int(now.timestamp())-60,teams=[],rounds=[])
+              for i,name in enumerate(('Group A','Group B','Playoffs'),1)]
+    cup = dict(id=900185,name='Layout Stage Cup',stages=stages,startDate=now.date().isoformat(),
+               endDate=(now+timedelta(days=1)).date().isoformat())
+    body = json.dumps(dict(rows=[cup]))
+    entry = dict(file='layout-draws.json',asOf=int(now.timestamp()),sha256=hashlib.sha256(body.encode()).hexdigest())
+    manifest = {'routes':{'/api/catalog/draws':entry}}
+    page.route('**/data/published/index.json', lambda r: r.fulfill(json=manifest))
+    page.route('**/data/published/layout-draws.json*', lambda r: r.fulfill(body=body))
+    pairs = [('North Wind','South Wind'), ('East Coast','West Coast'), ('South Wind','East Coast')]
+    games = [dict(id=9001850000+i,teamA=a,teamB=b,numberOfGames=3,scheduledAt=now.isoformat(),
+                  status='running' if i == 1 else 'not_started',scoreA=0,scoreB=int(i == 1))
+             for i,(a,b) in enumerate(pairs,1)]
+    fetched = now
+
+    def detail(route):
+        sid = int(route.request.url.split('=')[-1])
+        game = games[sid-1]
+        data = dict(eventStages=stages,fetchedAt=fetched.isoformat(),format='Single Elimination' if sid == 3 else 'Swiss',
+                    standings=[],bracket=[dict(section='main',round=1,label='Final' if sid == 3 else '',matches=[game])])
+        route.fulfill(json=data,headers={'Access-Control-Allow-Origin':'*'})
+
+    page.route('**/api/tournament-detail?id=*', detail)
+    page.evaluate("localStorage.removeItem('jd.scores')")
+    visit('?view=calendar/Layout%20Stage%20Cup', '.group-tables')
+    groups = page.locator('.group-tables table')
+    expect(groups).to_have_count(2)
+    for pool, names in zip(groups.all(),pairs[:2]):
+        expect(pool.locator('tbody .team-link')).to_have_text(list(names))
+    expect(groups.first.locator('.play-badge')).to_have_count(2)
+    card = page.locator('.bracket-card')
+    expect(card.locator('b')).to_have_text(list(pairs[2]))
+    check_concealed(page)
+    page.locator('.grid-commands .score-switch').click()
+    matches = page.locator('.pool-matches').first
+    matches.locator('summary').click()
+    expect(matches.locator('.in-play-score b')).to_have_text('0 × 1')
+    games[0].update(status='finished',scoreB=2,winnerName='South Wind')
+    games[2].update(status='running',scoreA=1)
+    fetched += timedelta(seconds=30)
+    page.clock.fast_forward(30000)
+    expect(card.locator('i')).to_have_text(['1','0'])
+    expect(groups.first.locator('tbody .team-link')).to_have_text(['South Wind','North Wind'])
+    expect(groups.first.locator('tbody tr').first.locator('td')).to_have_text(['1','1','1','0','0','2–0'])
+    expect(matches.locator('.row-score')).to_be_visible()
+    expect(matches.locator('.row-score')).to_have_text('0 : 2')
+    expect(groups.last.locator('tbody .team-link')).to_have_text(list(pairs[1]))
+    games[2].update(status='finished',scoreA=2,winnerName='South Wind')
+    fetched += timedelta(seconds=30)
+    page.clock.fast_forward(30000)
+    expect(card.locator('i')).to_have_text(['2','0'])
+    expect(card.locator('.won b')).to_have_text('South Wind')
+    expect(card.locator('.play-badge')).to_have_count(0)
 
 
 def check_stages(page, visit):
@@ -982,6 +1041,7 @@ def check(engine, base, channel, local_only):
         expect(fallback.locator('main')).to_have_attribute('data-route', '#archive')
         fallback.close()
         check_live(page, visit)
+        check_live_tournament(page, visit)
         context.unroute_all(behavior='wait')
     browser.close()
     print(f'{len(PAGES)} page checks at {len(WIDTHS)} widths, including tournament and mobile interactions.')

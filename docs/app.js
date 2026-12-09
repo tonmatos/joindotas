@@ -41,7 +41,8 @@ import { openQualifierGrid, qualifierForMap } from './event-page.js';
 import { setRevealed, resetRevealed } from './match-list.js';
 import { isPastLeague, rememberLeague } from './team-history.js';
 import { historyLeagueIds, loadLeague, readRelay, reconcileSeriesGames } from './league.js';
-import { loadTiers, toggleTier, tierFor, tournamentRef } from './tiers.js';
+import { loadTiers, toggleTier, tierFor, tournamentRef, reportedEvent } from './tiers.js';
+import { refreshStages } from './spectate.js';
 import { discoverMissingImage, loadTeamMarks, refreshFeedMarks } from './marks.js';
 import { replaceMissingImage, retryImages } from './public-media.js';
 import { bindRoutes, currentRoute, setPageMetadata } from './navigation.js';
@@ -312,9 +313,11 @@ async function render({ navigate = false } = {}) {
       '<button data-retry class="btn">Retry</button>';
   }
   if (token !== epoch) return;
-  if (sameView && page === 'league' && html === lastLeagueHTML) return;
-  lastLeagueHTML = page === 'league' ? html : null;
-  const disclosures = sameView ? Array.from(main.querySelectorAll('details:not([data-series-game] details)'), el => el.open) : [];
+  const tournament = page === 'league' || page === 'calendar';
+  if (sameView && tournament && html === lastLeagueHTML) return;
+  lastLeagueHTML = tournament ? html : null;
+  const disclosures = sameView ? Array.from(main.querySelectorAll('details:not([data-series-game] details)'), el =>
+    ({open:el.open, scroll:el.open && el.querySelector('.pool-matches > ul')?.scrollTop})) : [];
   const mapDisclosures = new Map(sameView ? Array.from(main.querySelectorAll('[data-series-game] details'), el =>
     [el.closest('[data-series-game]').dataset.seriesGame + '/' + el.className, el.open]) : []);
   const viewportY = window.scrollY;
@@ -333,10 +336,11 @@ async function render({ navigate = false } = {}) {
   });
   if (sameView) {
     const details = main.querySelectorAll('details');
-    disclosures.forEach((open, i) => {
+    disclosures.forEach(({open,scroll}, i) => {
       if (!details[i]) return;
       details[i].open = open;
       if (open) fillOpenGrid(details[i]);
+      if (scroll && details[i].matches('.pool-matches')) details[i].querySelector('ul').scrollTop = scroll;
     });
     main.querySelectorAll('.bracket-scroll').forEach((board, i) => {
       if (boards[i]) {
@@ -381,6 +385,14 @@ async function render({ navigate = false } = {}) {
   if (!sameView && page === 'game')
     document.getElementById('game-' + Number(a))?.scrollIntoView({ block: 'start' });
   tick();
+  if (!sameView && tournament) refreshOpenTournament();
+}
+
+async function refreshOpenTournament() {
+  const route = currentRoute(), [page,a] = parts();
+  if (document.hidden || !navigator.onLine || !['league','calendar'].includes(page)) return;
+  const id = page === 'league' ? Number(a) : tournamentRef({name:a}).leagueId;
+  if (await refreshStages(reportedEvent(id,a)) && currentRoute() === route && !document.hidden) await render();
 }
 const panel = $('#panel');
 function showPanel(title, body) {
@@ -527,6 +539,7 @@ async function refreshCatalogViews(run) {
 }
 
 async function refresh(connectionChanged = false) {
+  refreshOpenTournament();
   if (refresh.running && !connectionChanged) return refreshCatalogViews(refreshId);
   const run = ++refreshId;
   refresh.running = true;
@@ -540,7 +553,7 @@ async function refresh(connectionChanged = false) {
         state.feeds = { ...state.feeds, [key]: section };
         if (['live','series','upcoming'].includes(key)) updateMatchLists();
         if (key === 'upcoming' && $('#home-events')) replaceCatalogLinks($('#home-events'), homeEvents(), null);
-        if (key === 'series' && (hadLiveSeries || section.matches.length) && parts()[0] === 'league') render();
+        if (key === 'series' && (hadLiveSeries || section.matches.length) && ['league','calendar'].includes(parts()[0])) render();
       }
     }), refreshCatalogViews(run)]);
     const discovered = await discovery;
