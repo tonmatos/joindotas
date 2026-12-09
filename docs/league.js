@@ -540,6 +540,7 @@ export function normalizeLeague(data, id, asOf, fixtures = []) {
     startDate: isoDay(info.start_timestamp),
     endDate: isoDay(info.end_timestamp),
     prizePool: positive(data.prize_pool?.total_prize_pool),
+    teamCount: positive(data.teamCount),
     asOf,
     source: 'Valve',
     note:

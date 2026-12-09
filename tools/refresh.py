@@ -2,7 +2,7 @@
 import json
 import hashlib
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from time import time
@@ -195,6 +195,73 @@ def blast_media(html, previous, directory, budget, note, blast_pages):
     return dict(clubs=clubs, portraits=photos, rosterChecks={uid:at for uid,at in checked.items() if uid in candidates})
 
 
+def number_draw(stage, saved, remaining, budget, note):
+    known = {(g['bracket'],g['label'],m['id']):m['position'] for g in (saved or {}).get('rounds',[])
+             for m in g['matches'] if m.get('position')}
+    for group in stage['rounds']:
+        if len(group['matches']) < 2:
+            continue
+        for m in group['matches']:
+            key = (group['bracket'],group['label'],m['id'])
+            if key in known:
+                m['position'] = known[key]
+            elif remaining:
+                remaining -= 1
+                try:
+                    page, _ = fetch(catalogs.SPECTATE+'series-page&id='+str(m['id']),budget)
+                    if pos := catalogs.draw_position(group,m['id'],page):
+                        m['position'] = pos
+                except (OSError, ValueError, TypeError, KeyError) as exc:
+                    note('Playoff position '+str(m['id']),exc)
+    return remaining
+
+
+def tournament_draws(directory, previous, budget, note):
+    if directory['game'] != 'dota':
+        raise ValueError('Wrong tournament directory')
+    cutoff = datetime.fromtimestamp(NOW-30*86400, timezone.utc).date().isoformat()
+    prior = {row['id']:row for row in previous if row['endDate'] >= cutoff}
+    rows = {}
+    remaining = 24
+    positions = 16
+    for item in directory['live'] + directory['upcoming'] + directory['completed']:
+        eid = item['id']
+        if type(eid) != int or not 0 < eid < 2**53 or eid in rows or not item.get('seoName'):
+            continue
+        start = min((s['beginAt'] for s in item['tournaments'] if s.get('beginAt')), default=item['beginAt'])
+        end = item.get('endAt')
+        if not start or not end or end[:10] < cutoff or start[:10] > end[:10]:
+            continue
+        row = dict(id=eid, name=item['seoName'].strip(), startDate=date.fromisoformat(start[:10]).isoformat(),
+                   endDate=date.fromisoformat(end[:10]).isoformat(), stages=[])
+        old = {s['id']:s for s in prior.get(eid,{}).get('stages',[])}
+        for stage in item['tournaments']:
+            sid = stage['id']
+            if type(sid) != int or not 0 < sid < 2**53:
+                continue
+            saved = old.get(sid)
+            settled = saved and stage.get('endAt') and saved['checked'] > datetime.fromisoformat(stage['endAt']).timestamp()+86400
+            if remaining and not settled:
+                remaining -= 1
+                try:
+                    data, _ = fetch(catalogs.STAGE+str(sid),budget)
+                    # Older stages can return an empty record without their event identity.
+                    if data.get('eventStages'):
+                        fresh = catalogs.tournament_stage(stage,data,int(time()))
+                        if not saved or fresh['checked'] >= saved['checked'] and (fresh['rounds'] or not saved['rounds']):
+                            if item['status'] != 'completed':
+                                positions = number_draw(fresh,saved,positions,budget,note)
+                            saved = fresh
+                except (OSError, ValueError, TypeError, KeyError) as exc:
+                    note('Stage '+str(sid),exc)
+            if saved:
+                row['stages'].append(saved)
+        rows[eid] = row
+    if not rows:
+        raise ValueError('No dated tournaments')
+    return list((prior | rows).values())
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     manifest = load(OUT/'index.json', {'routes':{},'retry':{}})
@@ -308,6 +375,12 @@ def main():
         publish('/api/spectate/results','spectate-results.json',reports,min(posted,at))
     except (OSError, ValueError, TypeError, KeyError) as exc:
         note('Spectate results',exc)
+    try:
+        directory, at = fetch(catalogs.SPECTATE+'series',budget)
+        draws = tournament_draws(directory,load(OUT/'draws.json',{}).get('rows',[]),budget,note)
+        publish_catalog('draws',draws,at)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        note('Tournament draws',exc)
 
     for key in REGIONS:
         try:
@@ -367,9 +440,9 @@ def main():
         registry, at = fetch(VALVE+'IDOTA2DPC/GetLeagueInfoList/v001?start_timestamp='+str((NOW//86400-90)*86400)+'&min_tier=2',budget)
         active = sorted((v for v in registry['infos'] if v.get('tier',0)>=2 and type(v.get('league_id')) is int and
                          (NOW-30*86400 <= v.get('most_recent_activity',0) <= NOW+60 or
-                          0 < v.get('start_timestamp',0) <= NOW+14*86400 and v.get('end_timestamp',0) >= NOW)),
-                        key=lambda v:v.get('most_recent_activity',0),reverse=True)
-        leagues = list(dict.fromkeys(v['league_id'] for v in active))[:8]
+                          0 < v.get('start_timestamp',0) <= NOW+90*86400 and v.get('end_timestamp',0) >= NOW-30*86400)),
+                        key=lambda v:(v.get('end_timestamp',0) < NOW, abs(v.get('start_timestamp',0)-NOW)))
+        leagues = list(dict.fromkeys(v['league_id'] for v in active))[:20]
         if leagues:
             publish('/api/recent-leagues','recent-leagues.json',leagues,at)
         rows = catalogs.tournaments(registry['infos'],blast_html,blast_pages,load(OUT/'organizer-esl.json',{}))
@@ -395,6 +468,9 @@ def main():
             raw={key:raw[key] for key in ('info','node_groups','series_infos','prize_pool') if key in raw}
             if streams:
                 raw['streams'] = streams
+            field = re.match(r'^\s*(\d{1,3})\s+teams\b',raw['info'].get('description') or '',re.I)
+            if field and int(field[1]) > 1:
+                raw['teamCount'] = int(field[1])
             raw['info']={k:v for k,v in raw['info'].items() if k not in ('description','notes')}
             publish('/api/league/'+str(league),f'league-{league}.json',raw,at)
             series=sorted(raw.get('series_infos',[]),key=lambda v:v.get('start_time',0),reverse=True)

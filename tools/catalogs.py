@@ -20,6 +20,54 @@ TOURNAMENTS = 'https://blast.tv/dota/tournaments'
 BLAST = TOURNAMENTS + '/blast-slam-ix/series'
 ESL = 'https://pro.eslgaming.com/dreamleague/'
 SPECTATE = 'https://spectateesports.live/api/tournaments?mode='
+STAGE = 'https://spectateesports.live/api/tournament-detail?id='
+
+
+def tournament_stage(stage, detail, now):
+    checked = int(datetime.fromisoformat(detail['fetchedAt']).timestamp())
+    if not 0 < checked <= now+60 or not any(s['id'] == stage['id'] and s['name'] == stage['name']
+                                          for s in detail['eventStages']):
+        raise ValueError('Wrong or undated tournament stage')
+    teams = {s['team'].strip() for s in detail['standings'] if isinstance(s.get('team'),str)}
+    rounds = []
+    seen = set()
+    # Spectate also calls a Swiss match list a bracket. Only publish elimination rounds.
+    if 'elimination' in (detail.get('format') or '').lower():
+        for group in sorted(detail['bracket'], key=lambda r:r['round']):
+            lane = {'main':'upper', 'upper':'upper', 'lower':'lower', 'grand_final':'final'}.get(group['section'])
+            if not lane or not group['matches']:
+                continue
+            label = 'Grand final' if lane == 'final' else (group['label'] or 'Round '+str(group['round'])).split(':')[0]
+            matches = []
+            for m in group['matches']:
+                mid, best = m['id'], m.get('numberOfGames')
+                if type(mid) != int or not 0 < mid < 2**53 or mid in seen:
+                    raise ValueError('Invalid playoff match ID')
+                seen.add(mid)
+                sides = [(m.get(k) or 'TBD').strip() for k in ('teamA','teamB')]
+                teams.update(sides)
+                match = dict(id=mid, teamIds=sides, status='upcoming')
+                if m.get('scheduledAt'):
+                    match['time'] = int(datetime.fromisoformat(m['scheduledAt']).timestamp())
+                if type(best) == int and 1 <= best <= 9:
+                    match['bestOf'] = best
+                    a,b = m.get('scoreA'),m.get('scoreB')
+                    if (m.get('status') == 'finished' and all(type(v) == int and v >= 0 for v in (a,b))
+                            and a+b <= best and max(a,b) == best//2+1 and m.get('winnerName') == sides[int(b>a)]):
+                        match.update(status='finished', score=[a,b])
+                matches.append(match)
+            rounds.append(dict(bracket=lane, label=label, matches=matches))
+    return dict(id=stage['id'], name=stage['name'], checked=checked, rounds=rounds,
+                teams=sorted(t for t in teams if t and t.upper() not in ('TBD','TBA','TBC','UNKNOWN')))
+
+
+def draw_position(group, mid, page):
+    # The second quarterfinal can be played before the first. Read the numbered round.
+    if page.get('id') != mid:
+        return None
+    label = group['bracket']+' bracket '+group['label']
+    match = re.fullmatch(re.escape(label)+r'(?: Match)? ([1-9]\d?)',page.get('bracketRound') or '',re.I)
+    return int(match[1]) if match and int(match[1]) <= len(group['matches']) else None
 
 
 def calendar(text):

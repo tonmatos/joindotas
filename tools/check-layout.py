@@ -325,7 +325,7 @@ def check_stages(page, visit):
     page.locator('[data-bracket-fit]').click()
     assert page.locator('.bracket-scroll').evaluate('v => v.scrollWidth <= v.clientWidth + 1')
     page.set_viewport_size({'width': 1440, 'height': 900})
-    # No curated event overlay: use Valve's real standings and unseeded draw.
+    # A second source may publish pairings before Valve assigns the teams.
     ticket = SITE/'data/published/league-20635.json'
     if not ticket.exists():
         return
@@ -337,7 +337,14 @@ def check_stages(page, visit):
     summary = page.locator('.event-summary')
     expect(page.locator('.overview .group-tables tbody tr')).to_have_count(len(swiss['team_standings']))
     expect(page.locator('.overview .bracket-board')).to_contain_text('Grand final')
-    if not any(n['team_id_1'] or n['team_id_2'] for n in playoffs['nodes']):
+    draws = SITE/'data/published/draws.json'
+    published = json.loads(draws.read_bytes())['rows'] if draws.exists() else []
+    pairs = [m for event in published if event['name'].startswith(raw['info']['name'] + ' ')
+             for stage in event['stages'] for group in stage['rounds'] for m in group['matches'] if 'TBD' not in m['teamIds']]
+    if not any(n['team_id_1'] or n['team_id_2'] for n in playoffs['nodes']) and pairs:
+        labels = page.locator('.bracket-card b').all_text_contents()
+        assert all(any(t in labels for t in pair['teamIds']) for pair in pairs), labels
+    if not pairs and not any(n['team_id_1'] or n['team_id_2'] for n in playoffs['nodes']):
         expect(page.locator('.bracket-card[data-node="284"] b')).to_have_text(['Winner of U7', 'Winner of L6'])
         expect(page.locator('.bracket-card[data-node="285"] b')).to_have_text(['Loser of U1', 'Loser of U2'])
     summary.get_by_role('link', name='View standings').click()

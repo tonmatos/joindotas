@@ -2009,6 +2009,8 @@ dialog[open]:has(#global-search) {
 .tile-dates, .coverage-status { display: block; color: #c4c6cc; font-size: .79rem; line-height: 1.45; }
 .coverage-status { margin-top: 3px; font-size: .75rem; }
 .tile-info { display: block; margin-top: 3px; color: #eee; font-size: .8rem; line-height: 1.5; }
+.tile-teams { display: block; margin-top: 7px; color: #c4c6cc; font-size: .78rem; line-height: 1.5; }
+.tile-teams strong { color: var(--gold); font-weight: 600; }
 .cover-list :is(td, th) { overflow-wrap: anywhere; white-space: normal; }
 .cover-list :is(td, th):last-child { width: 32%; }
 .cover-list tr:nth-child(even) td {
