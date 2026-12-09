@@ -2,6 +2,7 @@ import {
   state,
   data,
   teamOrder,
+  sameTeam,
   confirmedPair,
   e,
   sect,
@@ -13,7 +14,7 @@ import {
   toggleScores,
   heroPic
 } from './core.js';
-import { additionalLobbyRecords, leagueGroups, loadLeague, periodTeam, readRelay, reconcileSeriesGames } from './league.js';
+import { additionalLobbyRecords, leagueGroups, loadLeague, periodTeam, readRelay, reconcileSeriesGames, roundKey } from './league.js';
 import { archiveMatchContext } from './listings.js';
 import { isHistoricalLeague } from './marks.js';
 import { steamAvatar } from './public-media.js';
@@ -23,35 +24,93 @@ import { publishedMap } from './spectate.js';
 import { compactGame, hasStats, knownStat, sameScoreboard, stats, verifiedDraft } from './scoreboard.js';
 import { feedRows, feedHref, scheduleNotice, leagueHref, liveDraft, matchContext, observedLineups } from './ticker.js';
 import { remoteGameContent, seriesView } from './coverage.js';
-import { bracket, eventExtra, eventLayout, eventTeamMark, tournamentInfo, tournamentPage, coverageHead, mainEventLink, qualifierForMap, qualifierView, seriesGameCards } from './event-page.js';
+import { bracket, eventExtra, eventLayout, eventTeamMark, tournamentInfo, tournamentPage, coverageHead, mainEventLink, qualifierForMap, qualifierView, seriesGameCards, eventEntrants, teamTiles } from './event-page.js';
 import { crest, inPlay, matchResult, matchStatus, matchTable, scoreSwitch } from './match-list.js';
 import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, playerImage, photoCredit, mapPlayer, lineupPair, accountIdentity } from './rosters.js';
 import { leagueRow, seriesForMap, rememberLeague, recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
-import { tierFor, tournamentRef, sameTournament } from './tiers.js';
+import { tierFor, tournamentRef, sameTournament, reportedEvent, calendarMatches } from './tiers.js';
 import { currentProfileLink } from './profiles.js';
 import { catalog, observed } from './catalogs.js';
 
 const gameCache = new Map();
+// Bind numbered matches only to an identical Valve draw, never by kickoff order.
+export function drawSlots(rounds, playoffs) {
+  const slots = new Map();
+  if (!playoffs.length || playoffs.some(s => s.teamA || s.teamB)) return;
+  for (const r of rounds) {
+    const nodes = playoffs.filter(s => s.bracket.toLowerCase() === r.bracket &&
+      roundKey(s.roundLabel.replace(/^(Upper|Lower) bracket /i,'')) === roundKey(r.label));
+    if (nodes.length !== r.matches.length) return;
+    for (const m of r.matches) {
+      const node = nodes.length === 1 ? nodes[0] : nodes[m.position-1];
+      if (!node || node.bestOf !== m.bestOf || slots.has(m.id)) return;
+      slots.set(m.id,node);
+    }
+  }
+  if (slots.size === playoffs.length && new Set(slots.values()).size === playoffs.length) return slots;
+}
+
+function stageDraw(report, teams, rows, playoffs = []) {
+  const stages = report?.stages.filter(s => s.rounds.length) || [];
+  const games = stages.flatMap(s => s.rounds.flatMap(r => r.matches));
+  const paired = games.filter(m => confirmedPair({teamA:m.teamIds[0], teamB:m.teamIds[1]}));
+  if (!games.length || playoffs.length && (new Set(playoffs.map(s => s.stageId)).size > 1 ||
+      playoffs.filter(s => s.teamA && s.teamB).length >= paired.length ||
+      playoffs.filter(s => s.status === 'finished').length > games.filter(m => m.status === 'finished').length)) return;
+  const mark = name => {
+    const candidates = teams.filter(t => sameTeam({leagueId:report.leagueId,teamA:t.name,teamAId:t.id,tagA:t.tag},'A',{teamB:name},'B'));
+    return eventTeamMark(report.leagueId, candidates.length === 1 ? candidates[0] : {name});
+  };
+  const slots = stages.length === 1 && drawSlots(stages[0].rounds,playoffs);
+  const matches = games.map(m => {
+    const [teamA,teamB] = m.teamIds;
+    const row = rows.find(r => r.reportSeries === m.id && teamOrder(r,{teamA,teamB}));
+    const result = {...m, bracket:confirmedPair({teamA,teamB}), href:row ? row.href || feedHref(row) : 'https://spectateesports.live/series/' + m.id};
+    if (slots) {
+      const n = slots.get(m.id);
+      Object.assign(result,{id:n.id, incoming:n.incoming, winnerTo:n.nextWinner, loserTo:n.nextLoser});
+    }
+    if (row?.scoreType === 'series' && (row.status === 'finished' || inPlay(row) && m.status !== 'finished')) {
+      result.status = row.status;
+      result.score = teamOrder(row,{teamA,teamB}) === 1 ? [row.scoreA,row.scoreB] : [row.scoreB,row.scoreA];
+    }
+    return result;
+  });
+  return {matches, render:() => stages.map(stage => {
+    const rounds = stage.rounds.map(r => ({...r, seriesIds:r.matches.map(m => slots ? slots.get(m.id).id : m.id)}));
+    if (slots) for (const r of rounds) r.seriesIds.sort((a,b) => a-b);
+    const title = stages.length > 1 ? '<h3 class="group-phase">' + e(stage.name) + '</h3>' : '';
+    return title + '<p class="section-source">Draw updated · ' + e(stamp(stage.checked)) + '</p>' +
+      bracket(matches, rounds, mark, m => m.href, report.name, slots ? '' : 'stage-' + stage.id + '-');
+  }).join('')};
+}
+
 export function calendarView(name, requested) {
   const calendar = state.feeds?.upcoming;
-  const event = calendar?.events?.find(c => c.name === name);
-  const matches = feedRows().filter(r => (r.status !== 'upcoming' || confirmedPair(r)) &&
-    (sameTournament(r, {league:name}) || (event && r.league === name + ' ' + event.startDate.slice(0, 4))));
+  const report = reportedEvent(null,name);
+  const event = calendar?.events?.find(c => c.name === name) || report;
+  const matches = calendarMatches({...event,name},feedRows());
   const rows = matches.filter(r => r.status === 'upcoming');
   const other = matches.filter(r => r.status !== 'upcoming');
   const base = '#calendar/' + encodeURIComponent(name);
   const menu = [['overview', 'Overview']];
   if (matches.length) menu.push(['matches', 'Matches']);
+  const teams = eventEntrants(null,[],report,matches);
+  const draw = stageDraw(report,teams,matches);
+  if (draw) menu.push(['playoffs','Bracket']);
+  if (teams.length) menu.push(['teams','Teams']);
   const item = tournamentInfo({ ...event, ...tournamentRef({name, leagueId:event?.leagueId}) });
-  const selected = requested === 'matches' && matches.length ? 'matches' : 'overview';
+  const selected = menu.some(([key]) => key === requested) ? requested : 'overview';
   const scheduled = rows.length ? matchTable(rows, feedHref) : empty('No upcoming series published in this calendar.');
   const reported = other.length ? sect('Matches and results') + matchTable(other, feedHref) : '';
   const ticker = '<div class="widget hub-ticker"><div class="ticker-head"><h2>Scheduled series</h2>' +
     (rows.length ? scoreSwitch() : '') + '</div>' + scheduled + (rows.length > 3 ? '<a class="show-all" href="' + e(base + '/matches') +
     '">Show all matches</a>' : '') + '</div>';
   return crumb([['Coverages', '#coverages'], [name]]) + eventLayout({
-    item, tier:tierFor({name}), base, selected, menu, count:item.facts.teamCount && item.facts.teamCount + ' teams', progress:'',
-    body:selected === 'matches' ? sect('Scheduled series') + scheduled + reported : reported,
+    item, tier:tierFor({name}), base, selected, menu, count:teams.length && teams.length + ' teams', progress:'',
+    body:selected === 'matches' ? sect('Scheduled series') + scheduled + reported :
+      (draw && selected !== 'teams' ? '<section data-section="playoffs">' + sect('Playoffs') + draw.render() + '</section>' : '') +
+      (selected === 'overview' ? reported : '') + (selected !== 'playoffs' ? teamTiles(null,teams) : ''),
     aside:selected === 'overview' ? ticker : coverageHead(item, false), source:scheduleNotice()
   });
 }
@@ -328,14 +387,23 @@ export async function leagueView(id, mode = 'overview', sid) {
     ],
     streams: d.streams
   };
+  const report = reportedEvent(d.id);
+  if (!x && (report || !item.teams.length)) {
+    const entrants = eventEntrants(d.id,item.teams,report,mapped);
+    if (entrants.length) item.teams = entrants;
+  }
+  const draw = stageDraw(report,item.teams,mapped,playoffs);
   if (!item.groups?.length) item.groups = leagueGroups(d);
-  if (!playoffs.length) item.sections = item.sections.filter(s => s.id !== 'playoffs');
+  if (!playoffs.length && !draw) item.sections = item.sections.filter(s => s.id !== 'playoffs');
+  if (draw && !item.sections.some(s => s.id === 'playoffs'))
+    item.sections = [...item.sections, {id:'playoffs',label:'Playoffs'}];
   item.groupFormat = d.groupFormat;
   if (retired) for (const group of item.groups) for (const row of group.standings)
     if (row.teamId === 10331415) row.teamId = 10331884;
-  item.bracketSize = playoffs.length;
+  item.drawMatches = draw?.matches;
+  item.bracketSize = draw?.matches.length || playoffs.length;
   const selected = mode === 'overview' ? sid : mode === 'bracket' ? 'playoffs' : mode;
-  return tournamentPage(item, () => leagueBracket(d, playoffs), mapped, null, selected, source);
+  return tournamentPage(item, draw?.render || (() => leagueBracket(d, playoffs)), mapped, null, selected, source);
 }
 async function recordedLineup(d, teamId, rows) {
   const played = rows

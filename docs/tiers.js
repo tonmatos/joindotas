@@ -39,7 +39,10 @@ export function knownTournament({ leagueId, name, league }, rows = knownCatalog(
     const year = row.startDate?.slice(0, 4);
     if (!/^\d{4}$/.test(year) || !label.includes(year)) return false;
     const edition = new RegExp('\\b' + year + '\\b');
-    return normalize(row.name.replace(edition, '')) === normalize(label.replace(edition, ''));
+    const title = text => normalize(text.replace(edition, '').replace(/\bseries\s+(?=\d+\s*$)/i,'season ')
+      .replace(/\b(?=[XVI])(X{0,3})(IX|IV|V?I{0,3})\s*$/, (_,tens,units) =>
+        'season ' + (10*tens.length + ['','I','II','III','IV','V','VI','VII','VIII','IX'].indexOf(units))));
+    return title(row.name) === title(label);
   });
   if (matches.length === 1) return matches[0];
 }
@@ -70,6 +73,29 @@ export function sameTournament(a, b) {
   if (!state.tiers) return false;
   const record = tierFor({ leagueId:a.leagueId, name:a.league });
   return Boolean(record && record === tierFor({ leagueId:b.leagueId, name:b.league }));
+}
+
+// The calendar uses a shorter title than the stage directory. Prefer their shared event ID.
+export function reportedEvents() {
+  const calendar = state.feeds?.upcoming?.events || [];
+  return (knownCatalog('draws')?.data.rows || []).map(row => {
+    const event = calendar.find(c => c.tournamentId === row.id);
+    const ref = tournamentRef({leagueId:event?.leagueId, name:event?.name || row.name});
+    return {...row, ...ref, tournamentId:row.id, url:'https://spectateesports.live/tournament/' + row.id};
+  });
+}
+export function reportedEvent(leagueId, name) {
+  const rows = reportedEvents().filter(row => leagueId ? row.leagueId === leagueId :
+    !row.leagueId && (row.name === name || row.name === name + ' ' + row.startDate.slice(0,4)));
+  if (rows.length === 1) return rows[0];
+}
+
+export function calendarMatches(event, rows) {
+  const title = {league:event.name};
+  const reported = new Set((state.feeds?.reports?.matches || []).filter(r => r.matchId &&
+    sameTournament(r,title)).map(r => r.matchId));
+  return rows.filter(r => sameTournament(r,title) || r.league === event.name + ' ' + event.startDate?.slice(0,4) ||
+    reported.has(r.matchId) || r.gameIds?.some(id => reported.has(id)));
 }
 function levels(record) {
   if (record?.tier) return [record.tier];

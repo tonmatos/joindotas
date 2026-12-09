@@ -324,7 +324,7 @@ async function upcomingSeries() {
       if (start && through > Math.max(now(), start)) {
         postings.push(posted);
         events.push({
-          name, leagueId: leagueId || null,
+          name, leagueId: leagueId || null, tournamentId:Number(tournamentId),
           startDate: official?.data.startDate || new Date(start * 1000).toISOString().slice(0, 10),
           endDate: official?.data.endDate || new Date((end - 1) * 1000).toISOString().slice(0, 10),
           url: official?.data.url || 'https://spectateesports.live/tournament/' + tournamentId,

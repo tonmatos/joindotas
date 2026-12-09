@@ -503,6 +503,7 @@ async function refreshCatalogViews(run) {
   const keys = new Set($('#panel')?.open && $('#global-search') ? ['teams','players','heroes'] : []);
   if (key) keys.add(key);
   keys.add('tournaments');
+  keys.add('draws');
   const withPortraits = key === 'players' || key === 'teams';
   const priorMedia = knownCatalog('organizer/blast')?.digest;
   await Promise.all([...Array.from(keys, k => k === 'heroes' ? refreshHeroes() : catalog(k)),
@@ -963,7 +964,7 @@ async function start() {
       optional('rosters', 'tournament rosters', { leagues: {} }),
       optional('team-coverage', 'team history', { marchTeams: {}, marchPortraits: {}, moves: [] }),
       Promise.all([13256, ...historyLeagueIds].map(id => optional('league-' + id, 'past tournaments'))),
-      loadTeamMarks(), organizer('blast'), catalog('tournaments')
+      loadTeamMarks(), organizer('blast'), catalog('tournaments'), catalog('draws')
     ]);
     state.teamCoverage = teamCoverage;
     for (const league of history) rememberLeague(league);

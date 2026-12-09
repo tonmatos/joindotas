@@ -3,7 +3,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { catalog } from '../docs/catalogs.js';
-import { coverageHead, eventImage, tournamentInfo } from '../docs/event-page.js';
+import { coverageHead, eventImage, tournamentInfo, eventEntrants } from '../docs/event-page.js';
+import { drawSlots } from '../docs/other-events.js';
+import { coverageResults, coverageFilter } from '../docs/listings.js';
 import { leagueGroups, loadLeague, normalizeLeague, reconcileSeriesGames } from '../docs/league.js';
 import { knownTournament, loadTiers, tournamentRef } from '../docs/tiers.js';
 import { confirmedPair, state } from '../docs/core.js';
@@ -78,6 +80,46 @@ test('season aliases have to identify one edition, not a qualifier or another ye
   assert.equal(knownTournament({league:'Winter Cup S18 2031'},rows),undefined);
   assert.equal(knownTournament({leagueId:99, name:cup.name},rows),undefined);
   assert.equal(knownTournament({name:cup.name},[cup,{...cup,id:92}]),undefined);
+  assert.equal(knownTournament({name:'Cup Season 4 2030'},[{...cup,name:'Cup IV'}]).id,cup.id);
+  assert.equal(knownTournament({name:'Cup Season 4 2030'},[{...cup,name:'Cup IV Qualifier'}]),undefined);
+});
+
+test('playoff paths need a complete one-to-one match by round, format and position, not schedule order', () => {
+  const nodes = [10,11].map(id => ({id,bracket:'Upper',roundLabel:'Upper bracket semifinals',bestOf:3}));
+  const games = [{id:101,position:2,bestOf:3},{id:102,position:1,bestOf:3}];
+  const rounds = [{bracket:'upper',label:'Semifinal',matches:games}];
+  assert.equal(drawSlots(rounds,nodes).get(101).id,11);
+  for (const patch of [{position:2},{position:null},{bestOf:5}])
+    assert.equal(drawSlots([{...rounds[0],matches:[games[0],{...games[1],...patch}]}],nodes),undefined);
+  assert.equal(drawSlots(rounds,[{...nodes[0],teamA:77},nodes[1]]),undefined);
+  assert.equal(drawSlots([],nodes),undefined);
+});
+
+test('new editions move through the tournament list and teams are searchable in both layouts', t => {
+  const saved = {feeds:state.feeds,extras:state.extras,tiers:state.tiers};
+  const filter = {...coverageFilter};
+  t.after(() => {Object.assign(state,saved); Object.assign(coverageFilter,filter);});
+  loadTiers({records:{},matches:{},leagues:{},coverages:{}});
+  state.extras = {events:{}};
+  const event = {...cup,leagueId:cup.id};
+  state.feeds = {upcoming:{events:[event],matches:[{leagueId:cup.id,league:cup.name,status:'upcoming',
+    teamA:'North Star',teamB:'Sunrise',time:Date.parse('2030-02-01')/1000,id:'schedule-12'}]}};
+  const date = t.mock.method(Date,'now',() => Date.parse('2030-01-20'));
+  coverageFilter.text = 'North Star';
+  for (const layout of ['grid','list']) {
+    coverageFilter.layout = layout;
+    assert.match(coverageResults(),/Upcoming tournaments[\s\S]*2 teams[\s\S]*North Star/);
+  }
+  coverageFilter.text = cup.name;
+  date.mock.mockImplementation(() => Date.parse('2030-02-01'));
+  assert.match(coverageResults(),/Ongoing tournaments/);
+  date.mock.mockImplementation(() => Date.parse('2030-02-07'));
+  state.feeds.upcoming.matches = [];
+  state.extras.events.cup = {leagueId:cup.id,title:cup.name,facts:cup};
+  assert.match(coverageResults(),/Recent tournaments/);
+  date.mock.mockImplementation(() => Date.parse('2030-04-01'));
+  assert.doesNotMatch(coverageResults(),/Recent tournaments/);
+  assert.deepEqual(eventEntrants(null,[],null,[{teamA:'TBD',teamB:'Sunrise'}]),[{name:'Sunrise'}]);
 });
 
 test('art is not limited to known IDs and an archived coverage keeps its own ticket', () => {

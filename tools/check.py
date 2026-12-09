@@ -9,7 +9,7 @@ from xml.etree import ElementTree
 from urllib.parse import urljoin
 from pages import ORIGIN as BASE
 from refresh import complete_lineup, has_saved_draft, opendota_scoreboard, verified_draft
-from catalogs import BLAST_ID, ESL, blast_pages, blast_team, esl_team_images, latest_patch, merge_news, news, rss_news, steam_logo
+from catalogs import BLAST_ID, ESL, blast_pages, blast_team, draw_position, esl_team_images, latest_patch, merge_news, news, rss_news, steam_logo, tournament_stage
 
 SITE=Path(__file__).resolve().parents[1]/'docs'
 
@@ -119,6 +119,16 @@ def check_scoreboard_fallback():
 
 def main():
     check_scoreboard_fallback()
+    stage = dict(id=41,name='Playoffs')
+    game = dict(id=90,teamA='East',teamB='West',status='finished',scoreA=2,scoreB=1,winnerName='East',numberOfGames=3)
+    detail = dict(eventStages=[stage],standings=[],format='Double Elimination',fetchedAt='1970-01-01T00:00:10Z',
+                  bracket=[dict(section='upper',round=10,label='Semifinal',matches=[game,dict(game,id=91,teamA='TBD',teamB='TBD',status='not_started')])])
+    draw = tournament_stage(stage,detail,11)
+    group = draw['rounds'][0]
+    assert draw['teams'] == ['East','West'] and group['matches'][0]['score'] == [2,1] and 'score' not in group['matches'][1]
+    assert draw_position(group,90,dict(id=90,bracketRound='Upper Bracket Semifinal 2')) == 2
+    assert not draw_position(group,90,dict(id=91,bracketRound='Upper Bracket Semifinal 2'))
+    assert not tournament_stage(stage,dict(detail,format='Swiss'),11)['rounds']
     link = '<a href="/dota/tournaments/new-season">'
     assert blast_pages(link+link+'<a href="/dota/tournaments/../other">') == ['https://blast.tv/dota/tournaments/new-season']
     directory = {'1':dict(teamId=123,team='New Club'), '2':dict(teamId=456,team='New Club')}
@@ -202,6 +212,17 @@ def main():
         if name=='teams':
             assert all(set(r)-{'logo'}=={'id','name','lastMatch','tag','rating'} and
                        ('logo' not in r or r['logo'] and r['logo']==steam_logo(r['logo'])) for r in rows)
+    if entry := manifest.get('/api/catalog/draws'):
+        draws = record('data/published/'+entry['file'])['rows']
+        assert draws and len({r['id'] for r in draws}) == len(draws)
+        for row in draws:
+            assert row['name'] and row['startDate'] <= row['endDate']
+            for stage in row['stages']:
+                assert stage['checked'] > 0 and len(set(stage['teams'])) == len(stage['teams'])
+                for group in stage['rounds']:
+                    assert group['bracket'] in ('upper','lower','final') and group['matches']
+                    assert all(m['id'] > 0 and len(m['teamIds']) == 2 and
+                               ('score' in m) == (m['status'] == 'finished') for m in group['matches'])
     if entry := manifest.get('/api/catalog/tournaments'):
         rows=record('data/published/'+entry['file'])['rows']
         assert rows and len({row['id'] for row in rows})==len(rows)
