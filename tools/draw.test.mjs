@@ -79,3 +79,11 @@ test('a playoff result cannot fill an unused Swiss pairing while the ticket lags
   const result = reconcileSeriesGames(league,games,[],null,report);
   assert.deepEqual(result.series.map(s => [s.id,s.status,s.stageId]),[['series-555','finished',undefined]]);
 });
+
+test('untimed Valve seeds acquire the published start in their own round without duplicate fixtures', () => {
+  const report = {stages:[{id:5,rounds:[{bracket:'upper',label:'Quarterfinal',
+    matches:[{...game(12,['Blue','Red']),time:9000}]}]}]};
+  const seed = {id:30,teamA:'Red',teamB:'Blue',status:'upcoming',bracket:'Upper',stage:'Upper bracket quarterfinals'};
+  const rows = tournamentRows(report,[seed,{...seed,id:31,bracket:'Lower',stage:'Lower bracket quarterfinals'}]);
+  assert.deepEqual(rows.map(r => [r.id,r.reportSeries,r.time]),[[30,12,9000],[31,undefined,undefined]]);
+});

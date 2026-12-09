@@ -390,8 +390,9 @@ def check_stages(page, visit):
         return
     raw = json.loads(ticket.read_bytes())
     stages = [child for parent in raw['node_groups'] for child in parent['node_groups']]
-    swiss = next(g for g in stages if g['name'] == 'Swiss')
-    playoffs = next(g for g in stages if g['name'] == 'Playoffs')
+    swiss = next(g for g in stages if g['node_group_type'] == 3 or g['name'].strip().lower() == 'swiss')
+    # Valve removed the playoff title when seeding the double-elimination draw.
+    [playoffs] = [g for g in stages if g['node_group_type'] in (5,6) and g['nodes']]
     visit('?view=calendar/DreamLeague%20Season%2030', '.event-summary')
     summary = page.locator('.event-summary')
     expect(page.locator('.overview .group-tables tbody tr')).to_have_count(len(swiss['team_standings']))

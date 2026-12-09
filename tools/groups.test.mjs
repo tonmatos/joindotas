@@ -8,6 +8,17 @@ const standings = [
 const match = {id:5,teamIds:['Red','Blue'],bestOf:3,status:'finished',score:[2,1]};
 const pool = {id:10,name:'Group A',format:'Swiss',standings,fixtures:[match],checked:100};
 
+test('closing the Swiss stage does not convert unused 0–0 pairings into played series', () => {
+  const closed = {team_id_1:1,team_id_2:2,node_type:2,has_started:true,is_completed:true,
+    scheduled_time:100,actual_time:100,team_1_wins:0,team_2_wins:0,series_id:0,matches:[]};
+  const league = normalizeLeague({info:{league_id:501},node_groups:[{
+    node_group_id:4,node_group_type:2,name:'Swiss',is_completed:true,nodes:[
+      {...closed,node_id:1}, {...closed,node_id:2,team_1_wins:2},
+      {...closed,node_id:3,series_id:17}, {...closed,node_id:4,matches:[{match_id:99}]}
+    ]}]},501,110);
+  assert.deepEqual(league.series.map(s => s.id),[2,3,4]);
+});
+
 test('calendar pools keep separate teams, exclude playoff and seeding matches, and count only finished series once', () => {
   const stageB = {id:11,name:'Group B',teams:['Gold','Silver'],fixtures:[
     {...match,id:7,teamIds:['Gold','Silver'],score:[1,1],bestOf:2}

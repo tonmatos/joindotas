@@ -35,13 +35,14 @@ import { currentProfileLink } from './profiles.js';
 import { catalog, observed } from './catalogs.js';
 
 const gameCache = new Map();
+const sameRound = (lane, label, round) => lane?.toLowerCase() === round.bracket &&
+  roundKey(label.replace(/^(Upper|Lower) bracket /i,'')) === roundKey(round.label);
 // Bind numbered matches only to an identical Valve draw, never by kickoff order.
 export function drawSlots(rounds, playoffs, nodeRow) {
   const slots = new Map();
   if (!playoffs.length) return;
   for (const r of rounds) {
-    const nodes = playoffs.filter(s => s.bracket.toLowerCase() === r.bracket &&
-      roundKey(s.roundLabel.replace(/^(Upper|Lower) bracket /i,'')) === roundKey(r.label));
+    const nodes = playoffs.filter(s => sameRound(s.bracket,s.roundLabel,r));
     if (nodes.length !== r.matches.length) return;
     for (const m of r.matches) {
       const node = nodes.length === 1 ? nodes[0] : nodes[m.position-1];
@@ -155,7 +156,11 @@ export function tournamentRows(report, rows) {
       const pair = {teamA,teamB};
       const candidates = matches.filter(r => {
         if (r.matchId || r.scoreType === 'kills') return false;
-        if (!r.reportSeries) return r.time && m.time && Math.abs(r.time-m.time) < 3*3600 && teamOrder(r,pair);
+        if (!r.reportSeries) {
+          // Valve can seed an entire round without assigning any start times.
+          const slot = !r.time && r.status === 'upcoming' && r.bracket && sameRound(r.bracket,r.stage,round);
+          return (slot || r.time && m.time && Math.abs(r.time-m.time) < 3*3600) && teamOrder(r,pair);
+        }
         return r.reportSeries === m.id && (teamOrder(r,pair) ||
           r.status === 'finished' && r.gameIds?.some(id => reports.get(id) === m.id));
       });
