@@ -16,7 +16,7 @@ import {
 } from './core.js';
 import { recentMeetings, rosterMoves, knownLeague } from './team-history.js';
 import { resolveTeamMark } from './marks.js';
-import { crest, inPlay, matchTable, playBadge, scoreSwitch } from './match-list.js';
+import { crest, inPlay, matchStatus, matchTable, playBadge, scoreSwitch, startCountdown } from './match-list.js';
 import { tierFor, tierCredit, tierLabel, knownTournament } from './tiers.js';
 import { eventRoster, rosterBlock } from './rosters.js';
 
@@ -240,7 +240,7 @@ export function bracket(series, rounds, getTeam, getUrl, label = 'Play-off', sco
   const outer = Math.max(1, groups[0].length, groups[1].length);
   const pending = series.every(s => s.teamIds.every(id => !id));
   const refs = new Map();
-  const references = pending || series.some(s => s.incoming?.length && s.teamIds.every(t => t === 'TBD'));
+  const references = pending || series.some(s => s.incoming?.length && s.teamIds.some(t => !t || t === 'TBD'));
   if (references) for (const lane of groups) {
     let n = 0;
     for (const round of lane) for (const id of round.seriesIds)
@@ -260,7 +260,7 @@ export function bracket(series, rounds, getTeam, getUrl, label = 'Play-off', sco
       const top = isFinal ? Math.max(44, Math.round(height * 0.47) - 32) : lane === 0 ? 40 : lowerTop;
       if (!isFinal && col === 0)
         labels.push(
-          `<h3 class="lane-name" style="top:${top - 39}px">${lane === 0 ? (groups[1].length ? 'Upper bracket' : label) : 'Lower bracket'}</h3>`
+          `<h3 class="lane-name" style="top:${top - 39}px">${lane === 0 ? (groups[1].length ? 'Upper bracket' : e(label)) : 'Lower bracket'}</h3>`
         );
       const set = r.seriesIds.filter((key) => ids.has(String(key)));
       const span = isFinal ? step : lane === 0 ? upperH : lowerH;
@@ -286,7 +286,7 @@ export function bracket(series, rounds, getTeam, getUrl, label = 'Play-off', sco
   for (const [key, p] of positions) {
     const s = ids.get(key);
     const sides = s.teamIds.map((tid,i) => {
-      const from = (pending || s.teamIds.every(t => t === 'TBD')) && ids.get(String(s.incoming?.[i]));
+      const from = (!tid || tid === 'TBD') && ids.get(String(s.incoming?.[i]));
       if (!from || !refs.has(String(from.id))) return getTeam(tid);
       return { tbd:true, name:(String(from.loserTo) === key ? 'Loser of ' : 'Winner of ') + refs.get(String(from.id)) };
     });
@@ -304,6 +304,9 @@ export function bracket(series, rounds, getTeam, getUrl, label = 'Play-off', sco
       );
     }
     const url = getUrl(s), playing = inPlay(s);
+    const time = s.scheduledTime || s.time;
+    const starts = s.status === 'upcoming' && time && s.teamIds.every(t => t && t !== 'TBD')
+      ? '<small class="draw-start">' + startCountdown(time) + '</small>' : '';
     const scores = !state.scores || ['upcoming', 'unassigned'].includes(s.status) ? [] : s.score || [];
     cards.push(
       `<a class="bracket-card${playing ? ' in-play' : ''}" href="${e(url)}" data-node="${e(scope + key)}" style="left:${p.x}px;top:${p.y}px" title="${e(name)}">${references ? '<small class="draw-ref">' + e(refs.get(key)) + '</small>' : ''}${s.teamIds
@@ -313,12 +316,12 @@ export function bracket(series, rounds, getTeam, getUrl, label = 'Play-off', sco
             Number.isInteger(scores[i]) && Number.isInteger(scores[1 - i]) && scores[i] > scores[1 - i]);
           return `<span class="${won ? 'won' : ''}">${crest(t)}<b>${e(t.name || t.tag)}</b><i>${e(scores[i] ?? '–')}</i></span>`;
         })
-        .join('')}${playing ? playBadge(s) : ''}</a>`
+        .join('')}${playing ? playBadge(s) : starts}</a>`
     );
   }
   return `<div class="bracket-shell"><div class="grid-commands">${pending ? '' : scoreSwitch()}${jump}<button data-zoom="1" aria-label="Zoom in">${icon('zoomin')}</button><button data-zoom="-1" aria-label="Zoom out">${icon('zoomout')}</button><button data-bracket-fit aria-label="Fit bracket" aria-pressed="false" title="Fit bracket">${icon('fit')}</button>${document.fullscreenEnabled ? '<button data-bracket-full aria-label="Toggle full screen">' + icon('fullscreen') + '</button>' : ''}</div><div class="bracket-scroll" role="region" tabindex="0" aria-label="${e(label)} bracket"><div class="bracket-board" style="width:${width}px;height:${height}px;--card-width:${w}px;--card-height:${h}px"><svg aria-hidden="true" viewBox="0 0 ${width} ${height}">${lines.join('')}</svg>${labels.join('')}${cards.join('')}</div></div><div class="bracket-bottom"><button data-pan="-1" aria-label="Scroll bracket left">${icon('previous')}</button><button data-pan="1" aria-label="Scroll bracket right">${icon('next')}</button></div></div>`;
 }
-function groupTables(id, groups, teams, urlFor = (t) => teamLink(id, t)) {
+function groupTables(id, groups, teams, urlFor = (t) => teamLink(id, t), matches = []) {
   const phases = new Map();
   for (const group of groups) {
     if (!phases.has(group.phaseId)) phases.set(group.phaseId, []);
@@ -331,12 +334,25 @@ function groupTables(id, groups, teams, urlFor = (t) => teamLink(id, t)) {
     const level = phase ? 'h4' : 'h3';
     return (phase ? '<h3 class="group-phase">' + e(phase) + '</h3>' : '') +
       '<div class="group-tables">' + pools.map(g => {
+        const fixtures = matches.filter(m => g.stageId && m.stageId === g.stageId ||
+          g.reportStageId && m.reportStageId === g.reportStageId);
+        const live = fixtures.filter(inPlay);
         const rows = g.standings.map(r => {
-          const t = eventTeamMark(id, teams.get(Number(r.teamId)));
-          return `<tr><td>${e(r.rank ?? '–')}</td><th scope="row"><a class="team-link" href="${e(urlFor(r.teamId))}" title="${e(t.name)}">${crest(t)}${e(t.name || t.tag)}</a></th><td>${e(r.wins ?? '–')}</td><td>${e(r.draws ?? '–')}</td><td>${e(r.losses ?? '–')}</td><td>${e(r.gameWins ?? '–')}–${e(r.gameLosses ?? '–')}</td></tr>`;
+          const t = eventTeamMark(id, r.teamId ? teams.get(Number(r.teamId)) : {name:r.teamName});
+          const label = crest(t) + e(t.name || t.tag);
+          const team = r.teamId ? `<a class="team-link" href="${e(urlFor(r.teamId))}" title="${e(t.name)}">${label}</a>` :
+            `<span class="team-link">${label}</span>`;
+          const played = [r.wins,r.draws,r.losses].every(Number.isInteger) ? r.wins+r.draws+r.losses : '–';
+          const games = r.gameWins == null || r.gameLosses == null ? '–' : r.gameWins + '–' + r.gameLosses;
+          const playing = live.find(m => ['A','B'].some(side =>
+            sameTeam(m,side,{leagueId:id,teamAId:r.teamId,teamA:t.name,tagA:t.tag},'A')));
+          return `<tr><td>${e(r.rank ?? '–')}</td><th scope="row">${team}${playing ? playBadge(playing) : ''}</th><td>${played}</td><td>${e(r.wins ?? '–')}</td><td>${e(r.draws ?? '–')}</td><td>${e(r.losses ?? '–')}</td><td>${e(games)}</td></tr>`;
         }).join('');
-        const note = g.updated ? '<p class="section-source">Provisional standings including newly reported series.</p>' : '';
-        return `<section><${level}>${e(g.label)}</${level}>${note}<div class="table-wrap"><table aria-label="${e([phase,g.label].filter(Boolean).join(' · '))}"><thead><tr><th>#</th><th>Team</th><th title="Series wins">W</th><th title="Series draws">D</th><th title="Series losses">L</th><th>Games</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+        const note = [g.updated && 'Provisional standings', g.checked && 'Updated ' + stamp(g.checked)].filter(Boolean).join(' · ');
+        const finished = fixtures.filter(m => m.status === 'finished').length;
+        const games = fixtures.length ? `<details class="pool-matches"><summary>${e(g.label)} matches · ${finished} of ${fixtures.length} finished</summary><ul>` +
+          fixtures.map(m => `<li><a href="${e(m.href)}">${e(m.teamA)} vs. ${e(m.teamB)}${m.time ? '<small>' + e(stamp(m.time,'day')) + ' · ' + e(stamp(m.time,'clock')) + '</small>' : ''}</a>${matchStatus(m,m.href)}</li>`).join('') + '</ul></details>' : '';
+        return `<section><${level}>${e(g.label)}</${level}>${note ? '<p class="section-source">' + e(note) + '</p>' : ''}<div class="table-wrap"><table aria-label="${e([phase,g.label].filter(Boolean).join(' · '))}"><thead><tr><th>#</th><th>Team</th><th title="Series played">P</th><th title="Series wins">W</th><th title="Series draws">D</th><th title="Series losses">L</th><th>Games</th></tr></thead><tbody>${rows}</tbody></table></div>${games}</section>`;
       }).join('') + '</div>';
   }).join('');
 }
@@ -507,7 +523,7 @@ export function eventLayout({item, tier, count, base, selected, menu, progress, 
 }
 export function tournamentPage(item, getBracket, matchRows, groupsOverride, requested = 'overview', sourceNote = '') {
   const id = item.leagueId,
-    teams = new Map(item.teams.map((t) => [Number(t.id), t]));
+    teams = new Map(item.teams.filter(t => t.id).map((t) => [Number(t.id), t]));
   const sections = [];
   const hasRecipients = item.prizes?.some(p => p.teamId);
   const hasPercent = item.prizes?.some((p) => p.percent != null),
@@ -515,12 +531,12 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
   const groups = (groupsOverride || item.groups || []).filter(g => g.standings?.length);
   const sources = item.sections || [];
   const archivedTicker = item.ticker?.length && [10749, 13256].includes(Number(id));
-  const base = Number(id) === 10749 ? '#event/overview' : '#league/' + id + '/overview';
+  const base = item.base || (Number(id) === 10749 ? '#event/overview' : '#league/' + id + '/overview');
   const menu = [['overview', 'Overview']];
   if (matchRows.length || archivedTicker) menu.push(['matches', 'Matches']);
   if (groups.length) menu.push(['groups', 'Groups']);
   if (sources.some((s) => s.id === 'playoffs')) menu.push(['playoffs', 'Bracket']);
-  if (item.teams.length) menu.push(['teams', 'Teams & rosters']);
+  if (item.teams.length) menu.push(['teams', id ? 'Teams & rosters' : 'Teams']);
   if (item.prizes?.length) menu.push(['prizes', 'Prize money']);
   if (item.qualifiers?.length) menu.push(['qualifiers', 'Qualifiers']);
   if (item.vods?.length || item.streams?.length) menu.push(['media', [item.streams?.length && 'Streams', item.vods?.length && 'VODs'].filter(Boolean).join(' & ')]);
@@ -531,7 +547,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
     (selected === 'qualifiers' && key.startsWith('qualifier-')) ||
     (selected === 'media' && ['vods', 'streams'].includes(key));
   const pages = [...sources];
-  for (const [key, label] of [['matches', 'Matches'], ['groups', 'Group stage'], ['streams', 'Streams'], ['vods', 'VODs']])
+  for (const [key, label] of [['matches', 'Matches'], ['groups', 'Group stage'], ['teams','Teams'], ['streams', 'Streams'], ['vods', 'VODs']])
     if (!pages.some(page => page.id === key)) pages.push({ id:key, label });
   // Source menus can list the finals before the pools. Overview follows play order.
   if (selected === 'overview') pages.sort((a,b) => Number(b.id === 'groups') - Number(a.id === 'groups'));
@@ -556,7 +572,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
         [...item.teams].sort((a, b) => a.name.localeCompare(b.name))
       );
     else if (key === 'groups' && groups.length) {
-      content = (item.groupFormat ? '<p class="stage-format">' + e(item.groupFormat) + '</p>' : '') + groupTables(id, groups, teams);
+      content = (item.groupFormat ? '<p class="stage-format">' + e(item.groupFormat) + '</p>' : '') + groupTables(id, groups, teams, undefined, matchRows);
       for (const [title,pattern] of [['Seeding matches', /^Seeding match/i], ['Last chance qualifier', /^Last chance qualifier match/i]]) {
         const rows = matchRows.filter(r => pattern.test(r.stage));
         if (rows.length) content += '<h3 class="group-phase">' + title + '</h3>' + matchTable(rows, r => r.href);
@@ -570,7 +586,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
     }
     if (content)
       sections.push(
-        `<section class="coverage-section" data-section="${e(key)}">${key === 'vods' ? '<h2 class="sr-only">VODs</h2>' : sect(key === 'teams' ? 'Teams & rosters' : label)}${content}</section>`
+        `<section class="coverage-section" data-section="${e(key)}">${key === 'vods' ? '<h2 class="sr-only">VODs</h2>' : sect(key === 'teams' && id ? 'Teams & rosters' : label)}${content}</section>`
       );
   }
   const progress = selected === 'overview' ? stageProgress(item.drawMatches || matchRows, base, 'playoffs', groups, item.bracketSize) : '';

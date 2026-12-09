@@ -52,7 +52,8 @@ export function leagueRow(d, s) {
     teamALogo: a?.logo, teamBLogo: b?.logo, scoreA: s.scoreA, scoreB: s.scoreB,
     status: s.status, label: s.status === 'unassigned' ? 'Unassigned' : '',
     lastUpdate: s.lastUpdate, scoreAsOf: s.scoreAsOf, scoreSource: s.scoreSource,
-    scoreType: s.scoreType, stage: s.roundLabel, bracket: s.bracket, gameIds: s.gameIds, seriesId: s.seriesId
+    scoreType: s.scoreType, stage: s.roundLabel, stageId: s.stageId, bracket: s.bracket,
+    gameIds: s.gameIds, seriesId: s.seriesId, reportSeries: s.reportSeries
   };
 }
 export function editionCutoff(endDate) {

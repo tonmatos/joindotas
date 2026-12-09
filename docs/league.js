@@ -1,7 +1,8 @@
-import { data as bundledData, teamOrder, validSeriesScore } from './core.js';
+import { data as bundledData, sameTeam, teamKey, teamOrder, validSeriesScore } from './core.js';
 import { dota, read, readRelay, savedObservation, saveObservation } from './providers.js';
 import { knownCatalog, organizer } from './catalogs.js';
 import { knownTournament, sameTournament } from './tiers.js';
+import { tournamentReport } from './spectate.js';
 
 const od = dota + 'leagues/';
 export const historyLeagueIds = [10725, 13503, 19102, 20395];
@@ -227,9 +228,61 @@ function roundLabels(nodes, type) {
   }
 }
 
+function countResult(left, right, a, b) {
+  for (const [row, won, lost] of [[left,a,b], [right,b,a]]) {
+    row[won > lost ? 'wins' : won < lost ? 'losses' : 'draws']++;
+    row.gameWins += won;
+    row.gameLosses += lost;
+  }
+}
+
+function rankByRecord(standings) {
+  const compare = (a,b) => b.wins - a.wins || b.draws - a.draws || a.losses - b.losses;
+  standings.sort(compare);
+  for (const [i,row] of standings.entries()) {
+    row.rank = i && !compare(row,standings[i-1]) ? standings[i-1].rank : i+1;
+  }
+}
+
+// Spectate may publish a full table but only the last few rounds of games.
+function reportedStandings(stage, league) {
+  const records = new Map((stage.standings || []).map(row => [teamKey(row.team),row]));
+  const table = new Map();
+  for (const teamName of [...records.values()].map(row => row.team).concat(stage.teams || [])) {
+    const key = teamKey(teamName);
+    if (!key || table.has(key)) continue;
+    const teams = (league.teams || []).filter(t => sameTeam({leagueId:league.id, teamAId:t.id, teamA:t.name, tagA:t.tag},
+      'A', {teamB:teamName}, 'B'));
+    const row = { teamName, rank:positive(records.get(key)?.rank) };
+    if (teams.length === 1) row.teamId = teams[0].id;
+    if (stage.fixtures?.length) Object.assign(row, { wins:0, draws:0, losses:0, gameWins:0, gameLosses:0 });
+    table.set(key,row);
+  }
+  const seen = new Set();
+  for (const m of stage.fixtures || []) {
+    if (m.status !== 'finished' || !m.score || !positive(m.id) || seen.has(m.id)) continue;
+    const [a,b] = m.score, [left,right] = m.teamIds.map(name => table.get(teamKey(name)));
+    if (!left || !right || left === right || !validSeriesScore(a,b,m.bestOf) || !terminal(a,b,m.bestOf)) continue;
+    seen.add(m.id);
+    countResult(left,right,a,b);
+  }
+  // All-zero provider counters are common for GSL. Otherwise, extra fixtures
+  // may be tiebreaks and missing fixtures do not establish a map differential.
+  const counters = !stage.fixtures?.length || [...records.values()].some(r => r.wins || r.losses);
+  if (counters) for (const [key,row] of table) {
+    const record = records.get(key);
+    if (!record || record.wins === row.wins && record.losses === row.losses) continue;
+    Object.assign(row, { wins:record.wins, losses:record.losses, draws:record.draws, gameWins:null, gameLosses:null });
+  }
+  const standings = [...table.values()].sort((a,b) => (a.rank || Infinity) - (b.rank || Infinity));
+  const updated = seen.size > 0 && !standings.some(r => r.rank);
+  if (updated) rankByRecord(standings);
+  return {standings, updated};
+}
+
 // Valve's wins/losses can be map counts (Bo2) or zero (GSL). Keep its order
 // and tied ranks, but compute both columns from completed series in this group.
-export function leagueGroups(league) {
+export function leagueGroups(league = {}, report) {
   const groups = [];
   const stages = (league.stages || []).filter(s => ['Round robin','Swiss','GSL group'].includes(s.type));
   for (const stage of stages) {
@@ -246,33 +299,44 @@ export function leagueGroups(league) {
     for (const s of matches) {
       if (s.status !== 'finished' || !s.teamA || !s.teamB || s.teamA === s.teamB ||
           !validSeriesScore(s.scoreA, s.scoreB, s.bestOf) || !s.scoreA && !s.scoreB) continue;
-      for (const [id, a, b] of [[s.teamA,s.scoreA,s.scoreB], [s.teamB,s.scoreB,s.scoreA]]) {
-        const row = table.get(id);
-        row[a > b ? 'wins' : a < b ? 'losses' : 'draws']++;
-        row.gameWins += a;
-        row.gameLosses += b;
-      }
-      if (s.scoreMaps) updated = true;
+      countResult(table.get(s.teamA),table.get(s.teamB),s.scoreA,s.scoreB);
+      if (s.scoreMaps || s.scoreAsOf) updated = true;
     }
     const order = league.poolOrder?.[stage.id];
     const finalOrder = order && order.length === table.size && order.every(id => table.has(id));
     const standings = finalOrder ? order.map((id,i) => ({ ...table.get(id), rank:i+1 })) : [...table.values()];
-    const swiss = stage.type === 'Swiss' || /^Swiss\b/i.test(stage.name);
-    if (updated && swiss) {
-      standings.sort((a,b) => b.wins - a.wins || a.losses - b.losses);
-      let rank = 0, prior;
-      for (const row of standings) {
-        if (!prior || prior.wins !== row.wins || prior.losses !== row.losses) rank++;
-        row.rank = rank;
-        prior = row;
-      }
-    }
+    if (updated && !finalOrder) rankByRecord(standings);
     const pool = stage.tiebreaker ? stages.find(s => s.id === stage.parentId) || stage : stage;
     const parent = league.stages.find(s => s.id === pool.parentId);
     const phase = league.id === 20486 && pool.phase === 'Group stage' ? 'Play-in' : parent?.name || pool.phase;
     const label = pool.name === 'Swiss' ? 'Swiss stage' : pool.name.replace(/^Group С$/, 'Group C');
-    groups.push({ phase, phaseId:pool.parentId, label:label + (stage.tiebreaker ? ' · Tiebreaker' : ''),
+    groups.push({ stageId:stage.id, phase, phaseId:pool.parentId ?? phase, label:label + (stage.tiebreaker ? ' · Tiebreaker' : ''),
       standings, updated, tiebreaker:stage.tiebreaker });
+  }
+  if (league.id && report?.leagueId && report.leagueId !== league.id) return groups;
+  const pools = (report?.stages || []).filter(s => !s.rounds?.length && !/elimination/i.test(s.format) &&
+    (/^(?:groups?|swiss|round robin|pool|gsl)\b/i.test(s.name) || /^(?:swiss|round robin|gsl)$/i.test(s.format)));
+  for (const stage of pools.sort((a,b) => a.name.localeCompare(b.name,'en',{numeric:true}))) {
+    const {standings,updated} = reportedStandings(stage,league);
+    if (!standings.length) continue;
+    const swiss = /^swiss$/i.test(stage.format) || groups.some(g => g.label === 'Swiss stage');
+    const label = /^group stage$/i.test(stage.name) && swiss ? 'Swiss stage' : stage.name;
+    const named = groups.filter(g => g.stageId && !g.tiebreaker && teamKey(g.label) === teamKey(label));
+    const matches = named.filter(g => g.standings.length === standings.length &&
+      g.standings.every(r => standings.some(s => s.teamId === r.teamId)));
+    if (matches.length === 1) {
+      const [group] = matches;
+      group.reportStageId = stage.id;
+      if (league.poolOrder?.[group.stageId]) continue;
+      const gains = standings.flatMap(r => {
+        const prior = group.standings.find(s => s.teamId === r.teamId);
+        return ['wins','draws','losses'].map(key => (r[key] || 0) - prior[key]);
+      });
+      if (gains.every(n => n >= 0) && gains.some(n => n > 0))
+        Object.assign(group, {standings, updated:true, checked:stage.checked});
+    } else if (!named.length) {
+      groups.push({reportStageId:stage.id, label, standings, updated, checked:stage.checked});
+    }
   }
   return groups;
 }
@@ -366,7 +430,8 @@ function completedSeries(games) {
 }
 
 // Keep the published bracket intact so each refresh starts with the provider's own counters.
-export function reconcileSeriesGames(league, games, live = [], event = knownCatalog('organizer/blast')?.data) {
+export function reconcileSeriesGames(league, games, live = [], event = knownCatalog('organizer/blast')?.data,
+    report = league.series.some(s => s.swiss) && tournamentReport(league.id)) {
   const series = league.series.map(s => ({ ...s }));
   const teams = new Map(league.teams.map(t => [t.id,t]));
   const sides = s => ({ leagueId:league.id, teamAId:s.teamA, teamBId:s.teamB, teamA:teams.get(s.teamA)?.name, teamB:teams.get(s.teamB)?.name,
@@ -374,6 +439,7 @@ export function reconcileSeriesGames(league, games, live = [], event = knownCata
   const byId = new Map(series.filter(s => s.seriesId && s.scoreType === 'series').map(s => [s.seriesId, s]));
   const byMap = new Map(series.filter(s => s.scoreType === 'series').flatMap(s => s.gameIds.map(id => [id,s])));
   const unplaced = new Map();
+  const draw = report?.stages?.flatMap(stage => stage.rounds.flatMap(round => round.matches)) || [];
   for (const s of series) {
     if (s.scoreType !== 'game result' || !s.seriesId) continue;
     unplaced.set(s.gameIds[0], { ...sides(s), matchId:s.gameIds[0], seriesId:s.seriesId, seriesType:s.seriesType,
@@ -388,6 +454,8 @@ export function reconcileSeriesGames(league, games, live = [], event = knownCata
     // Swiss tickets contain every possible pair. Only bind a uniquely identified
     // new result while that stage is still open, never a later playoff rematch.
     const playoffs = rows.some(r => /playoffs?|bracket|final/i.test(r.stage)) ||
+      draw.some(m => rows.some(r => r.reportSeries === m.id) || m.time && Math.abs(m.time-first.time) < 3*3600 &&
+        teamOrder(sides({teamA:first.teamAId,teamB:first.teamBId}), {teamA:m.teamIds[0],teamB:m.teamIds[1]})) ||
       series.some(s => s.bracket && ['started','finished'].includes(s.status) && s.teamA);
     const slots = playoffs ? [] : series.filter(s => s.swiss && s.status === 'upcoming' && !s.seriesId &&
       s.bestOf === bestOf && !s.gameIds.length && (!s.scheduledTime || Math.abs(s.scheduledTime - first.time) < 3 * 3600) &&

@@ -23,42 +23,67 @@ SPECTATE = 'https://spectateesports.live/api/tournaments?mode='
 STAGE = 'https://spectateesports.live/api/tournament-detail?id='
 
 
+def stage_team_key(name):
+    key = re.sub(r'[\W_]', '', name.casefold())
+    return '' if re.fullmatch(r'tb[acd]|unknown|(?:team)?(?:radiant|dire)|team\d+|tobe(?:decided|determined|announced|confirmed)',key) else key
+
+
 def tournament_stage(stage, detail, now):
     checked = int(datetime.fromisoformat(detail['fetchedAt']).timestamp())
     if not 0 < checked <= now+60 or not any(s['id'] == stage['id'] and s['name'] == stage['name']
                                           for s in detail['eventStages']):
         raise ValueError('Wrong or undated tournament stage')
-    teams = {s['team'].strip() for s in detail['standings'] if isinstance(s.get('team'),str)}
-    rounds = []
+    kind = (detail.get('format') or '').strip()
+    elimination = 'elimination' in kind.lower()
+    teams = set()
+    standings, fixtures, rounds = [], [], []
+    for row in detail['standings']:
+        name = row.get('team')
+        if not isinstance(name,str) or not stage_team_key(name):
+            continue
+        teams.add(name.strip())
+        if not elimination and all(type(row.get(k)) == int and row[k] >= 0 for k in ('rank','wins','losses')) and row['rank']:
+            standings.append(dict(team=name.strip(),rank=row['rank'],wins=row['wins'],losses=row['losses']))
     seen = set()
-    # Spectate also calls a Swiss match list a bracket. Only publish elimination rounds.
-    if 'elimination' in (detail.get('format') or '').lower():
-        for group in sorted(detail['bracket'], key=lambda r:r['round']):
-            lane = {'main':'upper', 'upper':'upper', 'lower':'lower', 'grand_final':'final'}.get(group['section'])
-            if not lane or not group['matches']:
+    for group in sorted(detail['bracket'], key=lambda r:r['round']):
+        lane = {'main':'upper', 'upper':'upper', 'lower':'lower', 'grand_final':'final'}.get(group['section'])
+        if not group['matches'] or elimination and not lane:
+            continue
+        matches = []
+        for m in group['matches']:
+            mid, best = m['id'], m.get('numberOfGames')
+            if type(mid) != int or not 0 < mid < 2**53 or mid in seen:
+                raise ValueError('Invalid tournament match ID')
+            seen.add(mid)
+            sides = [(m.get(k) or 'TBD').strip() for k in ('teamA','teamB')]
+            left,right = map(stage_team_key,sides)
+            paired = left and right and left != right
+            if not elimination and (not paired or m.get('status') not in ('not_started','upcoming','scheduled','finished')):
                 continue
-            label = 'Grand final' if lane == 'final' else (group['label'] or 'Round '+str(group['round'])).split(':')[0]
-            matches = []
-            for m in group['matches']:
-                mid, best = m['id'], m.get('numberOfGames')
-                if type(mid) != int or not 0 < mid < 2**53 or mid in seen:
-                    raise ValueError('Invalid playoff match ID')
-                seen.add(mid)
-                sides = [(m.get(k) or 'TBD').strip() for k in ('teamA','teamB')]
-                teams.update(sides)
-                match = dict(id=mid, teamIds=sides, status='upcoming')
-                if m.get('scheduledAt'):
-                    match['time'] = int(datetime.fromisoformat(m['scheduledAt']).timestamp())
-                if type(best) == int and 1 <= best <= 9:
-                    match['bestOf'] = best
-                    a,b = m.get('scoreA'),m.get('scoreB')
-                    if (m.get('status') == 'finished' and all(type(v) == int and v >= 0 for v in (a,b))
-                            and a+b <= best and max(a,b) == best//2+1 and m.get('winnerName') == sides[int(b>a)]):
+            teams.update(t for t in sides if stage_team_key(t))
+            match = dict(id=mid, teamIds=sides, status='upcoming')
+            if m.get('scheduledAt'):
+                match['time'] = int(datetime.fromisoformat(m['scheduledAt']).timestamp())
+            if type(best) == int and 1 <= best <= 9:
+                match['bestOf'] = best
+                a,b = m.get('scoreA'),m.get('scoreB')
+                if paired and m.get('status') == 'finished' and all(type(v) == int and v >= 0 for v in (a,b)):
+                    terminal = a+b <= best and max(a,b) == best//2+1 if best%2 else a+b == best
+                    winner = sides[int(b>a)] if a != b else None
+                    if terminal and (m.get('winnerName') or None) == winner and (winner or not elimination):
                         match.update(status='finished', score=[a,b])
+            if elimination or m.get('status') != 'finished' or 'score' in match:
                 matches.append(match)
+        # Spectate also calls a Swiss match list a bracket. Keep it out of the playoffs.
+        if elimination:
+            label = 'Grand final' if lane == 'final' else (group['label'] or 'Round '+str(group['round'])).split(':')[0]
             rounds.append(dict(bracket=lane, label=label, matches=matches))
-    return dict(id=stage['id'], name=stage['name'], checked=checked, rounds=rounds,
-                teams=sorted(t for t in teams if t and t.upper() not in ('TBD','TBA','TBC','UNKNOWN')))
+        else:
+            fixtures.extend(matches)
+    result = dict(id=stage['id'], name=stage['name'], checked=checked, rounds=rounds, teams=sorted(teams), format=kind)
+    if not elimination:
+        result.update(standings=standings,fixtures=fixtures)
+    return result
 
 
 def draw_position(group, mid, page):

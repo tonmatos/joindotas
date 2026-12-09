@@ -1,6 +1,6 @@
 import { now, positiveId, read, readRelay, spectate } from './providers.js';
-import { teamKey, validSeriesScore } from './core.js';
-import { knownTournament } from './tiers.js';
+import { confirmedPair, teamKey, teamOrder, validSeriesScore } from './core.js';
+import { knownTournament, reportedEvent } from './tiers.js';
 
 const source = 'Spectate Esports';
 const tournaments = spectate + 'tournaments?mode=';
@@ -13,6 +13,85 @@ function issued(feed, key) {
   const time = epoch(feed?.fetchedAt);
   if (!time || time > now() + 60 || !Array.isArray(feed[key])) throw Error('Invalid Spectate feed');
   return time;
+}
+
+// The hourly directory identifies the event. Poll only its open stages, retaining
+// verified slot numbers since the detail feed orders matches by kickoff.
+const stages = new Map();
+function currentStage(stage) {
+  const latest = stages.get(stage.id);
+  return latest?.name === stage.name && latest.checked > stage.checked ? latest : stage;
+}
+
+export function tournamentReport(id, name) {
+  const report = reportedEvent(id,name);
+  return report && {...report, stages:report.stages.map(currentStage)};
+}
+
+export function readStage(stage, detail) {
+  const checked = issued(detail, 'bracket');
+  const identity = detail.eventStages.find(s => s.id === stage.id && s.name === stage.name);
+  if (!identity || checked <= stage.checked) return stage;
+  const format = name(detail.format);
+  const elimination = /elimination/i.test(format);
+  const standings = detail.standings.filter(r => teamKey(r.team) && positiveId(r.rank) &&
+    [r.wins,r.losses].every(n => Number.isSafeInteger(n) && n >= 0))
+    .map(r => ({team:name(r.team), rank:Number(r.rank), wins:r.wins, losses:r.losses}));
+  const teams = new Set(detail.standings.map(r => name(r.team)).filter(teamKey));
+  const rounds = [], fixtures = [], seen = new Set();
+  for (const group of [...detail.bracket].sort((a,b) => a.round-b.round)) {
+    const bracket = {main:'upper', upper:'upper', lower:'lower', grand_final:'final'}[group.section];
+    if (elimination && !['upper','lower','final'].includes(bracket)) return stage;
+    const label = bracket === 'final' ? 'Grand final' : (name(group.label) || 'Round ' + group.round).split(':')[0];
+    const previous = stage.rounds.find(r => r.bracket === bracket && r.label === label);
+    const matches = [];
+    for (const game of group.matches) {
+      const id = positiveId(game.id);
+      if (!id || seen.has(id)) return stage;
+      seen.add(id);
+      const teamIds = [name(game.teamA) || 'TBD', name(game.teamB) || 'TBD'];
+      for (const team of teamIds) if (teamKey(team)) teams.add(team);
+      const match = {id, teamIds, time:epoch(game.scheduledAt), status:'upcoming'};
+      const old = (elimination ? previous?.matches : stage.fixtures)?.find(m => m.id === id);
+      if (old?.position) match.position = old.position;
+      const {scoreA:a, scoreB:b, numberOfGames:best} = game;
+      if (Number.isInteger(best) && best > 0 && best <= 9) match.bestOf = best;
+      const pair = {teamA:teamIds[0],teamB:teamIds[1]};
+      const scored = match.bestOf && validSeriesScore(a,b,best) && confirmedPair(pair);
+      if (game.status === 'finished') {
+        if (!scored || !(best % 2 ? Math.max(a,b) === Math.ceil(best/2) : a+b === best) ||
+            (a === b ? game.winnerName : game.winnerName !== teamIds[Number(b>a)])) return stage;
+        Object.assign(match, {status:'finished',score:[a,b]});
+      } else if (['running','live','in_progress'].includes(game.status) && confirmedPair(pair)) {
+        Object.assign(match, {status:'ongoing', lastUpdate:checked});
+        if (scored) match.score = [a,b];
+      } else if (!['not_started','upcoming','scheduled'].includes(game.status)) continue;
+      if (old?.status === 'finished' && match.status !== 'finished' &&
+          teamOrder(pair,{teamA:old.teamIds[0],teamB:old.teamIds[1]})) return stage;
+      matches.push(match);
+    }
+    if (elimination && matches.length) rounds.push({bracket,label,matches});
+    else fixtures.push(...matches);
+  }
+  if (stage.rounds.some(r => r.matches.some(m => !seen.has(m.id))) ||
+      !elimination && (stage.standings?.length > standings.length || stage.fixtures?.length > fixtures.length)) return stage;
+  return {id:stage.id, name:stage.name, checked, format, rounds, fixtures, standings, teams:[...teams],
+    settled:identity.status === 'finished'};
+}
+
+export async function refreshStages(report) {
+  if (!report || now() > Date.parse(report.endDate)/1000 + 2*86400 ||
+      now() < Date.parse(report.startDate)/1000 - 86400) return false;
+  const updates = await Promise.allSettled(report.stages.map(async source => {
+    const stage = currentStage(source);
+    if (stage.settled || !positiveId(stage.id)) return false;
+    const {data} = await read(spectate + 'tournament-detail?id=' + stage.id, 20);
+    const latest = readStage(currentStage(source), data);
+    if (latest.checked <= currentStage(source).checked) return false;
+    stages.set(stage.id, latest);
+    return true;
+  }));
+  return updates.some(result => result.value);
 }
 
 export async function reportedResults() {

@@ -240,7 +240,8 @@ def tournament_draws(directory, previous, budget, note):
             if type(sid) != int or not 0 < sid < 2**53:
                 continue
             saved = old.get(sid)
-            settled = saved and stage.get('endAt') and saved['checked'] > datetime.fromisoformat(stage['endAt']).timestamp()+86400
+            settled = saved and (saved['rounds'] or 'fixtures' in saved) and stage.get('endAt') and (
+                saved['checked'] > datetime.fromisoformat(stage['endAt']).timestamp()+86400)
             if remaining and not settled:
                 remaining -= 1
                 try:
@@ -248,7 +249,10 @@ def tournament_draws(directory, previous, budget, note):
                     # Older stages can return an empty record without their event identity.
                     if data.get('eventStages'):
                         fresh = catalogs.tournament_stage(stage,data,int(time()))
-                        if not saved or fresh['checked'] >= saved['checked'] and (fresh['rounds'] or not saved['rounds']):
+                        # Don't replace a published draw or group with an empty provider response.
+                        complete = fresh['rounds'] or not saved or all(fresh.get(key) or not saved.get(key)
+                            for key in ('rounds','fixtures','standings','teams'))
+                        if complete and (not saved or fresh['checked'] >= saved['checked']):
                             if item['status'] != 'completed':
                                 positions = number_draw(fresh,saved,positions,budget,note)
                             saved = fresh

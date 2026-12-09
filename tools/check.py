@@ -128,7 +128,19 @@ def main():
     assert draw['teams'] == ['East','West'] and group['matches'][0]['score'] == [2,1] and 'score' not in group['matches'][1]
     assert draw_position(group,90,dict(id=90,bracketRound='Upper Bracket Semifinal 2')) == 2
     assert not draw_position(group,90,dict(id=91,bracketRound='Upper Bracket Semifinal 2'))
-    assert not tournament_stage(stage,dict(detail,format='Swiss'),11)['rounds']
+    pool = dict(id=42,name='Group A')
+    record_a = dict(team='East',rank=1,wins=1,losses=0)
+    draw_game = dict(game,id=92,scoreA=1,numberOfGames=2,winnerName=None)
+    fixtures = [game,draw_game,dict(game,id=93,status='not_started',scheduledAt='1970-01-01T00:00:20Z'),
+                dict(game,id=94,teamB='TBD'),dict(game,id=95,winnerName='West'),dict(game,id=96,scoreA=1),
+                dict(draw_game,id=97,winnerName='East'),dict(game,id=98,teamB='EAST'),dict(game,id=99,status='canceled')]
+    swiss = tournament_stage(pool,dict(detail,eventStages=[pool],format='Swiss',
+        standings=[record_a,dict(record_a,team='TBD'),dict(record_a,team='West',wins=-1)],
+        bracket=[dict(section='main',round=1,matches=fixtures)]),11)
+    assert not swiss['rounds'] and swiss['format'] == 'Swiss' and swiss['standings'] == [record_a]
+    assert swiss['teams'] == ['East','West'] and [m['id'] for m in swiss['fixtures']] == [90,92,93]
+    assert swiss['fixtures'][1]['score'] == [1,1] and swiss['fixtures'][1]['status'] == 'finished'
+    assert swiss['fixtures'][2]['time'] == 20 and 'score' not in swiss['fixtures'][2]
     link = '<a href="/dota/tournaments/new-season">'
     assert blast_pages(link+link+'<a href="/dota/tournaments/../other">') == ['https://blast.tv/dota/tournaments/new-season']
     directory = {'1':dict(teamId=123,team='New Club'), '2':dict(teamId=456,team='New Club')}
@@ -219,6 +231,12 @@ def main():
             assert row['name'] and row['startDate'] <= row['endDate']
             for stage in row['stages']:
                 assert stage['checked'] > 0 and len(set(stage['teams'])) == len(stage['teams'])
+                if 'fixtures' in stage:
+                    assert not stage['rounds'] and len({m['id'] for m in stage['fixtures']}) == len(stage['fixtures'])
+                    assert all(r['team'] in stage['teams'] and r['rank']>0 and min(r['wins'],r['losses'])>=0
+                               for r in stage['standings'])
+                    assert all(m['id']>0 and len(set(m['teamIds']))==2 and set(m['teamIds'])<=set(stage['teams'])
+                               and ('score' in m)==(m['status']=='finished') for m in stage['fixtures'])
                 for group in stage['rounds']:
                     assert group['bracket'] in ('upper','lower','final') and group['matches']
                     assert all(m['id'] > 0 and len(m['teamIds']) == 2 and

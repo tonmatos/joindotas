@@ -185,6 +185,7 @@ function resolveMap(rows) {
     if (row.provider === providers.reports) {
       result.reportedAsOf = row.savedAsOf ? null : row.observedAt;
       result.reportSeries = row.reportSeries;
+      result.stage ||= row.stage;
     }
     for (const field of ['leagueId','seriesId','seriesType','teamAId','teamBId','duration','scoreA','scoreB']) {
       if (result[field] == null && row[field] != null) {
