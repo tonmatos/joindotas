@@ -27,7 +27,7 @@ import {
   crumb
 } from './core.js';
 
-import { crest, entryTeam, inPlay, inPlayScore, matchPane, matchResult, phaseHeading, schedulePane, scheduleRow, modeButtons, relatedMatches, scoreSwitch, startCountdown } from './match-list.js';
+import { crest, entryTeam, tickerName, inPlay, inPlayScore, matchPane, matchResult, phaseHeading, schedulePane, scheduleRow, modeButtons, relatedMatches, scoreSwitch, startCountdown } from './match-list.js';
 import { rowTier, sameTournament, tierControl, matchesTier, tournamentRef } from './tiers.js';
 
 const fields = { from: 'From', to: 'To', team1: 'Team 1', team2: 'Team 2', coverage: 'Coverage', player: 'Player' };
@@ -309,7 +309,7 @@ function liveScorecard(row) {
   const stage = [row.stage, row.format?.toUpperCase()].filter(Boolean).join(' · ');
   const team = side => {
     const t = entryTeam(row, side);
-    return '<div class="scorecard-team">' + crest(t, 'mark', true) + '<strong>' + e(t.name) + '</strong></div>';
+    return '<div class="scorecard-team">' + crest(t, 'mark', true) + '<strong>' + tickerName(t) + '</strong></div>';
   };
   return '<a class="live-scorecard" href="' + e(feedHref(row)) + '"><div class="scorecard-event"><span>' +
     e(grouped ? '' : tournamentRef(row).name) + '</span><span>' + e(stage) + '</span></div><div class="scorecard-versus">' +
