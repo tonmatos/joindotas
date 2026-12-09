@@ -644,6 +644,9 @@ export function normalizeLeague(data, id, asOf, fixtures = []) {
       const nodes = (raw.nodes || []).filter((n) => positive(n.node_id)).map((n) => makeSeries(n, stage));
       roundLabels(nodes, raw.node_group_type);
       for (const [index, node] of nodes.entries()) {
+        // Closing a Swiss group can timestamp every unused pairing as a 0–0 result.
+        if (type === 'Swiss' && raw.is_completed && node.status === 'finished' && !node.seriesId &&
+            !node.gameIds.length && node.scoreA === 0 && node.scoreB === 0) continue;
         if (!raw.is_completed && type === 'Swiss') node.swiss = true;
         if (!node.label) node.label = node.bracket ? node.roundLabel : `${stage.name} · match ${index + 1}`;
         league.series.push(node);
