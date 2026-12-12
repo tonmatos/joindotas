@@ -177,7 +177,8 @@ export const money = (v) =>
         v
       )
     : 'Unpublished';
-export const sect = (title) => '<div class="section-title"><h2>' + e(title) + '</h2></div>';
+export const sect = (title, href, label) => '<div class="section-title"><h2>' + e(title) + '</h2>' +
+  (href ? '<a href="' + e(href) + '">' + e(label) + icon('next') + '</a>' : '') + '</div>';
 export const crumb = (pairs) =>
   '<nav class="crumbs" aria-label="Breadcrumb">' +
   pairs
@@ -189,7 +190,6 @@ export const crumb = (pairs) =>
     .join('') +
   '</nav>';
 export const empty = (text) => '<p class="empty">' + e(text) + '</p>';
-export const score = (a, b) => (state.scores && a != null && b != null ? e(a) + ' : ' + e(b) : 'vs.');
 export function teamKey(name) {
   const key = String(name || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   return /^(?:tb[acd]|unknown|(?:team)?(?:radiant|dire)|team\d+|tobedecided|tobedetermined|tobeannounced|tobeconfirmed)$/.test(key) ? '' : key;

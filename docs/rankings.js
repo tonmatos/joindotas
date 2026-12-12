@@ -1,6 +1,6 @@
 import { crumb, data, e, empty, external, stamp, tabs } from './core.js';
 import { readRelay } from './league.js';
-import { dota, read, savedObservation, saveObservation } from './providers.js';
+import { dota, positiveId, read, savedObservation, saveObservation } from './providers.js';
 import { resolveTeamMark } from './marks.js';
 import { crest } from './match-list.js';
 import { catalog } from './catalogs.js';
@@ -68,11 +68,18 @@ export async function rankingsView(kind = 'players', division = 'europe') {
     : 'Top 25 ranks in ' + divisions[key] + ' by matchmaking rating (MMR). Tied ranks are included. Individual MMR values are not public.';
   let content = empty('Ranking data unavailable.');
   if (board) {
+    const rankedName = row => {
+      if (!team) return e(row.name);
+      const id = positiveId(row.id);
+      const label = crest(resolveTeamMark(row)) + e(row.name);
+      return id ? '<a class="team-link" href="#proteam/' + id + '">' + label + '</a>' :
+        '<span class="team-link">' + label + '</span>';
+    };
     const updated = team ? board.checked : board.posted;
     const stale = team ? Date.now() / 1000 - board.checked > 86400 : Date.now() >= board.nextPost * 1000;
     content = `<p class="feed-note" data-ranking-state="${saved ? 'snapshot' : stale ? 'prior' : 'verified'}">${saved || stale ? 'Last update' : 'Updated'} · <time datetime="${new Date(updated * 1000).toISOString()}">${e(stamp(updated))}</time></p>
       <div class="table-wrap"><table class="ranking-table"><thead><tr><th scope="col">Rank</th><th scope="col">${team ? 'Team' : 'Player'}</th>${team ? '<th scope="col">Rating</th>' : ''}</tr></thead>
-      <tbody>${board.rows.map(r => `<tr><td>${e(r.rank)}</td><td dir="auto">${team ? '<span class="team-link">' + crest(resolveTeamMark(r)) + e(r.name) + '</span>' : e(r.name)}</td>${team ? '<td>' + e(r.points.toLocaleString('en-US')) + '</td>' : ''}</tr>`).join('')}</tbody></table></div>`;
+      <tbody>${board.rows.map(r => `<tr><td>${e(r.rank)}</td><td dir="auto">${rankedName(r)}</td>${team ? '<td>' + e(r.points.toLocaleString('en-US')) + '</td>' : ''}</tr>`).join('')}</tbody></table></div>`;
   }
   return crumb([['Home', '#home'], [title]]) + `<h1>${title}</h1>${nav}<section class="box ranking-board"><h2>${e(system)}</h2><p>${e(description)}</p>${regions}${content}
     <p class="source-line">${team ? external('https://www.e-rankings.com/dota-2/ranking/teams/', 'Monthly tournament standings') + ' · ' : ''}<a href="#${team ? 'teams' : 'players'}">${team ? 'Team' : 'Player'} directory</a></p></section>`;

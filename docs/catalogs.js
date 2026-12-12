@@ -74,14 +74,20 @@ export function newsImage(item, lead = false) {
 }
 export function officialNews(full = false) {
   const feed = knownCatalog('news');
-  const rows = feed?.data.rows.slice(1, full ? undefined : 3) || [];
+  const rows = feed?.data.rows.slice(1, full ? undefined : 5) || [];
+  const seen = new Set([feed?.data.rows[0]?.image]);
+  function artwork(item) {
+    if (item.patch && (!item.image || seen.has(item.image)))
+      return '<b class="patch-version">' + icon('patch') + e(item.patch) + '</b>';
+    seen.add(item.image);
+    return newsImage(item) + icon(item.patch ? 'patch' : 'content');
+  }
   const link = item => '<a class="bulletin" href="' + e(item.url) + '" target="_blank" rel="noopener noreferrer"><span class="bulletin-art">' +
-    (item.patch && item.image === feed.data.rows[0].image ? '<b class="patch-version">' + icon('patch') + e(item.patch) + '</b>' :
-      newsImage(item) + icon(item.patch ? 'patch' : 'content')) +
+    artwork(item) +
     '</span><span><small>' + e(stamp(item.posted,'date')) + '</small><strong>' + e(item.title) + '</strong>' +
     (full && item.excerpt ? '<span class="bulletin-excerpt">' + e(item.excerpt) + '</span>' : '') + '</span></a>';
-  return (rows.length ? sect('More news') + '<div class="bulletin-grid">' + rows.map(link).join('') + '</div>' : '') +
+  return (rows.length || !full ? sect('More news', full ? null : '#news', 'All Dota 2 news') : '') +
+    (rows.length ? '<div class="bulletin-grid">' + rows.map(link).join('') + '</div>' : '') +
     (!feed ? empty('News is currently unavailable.') : '') +
-    (!full ? '<a class="outline-link" href="#news">All Dota 2 news</a>' : '') +
     catalogStamp('news');
 }

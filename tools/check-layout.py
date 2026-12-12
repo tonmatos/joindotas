@@ -123,6 +123,7 @@ def check_stripes(page, scope, row):
 
 
 def check_live(page, visit):
+    page.set_viewport_size({'width': 1440, 'height': 900})
     # Replay a Spectate heartbeat so the gate also runs between real broadcasts.
     live = {'id': 9001847906, 'teamA': 'Northern Stars', 'teamB': 'Southern Lights',
             'seriesScore': '1-0', 'currentGame': 2, 'seriesLabel': 'BO3',
@@ -174,6 +175,11 @@ def check_live(page, visit):
     home.get_by_role('button', name='Show fewer matches').click()
     expect(preview).to_have_count(12)
     expect(expand).to_be_focused()
+    page.set_viewport_size({'width': 390, 'height': 844})
+    expect(preview).to_have_count(4)
+    expand.click()
+    expect(preview).to_have_count(len(pairs))
+    expect(preview.nth(4).locator('.table-team').first).to_be_focused()
     expect(home).not_to_contain_text(re.compile(r'OpenDota|Spectate Esports|data sources', re.I))
     expect(home.locator('[title*="OpenDota"], [aria-description*="Spectate"]')).to_have_count(0)
     check_stripes(page, '.ticker [data-pane=live]', '.live-scorecard')
@@ -210,6 +216,7 @@ def check_live(page, visit):
     expect(page.locator('.match-lobby')).not_to_contain_text(re.compile('OpenDota|Spectate Esports|Sources & update times'))
     page.locator('#match-coverage').fill(live['tournament'])
     page.locator('.match-secondary > summary').click()
+    expect(page.locator('.match-secondary .filter-count')).to_have_text('1')
     count = page.locator('[data-schedule-phase=upcoming] span')
     expect(count).to_have_text(str(len(pairs)))
     expect(page.locator('[data-schedule-phase=live] span')).to_have_text(str(len(sample['matches'])))
@@ -383,6 +390,18 @@ def check_stages(page, visit):
     expect(page.locator('.bracket-card[data-node="32"]')).to_be_in_viewport(ratio=0.98)
     page.locator('[data-bracket-fit]').click()
     assert page.locator('.bracket-scroll').evaluate('v => v.scrollWidth <= v.clientWidth + 1')
+    if page.evaluate('document.fullscreenEnabled'):
+        full = page.locator('[data-bracket-full]')
+        full.click()
+        switch = page.locator('.bracket-shell:fullscreen .score-switch')
+        switch.click()
+        expect(switch).to_be_checked()
+        expect(page.locator('.bracket-card .won')).to_have_count(10)
+        expect(page.locator('[data-bracket-fit]')).to_have_attribute('aria-pressed', 'true')
+        switch.click()
+        full.click()
+        expect(page.locator('.bracket-shell:fullscreen')).to_have_count(0)
+        check_concealed(page)
     page.set_viewport_size({'width': 1440, 'height': 900})
     # A second source may publish pairings before Valve assigns the teams.
     ticket = SITE/'data/published/league-20635.json'
@@ -489,6 +508,9 @@ def check_tournaments(page, visit, cards):
 def check_discovery(page, base, visit):
     page.set_viewport_size({'width': 390, 'height': 844})
     visit('heroes/', '.hero-grid')
+    page.locator('#directory-search').fill('91')
+    expect(page.locator('.hero-tile')).to_have_count(1)
+    expect(page.locator('.result-count')).to_have_text('1 hero')
     page.locator('[data-search]').click()
     field = page.locator('#global-search')
     first = page.locator('dialog .dialog-results a').first
@@ -497,6 +519,9 @@ def check_discovery(page, base, visit):
     expect(first.locator('span')).to_have_text(re.compile(r'^(Team Liquid vs\. OG|OG vs\. Team Liquid)$'))
     expect(page.locator('dialog a[data-app-route="series/gf-1"]')).to_be_visible()
     for query, key in [('Io', 'hero/91'), ('anti mage', 'hero/1'), ('TI9', 'event/overview'),
+                       ('91', 'hero/91'), ('Wisp', 'hero/91'), ('Windrunner', 'hero/21'),
+                       ('Teams', 'teams'), ('Players', 'players'), ('Events', 'coverages'),
+                       ('Tournaments', 'coverages'), ('TI9 OG vs Liquid', 'series/gf-1'),
                        ('TI9 Team Liquid vs OG', 'series/gf-1'), ('OG vs Team Liquid TI9', 'series/gf-1'),
                        ('490843', 'history/match/490843'),
                        ('4986133311', 'game/4986133311'), ('6481083229', 'game/6481083229')]:
@@ -518,6 +543,9 @@ def check_discovery(page, base, visit):
     visit('archive/march-2022/events/', '.coverage-tile')
     page.locator('[data-filter-toggle]').click()
     page.locator('#coverage-search').fill('Dota Pro Circuit')
+    page.locator('[data-filter-toggle]').click()
+    expect(page.locator('[data-filter-toggle] .filter-count')).to_have_text('1')
+    page.locator('[data-filter-toggle]').click()
     page.locator('[data-mode="list"]').click()
     expect(page.locator('#coverage-search')).to_be_visible()
     entry = page.locator('.cover-list tbody a').first
@@ -533,6 +561,8 @@ def check_discovery(page, base, visit):
         rows = page.request.get(base + 'data/published/' + kind + '.json').json()['rows']
         links = page.locator('.team-directory a')
         pages = page.locator('.directory-summary [data-page]')
+        labels = page.locator('.list-pages').evaluate_all('navs => navs.map(n => n.ariaLabel)')
+        assert len(labels) == len(set(labels)), labels
         pages.last.click()
         start = ((len(rows) - 1) // 100) * 100
         expect(links).to_have_count(len(rows) - start)
@@ -543,6 +573,8 @@ def check_discovery(page, base, visit):
         route = last.get_attribute('data-app-route')
         last.click()
         expect(page.locator('main')).to_have_attribute('data-route', '#' + route, timeout=30000)
+        if kind == 'players':
+            expect(page.locator('.crumbs a[data-app-route="players"]')).to_be_visible()
         page.go_back()
         expect(page.locator('main')).to_have_attribute('data-route', '#' + kind)
         expect(last).to_be_focused()
@@ -589,6 +621,7 @@ def check_discovery(page, base, visit):
     expect(team).to_have_value('')
     expect(page.locator('.match-row')).to_have_count(24)
     expect(page.locator('[data-clear-filters]')).to_be_focused()
+    expect(page.locator('.match-secondary .filter-count')).to_be_empty()
 
 
 def check(engine, base, channel, local_only):
@@ -652,6 +685,12 @@ def check(engine, base, channel, local_only):
             expect(page.locator('#home-events a[data-app-route="league/20208"]')).to_have_count(0)
             expect(page.locator('.current-feature h2')).to_be_visible()
             expect(page.locator('.current-feature .feature-action')).to_be_visible()
+            menu = page.locator('[data-rankings]')
+            menu.click()
+            page.locator('#rankings-links a').first.focus()
+            page.keyboard.press('Escape')
+            expect(menu).to_be_focused()
+            expect(page.locator('#rankings-links')).to_be_hidden()
             if local_only:
                 page.wait_for_function("""() => {
                     const lead = document.querySelector('.current-feature-art img');
@@ -664,6 +703,8 @@ def check(engine, base, channel, local_only):
             page.go_back()
             expect(page.locator('main')).to_have_attribute('data-route','#home')
             expect(page.locator('#home-rosters, .roster-club')).to_have_count(0)
+        if path == 'rankings/teams/':
+            expect(page.locator('.ranking-table a[data-app-route^="proteam/"]')).to_have_count(25)
         if path == 'news/':
             published = context.request.get(base + 'data/published/news.json').json()['rows']
             expect(page.locator('.current-feature h2 a')).to_have_text(published[0]['title'])
@@ -846,6 +887,8 @@ def check(engine, base, channel, local_only):
 
     visit('matches/archive/498459/', 'h1')
     expect(page.locator('main')).to_contain_text('The archived fixture was cancelled. No played map is recorded.')
+    expect(page.locator('.series-score')).to_contain_text('Cancelled')
+    expect(page.locator('.series-score button')).to_have_count(0)
     expect(page.locator('.series-game')).to_have_count(0)
 
     assert not page.evaluate("performance.getEntriesByType('resource').some(r => r.name.endsWith('/march-drafts.json'))")
@@ -865,6 +908,17 @@ def check(engine, base, channel, local_only):
         expect(panel.locator('.picks a small')).to_have_count(10)
         expect(panel.locator('.ban-line a')).to_have_count(14)
     expect(recovered.nth(1).locator('.picks small').first).to_have_text('INSaNIA')
+    for path, route, value in [('matches/archive/490843/', 'history/match/490843', '2:0'),
+                               ('series/gf-1/', 'series/gf-1', '3 : 1')]:
+        visit(path, '.series-score')
+        row = page.locator(f'.series-score [data-row-score="#{route}"]')
+        expect(row).to_have_text('Show result')
+        row.press('Enter')
+        expect(row).to_have_text(value)
+        expect(page.locator('.match-when [data-scores]')).not_to_be_checked()
+        assert page.evaluate("localStorage.getItem('jd.scores')") != 'true'
+        row.press('Space')
+        check_concealed(page)
 
     visit('matches/archive/496087/', '.series-game')
     expect(page.locator('.series-game')).to_have_count(3)
@@ -979,11 +1033,19 @@ def check(engine, base, channel, local_only):
     page.locator('[data-mode="grid"]').click()
     field.fill('')
     page.set_viewport_size({'width':390,'height':844})
-    page.locator('[data-menu]').click()
-    page.locator('#top-nav a[data-app-route="archive"]').focus()
+    page.locator('[data-menu]').press('Enter')
+    expect(page.locator('#top-nav a[data-app-route="home"]')).to_be_focused()
+    page.keyboard.press('Tab')
+    expect(page.locator('#top-nav a[data-app-route="news"]')).to_be_focused()
     page.keyboard.press('Escape')
     expect(page.locator('[data-menu]')).to_be_focused()
     expect(page.locator('[data-menu]')).to_have_attribute('aria-expanded','false')
+    page.locator('[data-menu]').click()
+    page.locator('.head-clock').click()
+    expect(page.locator('#zone-picker')).to_be_visible()
+    expect(page.locator('#top-nav')).to_be_hidden()
+    page.keyboard.press('Escape')
+    expect(page.locator('.head-clock')).to_be_focused()
     page.locator('[data-menu]').click()
     page.locator('#top-nav a[data-app-route="archive"]').click()
     expect(page.locator('main h1')).to_have_text('Archive')
@@ -1012,6 +1074,12 @@ def check(engine, base, channel, local_only):
     expect(page.locator('dialog')).to_be_hidden()
     check_discovery(page, base, visit)
     if local_only:
+        static = browser.new_page(java_script_enabled=False, viewport={'width':390, 'height':844})
+        static.route('http**/*', lambda route: route.continue_() if route.request.url.startswith(base) else route.abort())
+        static.goto(base, wait_until='domcontentloaded')
+        expect(static.locator('#news-snapshot .current-feature h2 a')).to_have_attribute('href', published[0]['url'])
+        expect(static.locator('#news-snapshot .feature-action')).to_be_visible()
+        static.close()
         # An unavailable archive must leave news usable and allow a later retry in place.
         missing_files = ['**/data/' + name + '.json' for name in ('league-19102','march-rosters','team-coverage','heroes','release')]
         for pattern in missing_files:

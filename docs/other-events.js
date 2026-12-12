@@ -10,7 +10,6 @@ import {
   sect,
   crumb,
   stamp,
-  score,
   empty,
   external,
   toggleScores,
@@ -27,7 +26,7 @@ import { compactGame, hasStats, knownStat, sameScoreboard, stats, verifiedDraft 
 import { feedRows, feedHref, scheduleNotice, leagueHref, liveDraft, matchContext, observedLineups } from './ticker.js';
 import { remoteGameContent, seriesView } from './coverage.js';
 import { bracket, eventExtra, eventTeamMark, tournamentInfo, tournamentPage, mainEventLink, qualifierForMap, qualifierView, seriesGameCards, eventEntrants } from './event-page.js';
-import { crest, inPlay, matchResult, matchStatus, matchTable, scoreSwitch } from './match-list.js';
+import { crest, inPlay, matchResult, seriesStatus, matchTable, scoreSwitch } from './match-list.js';
 import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, playerImage, photoCredit, mapPlayer, lineupPair, accountIdentity } from './rosters.js';
 import { leagueRow, seriesForMap, rememberLeague, recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
 import { tierFor, tournamentRef, sameTournament, calendarMatches } from './tiers.js';
@@ -311,16 +310,10 @@ function leagueSeries(d, s) {
     })
     .join('');
   const scheduleNote = s.status === 'upcoming' && s.scheduleSource === 'Spectate Esports' ? scheduleNotice() : '';
-  const hasScore = s.scoreA != null && s.scoreB != null;
-  const status = s.status === 'unassigned' ? 'Awaiting teams' : 'Result unavailable';
   const format = s.bestOf ? 'Best of ' + s.bestOf : 'Series';
   const row = leagueRow(d, s);
-  const result = inPlay(s) || ['finished','upcoming'].includes(s.status)
-    ? '<div class="series-score">' + matchStatus(row, row.href) + '<small>' + e(format) + '</small></div>'
-    : hasScore
-    ? '<button class="series-score concealed" data-scores><strong>' + (state.scores ? score(s.scoreA,s.scoreB) : 'Show Results') +
-      '</strong><small>' + e(format) + '</small></button>'
-    : '<div class="series-score"><strong>' + status + '</strong><small>' + e(format) + '</small></div>';
+  if (row.status === 'unassigned') row.label = 'Awaiting teams';
+  const result = seriesStatus(row, format);
   const side = (t, tid, right) =>
     tid
       ? `<a class="side-head ${right ? 'right' : ''}" href="#league/${d.id}/team/${Number(tid)}">${crest(t)}<strong>${e(t.name || t.tag)}</strong></a>`
@@ -899,13 +892,15 @@ export async function currentPlayerView(value, originGame, leagueId) {
       '</div>'
     : '';
   return (
-    crumb([['Matches', '#matches'], [name]]) +
+    crumb([originGame ? ['Matches', '#matches'] : ['Players', '#players'], [name]]) +
     '<h1>' +
     e(name) +
     '</h1><div class="profile-head box">' +
     playerImage(person, true, 'portrait') +
     '<div>' + (identity.realName ? '<h2>' + e(identity.realName) + '</h2>' : '') +
     (profile?.loccountrycode || identity.country ? '<p>' + e(profile?.loccountrycode || identity.country) + '</p>' : '') +
+    (listed?.team ? '<p>Listed team: ' + e(listed.team) + '</p>' : '') +
+    (listed?.lastMatch ? '<small>Last recorded match · ' + e(stamp(listed.lastMatch, 'date')) + '</small>' : '') +
     (credit ? '<p data-photo-credit>' + credit + '</p>' : '') + '</div></div>' +
     (info?.saved ? '<p class="section-source">' + e(observed(info)) + '</p>' : '') +
     match +

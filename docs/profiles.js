@@ -58,6 +58,9 @@ function aggregates() {
 const metric = (value, label) =>
   '<div><strong>' + e(value) + '</strong><small>' + e(label) + '</small></div>';
 const percentage = (a, b) => (b ? Math.round((a * 100) / b) + '%' : '—');
+export const heroAliases = (hero, term) => [hero.slug, term === String(hero.id) ? term : ''];
+const directoryCount = (kind, count) =>
+  count + ' ' + (count !== 1 ? kind : kind === 'heroes' ? 'hero' : kind.slice(0, -1));
 function heroTile(h, detail = '') {
   return (
     '<a class="hero-tile" href="#hero/' +
@@ -125,9 +128,7 @@ function editionDirectory(kind, f) {
   }
   return (
     '<p class="result-count" aria-live="polite">' +
-    count +
-    ' ' +
-    kind +
+    directoryCount(kind, count) +
     '</p>' +
     (count
       ? kind === 'teams'
@@ -152,17 +153,17 @@ export function directoryContent(kind) {
       '">' + (players ? playerImage(row, true, 'directory-photo') : crest(resolveTeamMark(row))) + '<span><strong>' + e(row.name) + '</strong><small>' +
       e(players ? row.team : row.tag) + '</small></span></a>');
     const range = rows.length > size ? (start + 1) + '–' + (start + entries.length) + ' of ' : '';
-    const pages = pager(rows.length, page, kind, size);
+    const pages = position => pager(rows.length, page, kind, size, kind + ' pages · ' + position);
     return '<div class="directory-summary"><p class="result-count" tabindex="-1" aria-live="polite">' +
-      range + rows.length + ' ' + kind + ' · By last recorded match</p>' + pages + '</div>' +
-      (entries.length ? '<div class="list-links team-directory">' + entries.join('') + '</div>' + pages : empty('No entries match this search.'));
+      range + directoryCount(kind, rows.length) + ' · By last recorded match</p>' + pages('top') + '</div>' +
+      (entries.length ? '<div class="list-links team-directory">' + entries.join('') + '</div>' + pages('bottom') : empty('No entries match this search.'));
   }
   if (kind !== 'heroes' && f.edition && f.edition !== '10749') return editionDirectory(kind, f);
   if (kind === 'heroes') {
     const list = state.heroes.filter(
       (h) =>
         (!f.category || h.attribute === f.category) &&
-        [h.name, ...h.roles, h.attribute].some(value => searchKey(value).includes(q))
+        [h.name, ...heroAliases(h, q), ...h.roles, h.attribute].some(value => searchKey(value).includes(q))
     );
     count = list.length;
     body = '<div class="hero-grid">' + list.map((h) => heroTile(h)).join('') + '</div>';
@@ -217,9 +218,7 @@ export function directoryContent(kind) {
   }
   return (
     '<p class="result-count" aria-live="polite">' +
-    count +
-    ' ' +
-    kind +
+    directoryCount(kind, count) +
     '</p>' +
     (count ? body : empty('No entries match these filters.'))
   );
@@ -238,8 +237,10 @@ export async function directoryView(kind, edition = 'current') {
         ? roles.map((s, i) => [String(i + 1), s])
         : [...new Set(state.tour.teams.map((t) => t.region))].sort().map((s) => [s, s]);
   const category = kind === 'heroes' ? 'Attribute' : kind === 'players' ? 'Position' : 'Region';
+  const hint = kind === 'heroes' ? 'Name, role or ID' : edition !== 'current' ? 'Search by name' :
+    kind === 'players' ? 'Name, team or ID' : 'Name, tag or ID';
   return (
-    crumb([[kind === 'heroes' ? 'Content' : 'Tournament directories', '#home'], [title]]) +
+    crumb([['Home', '#home'], [title]]) +
     '<h1>' +
     title +
     '</h1><p class="intro">' +
@@ -259,7 +260,7 @@ export async function directoryView(kind, edition = 'current') {
     (kind === 'heroes' ? '' : editionPicker(kind, edition)) +
     '<label>Search ' +
     kind +
-    '<input type="search" id="directory-search" placeholder="Search by name" value="' +
+    '<input type="search" id="directory-search" placeholder="' + hint + '" value="' +
     e(f.text) +
     '"></label>' +
     (original
@@ -417,7 +418,7 @@ export function playerView(id) {
     .filter((s) => s.teamIds.includes(p.teamId))
     .sort((x, y) => y.startTime - x.startTime);
   return (
-    crumb([['Players', '#players'], [p.name]]) +
+    crumb([['TI9 players', '#players/10749'], [p.name]]) +
     '<h1>' +
     e(p.name) +
     '</h1><div class="profile-head box"><img class="portrait" src="' +

@@ -66,10 +66,9 @@ export function matchStatus(row, key) {
   if (row.status === 'recorded') return 'Recorded';
   if (row.status === 'postponed') return 'Postponed';
   if (['canceled', 'cancelled'].includes(row.status)) return 'Cancelled';
-  if (row.label && !['finished', 'defwin', 'live', 'upcoming'].includes(row.status)) return e(row.label);
-  if (row.status === 'ongoing') return '<span data-heartbeat="' + Number(row.lastUpdate) + '">Series in progress</span>';
-  if (row.status === 'live')
-    return `<span class="live" ${row.historical ? '' : 'data-heartbeat="' + Number(row.lastUpdate) + '"'}>LIVE</span>`;
+  if (row.status === 'tba') return 'TBA';
+  if (row.status === 'live' || row.status === 'ongoing') return 'Live at capture';
+  if (row.label && !['finished', 'defwin', 'upcoming'].includes(row.status)) return e(row.label);
   if (row.status === 'finished' || row.status === 'defwin') {
     if (row.disputedWinner) return 'Result pending';
     const result = matchResult(row);
@@ -85,8 +84,11 @@ export function matchStatus(row, key) {
     const frozen = Date.parse(row.capturedAt || state.march.raw.capturedAt) / 1000;
     return e(countdown(row.time, frozen));
   }
-  if (row.status === 'tba' || row.status === 'unassigned') return 'TBA';
+  if (row.status === 'unassigned') return 'TBA';
   return startCountdown(row.time);
+}
+export function seriesStatus(row, format) {
+  return `<div class="series-score">${matchStatus(row, row.href)}${format ? '<small>' + e(format) + '</small>' : ''}</div>`;
 }
 export function tickerName({ name, tag }) {
   // Keep recognizable names before falling back to a club's tournament tag.
@@ -209,8 +211,8 @@ export function relatedMatches(current, rows) {
 
 export function modeButtons(mode, scope) {
   return `<div class="list-modes">${[
-    ['list', 'List View'],
-    ['grid', 'Box View']
+    ['list', 'List view'],
+    ['grid', 'Grid view']
   ]
     .map(
       ([id, label]) =>
@@ -218,17 +220,17 @@ export function modeButtons(mode, scope) {
     )
     .join('')}</div>`;
 }
-export function pager(n, page, key, size = 24) {
+export function pager(n, page, key, size = 24, label = key + ' pages') {
   const count = Math.ceil(n / size);
   if (count < 2) return '';
   const numbers = [...new Set([1, page - 1, page, page + 1, count])]
     .filter((x) => x > 0 && x <= count)
     .sort((a, b) => a - b);
-  return `<nav class="list-pages" aria-label="${e(key)} pages">${numbers.map((p, i) => (i && numbers[i - 1] < p - 1 ? '<span>…</span>' : '') + `<button data-page-key="${e(key)}" data-page="${p}" aria-label="Page ${p}" ${p === page ? 'aria-current="page"' : ''}>${p}</button>`).join('')}</nav>`;
+  return `<nav class="list-pages" aria-label="${e(label)}">${numbers.map((p, i) => (i && numbers[i - 1] < p - 1 ? '<span>…</span>' : '') + `<button data-page-key="${e(key)}" data-page="${p}" aria-label="Page ${p}" ${p === page ? 'aria-current="page"' : ''}>${p}</button>`).join('')}</nav>`;
 }
 
 export function scoreSwitch() {
-  return `<button type="button" class="score-switch" data-scores role="switch" aria-checked="${state.scores}"><span aria-hidden="true"></span>Show scores</button>`;
+  return `<button type="button" class="score-switch" data-scores role="switch" aria-checked="${state.scores}" aria-description="Applies across the site" title="Show scores across the site"><span aria-hidden="true"></span>Show scores</button>`;
 }
 // Keep archived tables independent of the current schedule and its display filters.
 export function matchPane(title, rows, hrefFor, filter, key, notice) {

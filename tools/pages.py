@@ -127,10 +127,22 @@ def build():
         dest=SITE/path/'index.html'; dest.parent.mkdir(parents=True,exist_ok=True)
         base = '../' * path.count('/') or './'
         listing = ''
-        if key in ('home','news'):
+        if key in ('home','news') and bulletins:
+            # Lead with the published story while the browser loads the interactive edition.
+            lead = bulletins[0]
+            image = escape(lead.get('image') or 'assets/team-stage.jpg')
+            label = 'Patch notes' if lead.get('patch') else 'Dota 2 news'
+            action = 'Read patch notes' if lead.get('patch') else 'Read announcement'
+            target = 'https://www.dota2.com/patches/'+lead['patch'] if lead.get('patch') else lead['url']
+            excerpt = f'<p>{escape(lead["excerpt"])}</p>' if lead.get('excerpt') else ''
             items = ''.join(f'<li><a href="{escape(row["url"])}">{escape(row["title"])}</a> · {date(row["posted"])} UTC</li>'
-                            for row in (bulletins if key == 'news' else bulletins[:3]))
-            listing = f'<section id="news-snapshot" class="box"><h2>Latest Dota 2 news</h2><ul>{items}</ul></section>'
+                            for row in (bulletins[1:] if key == 'news' else bulletins[1:3]))
+            listing = f'''<section id="news-snapshot" class="{'home-lead' if key == 'home' else 'news-page'}">
+<article class="current-feature"><div class="current-feature-art"><img src="{image}" alt="" fetchpriority="high"></div>
+<div class="current-feature-copy"><small><b>{label}</b>{date(lead["posted"])} UTC</small>
+<h2><a href="{escape(lead["url"])}">{escape(lead["title"])}</a></h2>{excerpt}
+<a class="feature-action" href="{escape(target)}">{action}<span class="glyph" aria-hidden="true">&#xf054;</span></a></div></article>
+<div class="box"><h2>More news</h2><ul>{items}</ul></div></section>'''
         if key in ('home','archive','matches','coverages'):
             heading = 'Dota 2 tournament records' if key == 'coverages' else 'Explore the joinDOTA archive'
             links = ('matches/2022', 'coverages/2022', 'league/13256', 'event/overview', 'event/bracket', 'series/gf-1')
@@ -138,8 +150,8 @@ def build():
                 links = [k for k in routes if k.startswith('league/')]
             items = ''.join(f'<li><a href="{routes[k][0]}">{escape(routes[k][1])}</a></li>' for k in links)
             listing += f'<section class="box"><h2>{heading}</h2><ul>{items}</ul></section>'
-        page=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><base href="{base}"><script src="site-location.js"></script><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#050609"><meta property="og:site_name" content="joindotas"><meta name="application-name" content="joindotas"><meta name="description" content="{escape(description)}"><link rel="canonical" href="{ORIGIN}{path}"><title>{escape(title)} | joindotas</title><link rel="icon" href="assets/gamepad.svg"><link rel="stylesheet" href="{style}"></head><body>
-<a class="skip" href="{path or "./"}#content">Skip to content</a><header id="masthead"></header><main id="content" tabindex="-1"><h1>{escape(title)}</h1>{listing}<div class="box"><p>{escape(description)}</p>{nav}</div></main><footer id="footer"></footer><dialog id="panel" aria-labelledby="panel-title"></dialog><noscript><p>Enable JavaScript for interactive brackets, score controls and live feeds.</p></noscript><script type="importmap">{imap}</script><script type="module">import "./app.js";</script></body></html>'''
+        page=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><base href="{base}"><script src="site-location.js"></script><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0a0c10"><meta property="og:site_name" content="joindotas"><meta name="application-name" content="joindotas"><meta name="description" content="{escape(description)}"><link rel="canonical" href="{ORIGIN}{path}"><title>{escape(title)} | joindotas</title><link rel="icon" href="assets/gamepad.svg"><link rel="stylesheet" href="{style}"></head><body>
+<a class="skip" href="{path or "./"}#content">Skip to content</a><header id="masthead"><div class="head-inner"><a class="brand" href="./" aria-label="joindotas home"><span class="wordmark">join<b>DOTA</b><small>s</small></span></a></div></header><main id="content" tabindex="-1"><h1{' class="sr-only"' if key == 'home' and bulletins else ''}>{escape(title)}</h1>{listing}<div class="box"><p>{escape(description)}</p>{nav}</div></main><footer id="footer"></footer><dialog id="panel" aria-labelledby="panel-title"></dialog><noscript><p>Enable JavaScript for interactive brackets, score controls and live feeds.</p></noscript><script type="importmap">{imap}</script><script type="module">import "./app.js";</script></body></html>'''
         dest.write_text(page,encoding='utf-8')
     directory=SITE/'directory';directory.mkdir(exist_ok=True)
     all_links=''.join('<details><summary>'+escape(group)+f' ({len(rows)})</summary><ul>'+''.join(f'<li><a href="{path or "./"}">{escape(title)}</a></li>' for path,title in rows.items())+'</ul></details>' for group,rows in groups.items())

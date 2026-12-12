@@ -121,7 +121,7 @@ test('Spectate reads series wins in provider order and only counts identified ga
   const first = { position: 1, status: 'running', beginAt: new Date((now - 1800) * 1000).toISOString() };
   const matches = [
     { ...fixture, id: 1816502, seriesScore: '2-2' },
-    { ...fixture, id: 2, seriesScore: '0-0' },
+    { ...fixture, id: 2, seriesScore: '0-0', liveHeroIds: ['37',19,79,97,114,16,50,121,126,62] },
     { ...fixture, id: 3, games: [first] },
     { ...fixture, id: 4, games: [{ ...first, status: 'finished', winnerName: fixture.teamB }] },
     { ...fixture, id: 5, seriesScore: '35-25', games: [{ ...first, position: 2 }] },
@@ -137,6 +137,38 @@ test('Spectate reads series wins in provider order and only counts identified ga
   assert.equal(rows[2].time, now - 1800);
   assert.equal(rows[0].leagueNodeId, 32);
   assert.equal(rows[0].scoreType, 'series');
+  assert.deepEqual(rows[1].liveHeroIds, [37,19,79,97,114,16,50,121,126,62]);
+});
+
+test('different live event titles require the same teams and ten distinct hero picks to share a card', t => {
+  const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator'), previous = state.feeds;
+  Object.defineProperty(globalThis, 'navigator', { configurable:true, value:{onLine:true} });
+  t.after(() => {
+    state.feeds = previous;
+    if (nav) Object.defineProperty(globalThis,'navigator',nav); else delete globalThis.navigator;
+  });
+  const series = {id:'live-series-1859695', league:'EPL Masters Play-In S4', teamA:'Inner Circle x Insanity',
+    teamB:'Red John', lastUpdate:now, liveHeroIds:[37,19,79,97,114,16,50,121,126,62]};
+  const players = [37,16,19,50,79,97,121,126,62,114].map((heroId,i) => ({heroId, side:i<5?'A':'B'}));
+  const lobby = {matchId:9136309418, league:'EPL Masters 2026', leagueId:19944, lastUpdate:now,
+    teamA:series.teamB, teamB:series.teamA, players};
+  state.feeds = {series:{matches:[series]}, live:{matches:[lobby]}};
+  const rows = feedRows();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].currentMapId, lobby.matchId);
+  assert.deepEqual(rows[0].lineups.A, players.slice(5));
+  assert.ok(feedRows(true).includes(lobby));
+  for (const change of [{teamA:'Different'}, {leagueId:123}, {currentMapId:456},
+    {liveHeroIds:series.liveHeroIds.slice(1)}, {liveHeroIds:[...series.liveHeroIds.slice(1),19]},
+    {liveHeroIds:[...series.liveHeroIds.slice(1),10]}]) {
+    state.feeds.series.matches = [{...series, ...change}];
+    assert.ok(feedRows().includes(lobby));
+  }
+  state.feeds.series.matches = [series, {...series,id:'ambiguous'}];
+  assert.ok(feedRows().includes(lobby));
+  state.feeds.series.matches = [series];
+  state.feeds.live.matches = [{...lobby, players:[...players.slice(1), players[1]]}];
+  assert.equal(feedRows().length, 2);
 });
 
 test('one map outcome aligns reversed providers, resolves ties, and leaves an unverified winner pending', () => {

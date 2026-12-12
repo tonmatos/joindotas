@@ -10,7 +10,7 @@ import {
   stamp,
   external
 } from './core.js';
-import { entryTeam, crest, inPlay, matchStatus, matchTable, modeButtons, scoreSwitch, relatedMatches } from './match-list.js';
+import { entryTeam, crest, inPlay, seriesStatus, matchTable, modeButtons, scoreSwitch, relatedMatches } from './match-list.js';
 import { recentMeetings, editionCutoff, isPastLeague, listedLeagues, knownLeague, rosterMoves } from './team-history.js';
 import { mainEventLink, eventDates, eventExtra, eventLayout, coverageHead, tournamentInfo, tournamentBanner, tournamentCard, stageProgress, participantGrid, teamPreview, eventEntrants, prizeSummary } from './event-page.js';
 import { knownCatalog } from './catalogs.js';
@@ -299,11 +299,10 @@ function eventRows(source) {
 }
 export function homeEvents() {
   const events = eventRows().filter(c => c.active !== 'recent')
-    .sort((a,b) => a.active.localeCompare(b.active) || (a.startDate || '').localeCompare(b.startDate || '')).slice(0, 2);
-  return sect('Events') + (events.length
+    .sort((a,b) => a.active.localeCompare(b.active) || (a.startDate || '').localeCompare(b.startDate || '')).slice(0, 4);
+  return sect('Events', '#coverages', 'All tournaments') + (events.length
     ? '<div class="coverage-tiles">' + events.map(tournamentCard).join('') + '</div>'
-    : empty('No upcoming tournaments in the published schedule.')) +
-    '<a class="outline-link" href="#coverages">All tournaments</a>';
+    : empty('No upcoming tournaments in the published schedule.'));
 }
 export function coverageResults(source) {
   const f = coverageFilter;
@@ -339,7 +338,16 @@ export function coveragesView(source = '') {
         .filter(Boolean)
     )
   ].sort();
-  return `<div class="listing-heading"><h1 class="listing-title">Tournaments</h1>${source === '2022' ? '<span>20 March 2022 archive</span>' : ''}</div><div class="coverage-options">${tierControl()}</div><div class="original-list-bar${coverageFilter.open ? ' filters-open' : ''}"><button class="list-filter-toggle" data-filter-toggle aria-expanded="${coverageFilter.open}" aria-label="Filters">${icon('filter')}</button><div class="original-filters"><label class="list-filter"><span class="sr-only">Search tournaments</span><input id="coverage-search" type="search" placeholder="Search tournaments" value="${e(coverageFilter.text)}"></label><label class="list-filter"><span class="sr-only">Host/Series</span><select id="coverage-host"><option value="">Host/Series</option>${hosts.map((h) => `<option ${h === coverageFilter.host ? 'selected' : ''} value="${e(h)}">${e(h)}</option>`).join('')}</select></label></div>${modeButtons(coverageFilter.layout, 'coverages')}</div><div id="coverages-body">${coverageResults(source)}</div><div class="listing-tools"><nav aria-label="Coverage source"><a href="#archive">Archive</a><a href="#coverages">Current tournaments</a></nav></div>`;
+  return `<div class="listing-heading"><h1 class="listing-title">Tournaments</h1>${source === '2022' ? '<span>20 March 2022 archive</span>' : ''}</div>
+    <div class="coverage-options">${tierControl()}</div>
+    <div class="original-list-bar${coverageFilter.open ? ' filters-open' : ''}">
+      <button class="list-filter-toggle" data-filter-toggle aria-expanded="${coverageFilter.open}" aria-controls="tournament-filters">${icon('filter')}Filters <span class="filter-count"></span></button>
+      <div class="original-filters" id="tournament-filters">
+        <label class="list-filter"><span class="sr-only">Search tournaments or teams</span><input id="coverage-search" type="search" placeholder="Search tournaments or teams" value="${e(coverageFilter.text)}"></label>
+        <label class="list-filter"><span class="sr-only">Host or series</span><select id="coverage-host"><option value="">All hosts and series</option>${hosts.map(h => `<option ${h === coverageFilter.host ? 'selected' : ''}>${e(h)}</option>`).join('')}</select></label>
+      </div>${modeButtons(coverageFilter.layout, 'coverages')}
+    </div><div id="coverages-body">${coverageResults(source)}</div>
+    <div class="listing-tools"><nav aria-label="Coverage source"><a href="#archive">Archive</a><a href="#coverages">Current tournaments</a></nav></div>`;
 }
 function historicalLogo(name) {
   const t = state.march.byName.get((name || '').toLowerCase());
@@ -606,10 +614,12 @@ export async function historyView(type, id, section) {
   const dateNote = day && c?.startDate && c?.endDate && (day < c.startDate || day > c.endDate)
     ? '<p class="section-source">The match sheet lists ' + e(day) + ' UTC. The archived event directory lists ' +
       e(c.startDate) + ' – ' + e(c.endDate) + '.</p>' : '';
-  const result = m.detail.score || m.scoreText;
-  const upcoming = !result && m.status === 'upcoming';
-  const when = upcoming ? 'Scheduled at capture' : m.time ? stamp(m.time) : 'March 2022 archive';
-  const status = upcoming ? matchStatus(m) : e(result ? (state.scores ? result : 'Show Results') : m.label || m.status);
+  // A later match sheet can have a score even if the captured schedule still says "upcoming".
+  const row = { ...m, href: historyHref(m) };
+  if (m.detail.score && m.status !== 'defwin') Object.assign(row, { status: 'finished', scoreText: m.detail.score });
+  const when = row.status === 'upcoming' ? '<span>Scheduled at capture</span>' : m.time
+    ? `<button class="subtle" data-settings title="Change timezone">${e(stamp(m.time))}</button>`
+    : '<span>March 2022 archive</span>';
   const side = (t, key) => {
     const id = m['team' + key + 'Id'],
       css = 'side-head' + (key === 'B' ? ' right' : '');
@@ -620,6 +630,6 @@ export async function historyView(type, id, section) {
   };
   return (
     crumb([['Matches', '#matches/2022'], ...(c ? [[c.name, historyCoverage(c.id)]] : []), [title]]) +
-    `<h1 class="sr-only">${e(title)}</h1><section class="match-head"><div class="match-when"><button class="subtle" data-settings>${e(when)}</button><span>${e(m.stage || m.league)}</span></div><div class="score-head">${side(a, 'A')}<button class="series-score concealed" data-scores><strong>${status}</strong><small>${e(m.format)}</small></button>${side(b, 'B')}</div></section><div class="detail-columns match-details"><div>${rosters}${dateNote}${recentMeetings({ team: m.teamAId, opponent: m.teamBId || null, before: m.time, archived: true, href: historyHref(m) })}${drafts}<p class="section-source">${external(m.source, 'Original joinDOTA match record')}${m.detail.capturedAt ? ' · Match page preserved ' + e(m.detail.capturedAt.slice(0, 10)) : ''}</p></div>${archiveMatchContext(m)}</div>`
+    `<h1 class="sr-only">${e(title)}</h1><section class="match-head"><div class="match-when">${when}<span>${e(m.stage || m.league)}</span>${row.scoreText ? scoreSwitch() : ''}</div><div class="score-head">${side(a, 'A')}${seriesStatus(row, m.format)}${side(b, 'B')}</div></section><div class="detail-columns match-details"><div>${rosters}${dateNote}${recentMeetings({ team: m.teamAId, opponent: m.teamBId || null, before: m.time, archived: true, href: row.href })}${drafts}<p class="section-source">${external(m.source, 'Original joinDOTA match record')}${m.detail.capturedAt ? ' · Match page preserved ' + e(m.detail.capturedAt.slice(0, 10)) : ''}</p></div>${archiveMatchContext(m)}</div>`
   );
 }

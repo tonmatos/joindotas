@@ -6,7 +6,6 @@ import {
   sect,
   stamp,
   duration,
-  score,
   money,
   tabs,
   crumb,
@@ -22,7 +21,7 @@ import {
 import { bracket, eventExtra, eventTeamMark, tournamentPage, coverageHead, teamTiles } from './event-page.js';
 import { recentMeetings } from './team-history.js';
 import { eventRoster, mapPlayer, lineupPair } from './rosters.js';
-import { crest, isRevealed, matchTable, relatedMatches } from './match-list.js';
+import { crest, isRevealed, matchTable, relatedMatches, scoreSwitch, seriesStatus } from './match-list.js';
 
 export const seriesTitle = (s) => s.teamIds.map(tName).join(' vs. ');
 export const roundName = (s) =>
@@ -328,15 +327,9 @@ export function seriesView(id, gameId, current) {
     e(stamp(listedTime(s))) +
     '</button><span>' +
     e(s.round.startsWith('group') ? roundName(s) : 'Playoff') +
-    '</span></div><div class="score-head">' +
+    '</span>' + scoreSwitch() + '</div><div class="score-head">' +
     teamHead(ids[0], 0) +
-    '<button class="series-score ' +
-    (state.scores ? '' : 'concealed') +
-    '" data-scores title="Toggle scores"><strong>' +
-    (state.scores ? score(...s.score) : 'Show Results') +
-    '</strong><small>best of ' +
-    ({ 1: 'one', 2: 'two', 3: 'three', 5: 'five' }[s.bestOf] || s.bestOf) +
-    '</small></button>' +
+    seriesStatus(archiveSeriesRow(s), 'Best of ' + s.bestOf) +
     teamHead(ids[1], 1) +
     '</div><details class="record-times"><summary>Match times</summary><p>' +
     e(clocks) +
