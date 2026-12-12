@@ -68,13 +68,21 @@ def check_labels(page, path, width):
         const issues = [];
         const labels = document.querySelectorAll(`
             .table-team, .table-team > span:last-child, .match-event-link, .row-score, .match-details-link,
-            .scorecard-team, .scorecard-team strong, .scorecard-event span,
+            .scorecard-team, .scorecard-team strong, .scorecard-event span, .pairing > *, .pair-meta span,
             .entry-team, .entry-team > span:last-child, .bracket-card b, .qualifier-results a > span,
             .round-series > span, .side-head, .team-link, .draft-side h3 > span, .coverage-tile h3,
             .event-heading h1, .facts dd`);
         for (const el of labels) {
             if (el.clientWidth && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1))
                 issues.push(['clipped', el.className || el.parentElement.className, el.textContent.trim()]);
+        }
+        for (const pair of document.querySelectorAll('.pairing, .score-head, .scorecard-versus')) {
+            if (!pair.clientWidth) continue;
+            const [left, middle, right] = [...pair.children].map(el => el.getBoundingClientRect());
+            const bounds = pair.getBoundingClientRect();
+            if (left.right > middle.left + 1 || right.left < middle.right - 1 ||
+                Math.abs(middle.left + middle.right - bounds.left - bounds.right) > 2)
+                issues.push(['off-center matchup', pair.innerText]);
         }
         for (const row of document.querySelectorAll('.match-row, .match-tile')) {
             if (!row.getClientRects().length) continue;
@@ -103,7 +111,7 @@ def check_concealed(page):
     # Inspect accessible text as well as the visible score and winner styling.
     leaks = page.evaluate(r"""() => {
         const results = document.querySelectorAll(`
-            .scorecard-score, .in-play-score, .series-score, .row-score, .meeting-list b,
+            .scorecard-score, .in-play-score, .series-score, .row-score, .pairing b,
             .round-series small, .qualifier-results b, .bracket-card i, .bracket-card .won`);
         return [...results].filter(el => {
             const label = [el.textContent, el.ariaLabel, el.title].join(' ');
@@ -281,6 +289,30 @@ def check_live(page, visit):
     page.clock.fast_forward(30000)
     expect(page.locator('[data-pane=upcoming]')).to_contain_text('Crystal Coast')
     expect(page.locator('[data-pane=recent]')).to_contain_text('North Star')
+    # Manual refresh must not reuse the previous poll or its cross-tab result snapshot.
+    expect(busy).to_have_count(0)
+    sample['matches'][0].update(seriesScore='1-0', currentGame=2)
+    calendar = calendar.replace('Crystal Coast', 'Crystal Bay')
+    game['radiant_name'] = 'North Shore'
+    page.locator('.match-secondary summary').click()
+    with page.expect_request('**/data/published/index.json'):
+        page.get_by_role('button', name='Refresh matches').click()
+    expect(live_row.locator('.in-play-score b')).to_have_text('1 × 0')
+    expect(page.locator('[data-pane=upcoming]')).to_contain_text('Crystal Bay')
+    expect(page.locator('[data-pane=recent]')).to_contain_text('North Shore')
+    expect(page.get_by_role('button', name='Refresh matches')).to_be_enabled()
+    page.locator('.schedule-row', has_text='North Shore').locator('.match-details-link').click()
+    expect(page.locator('.score-head .side-head strong')).to_have_text(['North Shore', 'Polar Bears'])
+    expect(page.locator('.series-score .row-score')).to_have_text('1 : 0')
+    expect(page.locator('.series-score small')).to_have_text('Map result')
+    other = page.context.new_page()
+    other.goto(page.evaluate('document.baseURI') + 'credits/')
+    other.evaluate("localStorage.setItem('jd.scores', 'false')")
+    expect(page.locator('.series-score .row-score')).to_have_text('Show result')
+    check_concealed(page)
+    other.close()
+    page.locator('.match-when [data-scores]').click()
+    expect(page.locator('.series-score .row-score')).to_have_text('1 : 0')
     page.evaluate("localStorage.removeItem('jd.time-display')")
     page.unroute(schedule)
     page.unroute(results)
@@ -754,6 +786,11 @@ def check(engine, base, channel, local_only):
             head = page.locator('.match-head').bounding_box()
             body = page.locator('.detail-columns').bounding_box()
             assert head['width'] >= body['width'] * .95 and head['y'] + head['height'] <= body['y'] + 1, (head, body)
+            history = page.locator('.meeting-list .pairing')
+            expect(history.first).to_be_visible()
+            expect(history.first.locator('b')).to_have_text('vs')
+            for pair in history.all():
+                expect(pair.locator(':scope > span > span')).to_have_text(['Team Liquid', 'Team Yandex'])
             event = page.locator('a.related-event, .related-event a').first
             expect(event).to_have_attribute('data-app-route', 'league/20208')
             expect(event).to_contain_text('BLAST SLAM IX')

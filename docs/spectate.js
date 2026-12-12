@@ -1,6 +1,6 @@
 import { now, positiveId, read, readRelay, spectate } from './providers.js';
 import { confirmedPair, teamKey, teamOrder, validSeriesScore } from './core.js';
-import { knownTournament, reportedEvent } from './tiers.js';
+import { knownTournament, reportedEvent, tournamentRef } from './tiers.js';
 
 const source = 'Spectate Esports';
 const tournaments = spectate + 'tournaments?mode=';
@@ -94,8 +94,8 @@ export async function refreshStages(report) {
   return updates.some(result => result.value);
 }
 
-export async function reportedResults() {
-  const response = await read(tournaments + 'recent-completed', 50).catch(async () =>
+export async function reportedResults(refresh = false) {
+  const response = await read(tournaments + 'recent-completed', 50, 'json', refresh).catch(async () =>
     ({ ...await readRelay('/api/spectate/results'), saved:true }));
   const { data } = response;
   const asOf = issued(data, 'games');
@@ -156,8 +156,8 @@ function seriesWins(s) {
   return declared || (s.currentGame === 1 ? [0,0] : [null,null]);
 }
 
-export async function reportedLive() {
-  const { data } = await read(spectate + 'live-matches', 20);
+export async function reportedLive(refresh = false) {
+  const { data } = await read(spectate + 'live-matches', 20, 'json', refresh);
   const asOf = issued(data, 'matches');
   if (now() - asOf > 300) throw Error('Expired live series observation');
   const matches = data.matches.flatMap(s => {
@@ -169,12 +169,15 @@ export async function reportedLive() {
     const slot = blastFinals[id];
     const games = Array.isArray(s.games) ? s.games : [];
     const gameIds = [...new Set(games.map(g => positiveId(g?.matchId)).filter(Boolean))];
+    const completed = games.filter(g => g?.status === 'finished' && !g.matchId).map(g => ({
+      time:epoch(g.beginAt), duration:positiveId(g.length), winner:teamKey(g.winnerName)
+    })).filter(g => g.time && g.duration && g.winner);
     const onAir = games.find(g => g?.position === s.currentGame && ['running','live','in_progress'].includes(g.status));
-    return [{ id: 'live-series-' + id, reportSeries: id, gameIds, teamA: name(s.teamA), teamB: name(s.teamB),
+    return [{ id: 'live-series-' + id, reportSeries: id, gameIds, completed, teamA: name(s.teamA), teamB: name(s.teamB),
       teamALogo: s.teamAImage, teamBLogo: s.teamBImage, currentMapId:positiveId(onAir?.matchId),
       liveHeroIds: Array.isArray(s.liveHeroIds) && s.liveHeroIds.length === 10 ? s.liveHeroIds.map(positiveId) : null,
       currentGame: Number.isSafeInteger(s.currentGame) && s.currentGame > 0 && s.currentGame <= 9 ? s.currentGame : null,
-      league: name(s.tournament), leagueId: knownTournament({ league:s.tournament })?.id || (slot ? 20208 : null),
+      league: name(s.tournament), leagueId: tournamentRef({league:s.tournament}).leagueId || (slot ? 20208 : null),
       leagueNodeId: slot?.[0] || null,
       scoreType: 'series', scoreA, scoreB, scoreSource: source,
       status: 'ongoing', format: name(s.seriesLabel) || 'Series',

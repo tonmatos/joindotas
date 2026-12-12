@@ -12,7 +12,6 @@ import {
   stamp,
   empty,
   external,
-  toggleScores,
   heroPic
 } from './core.js';
 import { additionalLobbyRecords, leagueGroups, loadLeague, periodTeam, readRelay, reconcileSeriesGames, roundKey } from './league.js';
@@ -26,7 +25,7 @@ import { compactGame, hasStats, knownStat, sameScoreboard, stats, verifiedDraft 
 import { feedRows, feedHref, scheduleNotice, leagueHref, liveDraft, matchContext, observedLineups } from './ticker.js';
 import { remoteGameContent, seriesView } from './coverage.js';
 import { bracket, eventExtra, eventTeamMark, tournamentInfo, tournamentPage, mainEventLink, qualifierForMap, qualifierView, seriesGameCards, eventEntrants } from './event-page.js';
-import { crest, inPlay, matchResult, seriesStatus, matchTable, scoreSwitch } from './match-list.js';
+import { crest, inPlay, matchHeader, seriesStatus, matchTable, scoreSwitch } from './match-list.js';
 import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, playerImage, photoCredit, mapPlayer, lineupPair, accountIdentity } from './rosters.js';
 import { leagueRow, seriesForMap, rememberLeague, recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
 import { tierFor, tournamentRef, sameTournament, calendarMatches } from './tiers.js';
@@ -325,7 +324,7 @@ function leagueSeries(d, s) {
     `<h1 class="sr-only">${e(nodeTitle(d, s))}</h1><section class="match-head"><div class="match-when">${when}${inPlay(s) ? scoreSwitch() : ''}</div><div class="score-head">${side(sides[0], s.teamA, false)}${result}${side(sides[1], s.teamB, true)}</div></section>
     <div class="detail-columns match-details"><div>${scheduleNote}${live}${registered}${games}${recentMeetings({
       team: s.teamA, opponent: s.teamB || null, before: s.startTime || s.scheduledTime || (s.status === 'upcoming' ? Math.min(d.asOf, Date.now()/1000) : null),
-      games: s.gameIds, leagueId: d.id, seriesId: s.seriesId, href: '#league/' + d.id + '/series/' + s.id
+      games: gameIds, leagueId: d.id, seriesId: s.seriesId, reportSeries: s.reportSeries, href: '#league/' + d.id + '/series/' + s.id
     })}${(s.extraGameIds || []).map(id => '<p class="section-source"><a href="#game/' + id +
       '">Additional lobby</a> · Excluded from the series score.</p>').join('')}${nav ? sect('Bracket progression') + '<div class="list-links">' + nav + '</div>' : ''}${leagueSource(d)}</div>${matchContext(row, d)}</div>`
   );
@@ -389,7 +388,7 @@ export async function leagueView(id, mode = 'overview', sid) {
     const rows = d.series.filter(s => (s.teamA === t.id || s.teamB === t.id) &&
       (s.status !== 'upcoming' || confirmedPair(leagueRow(d,s))));
     const roster = eventRoster(d.id, t.id);
-    const before = Math.min(editionCutoff(d.endDate), d.asOf || Infinity);
+    const before = editionCutoff(d.endDate);
     const lineup = roster
       ? sect('Tournament roster') +
         rosterBlock(d.id, roster)
@@ -413,7 +412,7 @@ export async function leagueView(id, mode = 'overview', sid) {
       '</div></div>' +
       lineup +
       recentMeetings({ team: t.id, leagueId: d.id, before }) +
-      rosterMoves(t.id, before, d.id) +
+      rosterMoves(t.id, Math.min(before, d.asOf || Infinity), d.id) +
       sect('Tournament matches') +
       leagueTable(
         d,
@@ -662,6 +661,14 @@ export async function checkedQualifierView(id, region, key) {
   return html + source;
 }
 
+function mapHeader(row) {
+  const when = '<button class="subtle" data-settings>' + e(stamp(row.time)) + '</button>';
+  return matchHeader(row, when, seriesStatus({ ...row, href:feedHref(row) }));
+}
+function radiantWinner(game, row, order) {
+  if (order && row.winner) return row.winner === (order === 1 ? 'A' : 'B');
+  return row?.disputedWinner && !game.valveSource ? null : game.radiant_win;
+}
 export async function remoteGameView(id, leagueId) {
   id = Number(id);
   if (!Number.isSafeInteger(id) || id <= 0) return empty('Invalid match number.');
@@ -698,23 +705,21 @@ export async function remoteGameView(id, leagueId) {
   }
   const match = await getGame(id, leagueId),
     row = feedRows(true).find((r) => r.matchId === id);
-  const summary = row?.status === 'finished' ? '<p class="source-line">' + e(stamp(row.time)) +
-    (row.disagreement ? ' · Result under review' : '') +
-    (state.scores && matchResult(row) ? ' · Map result · ' + e(row.teamA + ' ' + matchResult(row) + ' ' + row.teamB) : '') +
-    (state.scores && row.scoreType === 'kills' && [row.scoreA,row.scoreB].every(Number.isInteger)
-      ? ' · Map kills ' + row.scoreA + ' : ' + row.scoreB : '') +
-    '</p>' + toggleScores() : '';
   if (!match) {
+    const summary = row?.status === 'finished' ? mapHeader(row) +
+      (row.disagreement ? '<p class="source-line">Result under review</p>' : '') +
+      (state.scores && row.scoreType === 'kills' && [row.scoreA,row.scoreB].every(Number.isInteger)
+        ? '<p class="source-line">Map kills · ' + row.scoreA + ' : ' + row.scoreB + '</p>' : '') : '';
     const parent = seriesForMap(id);
     if (parent) {
       const { league, series } = parent;
       const sides = recordedSides(league, [series.teamA, series.teamB], id);
       const url = '#league/' + league.id + '/series/' + series.id;
       return crumb([['Matches', '#matches'], [league.name, '#league/' + league.id], ['Series', url], ['Game details']]) +
-        '<h1>' + e(nodeTitle(league, series)) + '</h1><div class="detail-columns match-details"><div>' +
+        (summary || '<h1>' + e(nodeTitle(league, series)) + '</h1>') + '<div class="detail-columns match-details"><div>' +
         (completeSides(sides) ? lineupPair('Players on this map', sides, league.id) : empty('Map lineup unverified.')) +
         recentMeetings({ team: series.teamA, opponent: series.teamB || null, leagueId: league.id, before: series.startTime, games: series.gameIds }) +
-        summary + empty('Detailed map statistics are unavailable in this edition.') +
+        empty('Detailed map statistics are unavailable in this edition.') +
         '</div>' + matchContext(leagueRow(league, series), league) + '</div>';
     }
     if (!row) {
@@ -728,10 +733,9 @@ export async function remoteGameView(id, leagueId) {
       }
     }
     return (
-      '<h1>' +
-      e(row ? row.teamA + ' vs. ' + row.teamB : 'Game details') +
-      '</h1><div class="detail-columns match-details"><div>' +
-      summary + empty('The detailed game record and map lineup are currently unavailable.') +
+      (summary || '<h1>' + e(row ? row.teamA + ' vs. ' + row.teamB : 'Game details') + '</h1>') +
+      '<div class="detail-columns match-details"><div>' +
+      empty('The detailed game record and map lineup are currently unavailable.') +
       recentMeetings({ team: row?.teamAId, opponent: row?.teamBId || null, before: row?.time, games: [id], seriesId: row?.seriesId, leagueId: row?.leagueId }) +
       '</div>' + (row ? matchContext(row) : '') + '</div>'
     );
@@ -753,8 +757,17 @@ export async function remoteGameView(id, leagueId) {
   const mapRoster = completeSides(sides) ? lineupPair('Players on this map', sides, lid)
     : empty(!ids[0] || !ids[1] ? 'Players are listed by faction in the scoreboard. The map record does not identify both teams.'
       : 'Players are listed in the scoreboard. A complete team lineup could not be verified.');
-  const history = recentMeetings({ team: ids[0], opponent: ids[1] || null, before: match.start_time,
-    games: [id], seriesId: match.series_id, leagueId: lid });
+  const winner = radiantWinner(match, row, teams.order);
+  const head = mapHeader({
+    ...march, matchId:id, leagueId:lid, time:match.start_time, status:'finished', scoreType:'game result',
+    teamA:sides[0].name, teamB:sides[1].name, teamAId:ids[order[0]], teamBId:ids[order[1]],
+    teamALogo:match[order[0] ? 'dire_team' : 'radiant_team']?.logo_url,
+    teamBLogo:match[order[1] ? 'dire_team' : 'radiant_team']?.logo_url,
+    winner:typeof winner === 'boolean' ? (winner === (order[0] === 0) ? 'A' : 'B') : null,
+    disputedWinner:row?.disputedWinner && !match.valveSource
+  });
+  const history = recentMeetings({ team: ids[order[0]], opponent: ids[order[1]] || null, before: match.start_time,
+    games: [id], seriesId: match.series_id, leagueId: lid, reportSeries:row?.reportSeries });
   return (
     crumb([
       qualifier || march ? ['Archive', '#archive'] : ['Matches', '#matches'],
@@ -763,7 +776,7 @@ export async function remoteGameView(id, leagueId) {
       ...(march ? [[march.teamA + ' vs. ' + march.teamB, '#history/match/' + march.id]] : []),
       ['Game details']
     ]) +
-    `<h1>${e(sides.map(side => side.name).join(' vs. '))}</h1><div class="detail-columns match-details"><div>${sect('Game Details')}<div class="box game-detail">${renderApiGame(match, row, seriesTeams, teams)}</div><div class="listing-tools">${toggleScores()}</div>${mapRoster}${history}</div>${context}</div>`
+    head + `<div class="detail-columns match-details"><div>${sect('Game Details')}<div class="box game-detail">${renderApiGame(match, row, seriesTeams, teams)}</div>${mapRoster}${history}</div>${context}</div>`
   );
 }
 function mapTeams(game, row) {
@@ -788,8 +801,7 @@ export function renderApiGame(m, row, seriesTeams, teams = mapTeams(m, row)) {
   const { ids, names, order } = teams;
   const moves = rows => rows.map(p => ({ heroId: p.hero_id, isPick: p.is_pick, side: p.team, order: p.order }))
     .sort((a, b) => a.order - b.order);
-  const winner = order && row.winner ? row.winner === (order === 1 ? 'A' : 'B') :
-    row?.disputedWinner && !m.valveSource ? null : m.radiant_win;
+  const winner = radiantWinner(m, row, order);
   const g = {
     valveSource: m.valveSource,
     valveChecked: m.valveChecked, statsSource: m.statsSource, statsProvider: m.statsProvider,

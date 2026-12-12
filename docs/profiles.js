@@ -7,7 +7,8 @@ import { eventClubs, historicClubTile, archivePlayers } from './listings.js';
 import { catalog, catalogStamp, directoryRows, knownCatalog } from './catalogs.js';
 import { dota, positiveId, read } from './providers.js';
 import { resolveTeamMark } from './marks.js';
-import { crest, pager } from './match-list.js';
+import { crest, meetingLink, pager, scoreSwitch } from './match-list.js';
+import { resultMaps } from './feeds.js';
 
 export const directoryFilters = {
   heroes: { text: '', category: '' },
@@ -305,7 +306,7 @@ export async function currentTeamView(value) {
   const id = positiveId(value);
   if (!id) return empty('Invalid team number.');
   const [teams, players, results] = await Promise.all([catalog('teams'), catalog('players'),
-    read(dota + 'teams/' + id + '/matches', 600).catch(() => null)]);
+    read(dota + 'teams/' + id + '/matches', 60).catch(() => null)]);
   let team = teams?.data.rows.find(row => row.id === id);
   if (!team || !resolveTeamMark(team).src) {
     try {
@@ -324,18 +325,33 @@ export async function currentTeamView(value) {
   const memberList = list => '<div class="list-links team-directory">' + list.map(p =>
     '<a href="#proplayer/' + p.id + '">' + playerImage(p, true, 'directory-photo') + '<strong>' + e(p.name) +
     '</strong></a>').join('') + '</div>';
-  const maps = Array.isArray(results?.data) ? results.data.filter(m => positiveId(m.match_id) && positiveId(m.start_time)).slice(0,20) : [];
+  const maps = new Map();
+  for (const m of Array.isArray(results?.data) ? results.data.slice(0,20) : []) {
+    const matchId = positiveId(m.match_id), time = positiveId(m.start_time);
+    if (!matchId || !time || time > Date.now()/1000) continue;
+    const known = typeof m.radiant === 'boolean' && typeof m.radiant_win === 'boolean';
+    maps.set(matchId, { matchId, time, leagueId:positiveId(m.leagueid), league:m.league_name,
+      teamAId:id, teamA:team?.name || 'Team ' + id, teamALogo:team?.logo,
+      teamBId:positiveId(m.opposing_team_id), teamB:m.opposing_team_name || 'Opponent unavailable', teamBLogo:m.opposing_team_logo,
+      winner:known ? (m.radiant === m.radiant_win ? 'A' : 'B') : null });
+  }
+  // Recent results can precede the team endpoint, or outlive a provider outage.
+  for (const m of resultMaps(state.feeds)) {
+    const side = m.teamAId === id ? m.teamA : m.teamBId === id ? m.teamB : '';
+    if (side && team && searchKey(side) === searchKey(team.name)) maps.set(m.matchId,m);
+  }
+  const history = [...maps.values()].sort((a,b) => b.time - a.time).slice(0,20).map(m => {
+    const href = '#game/' + m.matchId + (m.leagueId ? '/' + m.leagueId : '');
+    return '<li>' + meetingLink({ ...m, href },id) + '</li>';
+  }).join('');
   return crumb([['Teams','#teams'],[team?.name || 'Team profile']]) +
     '<h1 class="team-title">' + (team ? crest(resolveTeamMark(team), 'mark', true) : '') +
     e(team?.name || 'Team profile') + '</h1>' +
     sect(roster.length ? 'Tournament roster' : 'Players') +
     (shown.length ? memberList(shown) : empty('No player associations available.')) +
     (otherMembers.length ? '<details><summary>Other players</summary>' + memberList(otherMembers) + '</details>' : '') +
-    sect('Recent matches') + (maps.length ? '<div class="list-links team-directory">' + maps.map(m =>
-      '<a href="#game/' + m.match_id + (positiveId(m.leagueid) ? '/' + Number(m.leagueid) : '') + '">' +
-      crest(resolveTeamMark({ id:m.opposing_team_id, name:m.opposing_team_name, logo:m.opposing_team_logo })) +
-      '<span><strong>' + e(m.opposing_team_name || 'Opponent unavailable') + '</strong><small>' + e(m.league_name || '') + ' · ' +
-      e(stamp(m.start_time)) + '</small></span></a>').join('') + '</div>' : empty(results ? 'No recent matches.' : 'Team match history is currently unavailable.'));
+    (history ? '<div class="section-title"><h2>Recent maps</h2>' + scoreSwitch() + '</div><ul class="meeting-list">' + history + '</ul>' :
+      sect('Recent maps') + empty(results ? 'No recent matches.' : 'Team match history is currently unavailable.'));
 }
 export function heroView(id) {
   const h = state.hero.get(Number(id));
