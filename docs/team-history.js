@@ -1,8 +1,8 @@
-import { state, e, sect, stamp, empty, external, tName } from './core.js';
+import { state, e, sect, stamp, empty, external, tName, teamKey } from './core.js';
 import { additionalLobbyRecords } from './league.js';
 import { eventPlayer } from './rosters.js';
 import { resultMaps } from './feeds.js';
-import { matchResult } from './match-list.js';
+import { meetingLink } from './match-list.js';
 
 const leagues = new Map();
 export const knownLeague = id => leagues.get(Number(id));
@@ -95,16 +95,7 @@ function historyRows(archived) {
   }
   return rows;
 }
-function historyList(rows) {
-  return '<ul class="meeting-list">' + rows.slice(0, 5).map(r => {
-    const label = state.scores && matchResult(r) || 'vs.';
-    return '<li><a href="' + e(r.href) + '"><time datetime="' + new Date(r.time * 1000).toISOString() +
-      '">' + e(stamp(r.time, 'date')) + '</time><span><strong>' + e(r.teamA) + ' <b>' + e(label) +
-      '</b> ' + e(r.teamB) + '</strong><small>' + e([r.league, r.stage].filter(Boolean).join(' · ')) +
-      '</small></span></a></li>';
-  }).join('') + '</ul>';
-}
-export function recentMeetings({ team, opponent, before, archived = false, games = [], seriesId, leagueId, href }) {
+export function recentMeetings({ team, opponent, before, archived = false, games = [], seriesId, reportSeries, leagueId, href }) {
   const pair = opponent !== undefined;
   const title = sect(pair ? 'Head-to-head' : 'Recent team matches');
   if (!team || (pair && (!opponent || team === opponent))) return title + empty('Team identities are unconfirmed.');
@@ -118,7 +109,7 @@ export function recentMeetings({ team, opponent, before, archived = false, games
   // The registry can reassign an ID to another organization. Confirm the period identity across leagues.
   const editionTeams = leagueId === 10749 ? state.tour.teams : leagues.get(leagueId)?.teams;
   const identity = (id, name) => {
-    const normalized = (name || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^team/, '');
+    const normalized = teamKey(name).replace(/^team/, '');
     return id === 15 && ['psglgd','lgd','lgdgaming'].includes(normalized) ? 'lgd' : normalized;
   };
   const teamNames = new Map((editionTeams || []).map(t => [t.id, identity(t.id, t.name)]));
@@ -130,9 +121,12 @@ export function recentMeetings({ team, opponent, before, archived = false, games
   }
   const filtered = rows.filter(r => ['finished', 'defwin'].includes(r.status) && r.time > 0 && r.time < before &&
     r.href !== href && !(seriesId && r.leagueId === leagueId && r.seriesId === seriesId) &&
+    !(reportSeries && reportSeries === r.reportSeries) &&
     !r.gameIds?.some(id => current.has(id)) && sameTeam(r, team) && (!pair || sameTeam(r, opponent))
   ).sort((a, b) => b.time - a.time);
-  return title + (filtered.length ? historyList(filtered) : empty(pair ? 'No earlier meetings found.' : 'No completed matches found.'));
+  return title + (filtered.length ? '<ul class="meeting-list">' + filtered.slice(0, 5)
+    .map(r => '<li>' + meetingLink(r,team) + '</li>').join('') + '</ul>' :
+    empty(pair ? 'No earlier meetings found.' : 'No completed matches found.'));
 }
 export function rosterMoves(team, before, leagueId, archived = false) {
   const id = archived ? state.teamCoverage.marchTeams[team] : team;

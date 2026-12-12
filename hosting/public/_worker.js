@@ -33,9 +33,20 @@ export default {
     for (const key of ['Accept', 'If-None-Match', 'If-Modified-Since', 'Range']) {
       if (request.headers.has(key)) headers.set(key, request.headers.get(key));
     }
-    const response = await fetch(upstream, { method: request.method, headers, redirect: 'manual' });
+    // Entry pages select the module hashes; the manifest selects the score and team records.
+    const versioned = /^[a-f0-9]{12}$|^[a-f0-9]{64}$/.test(publicURL.searchParams.get('v'));
+    const recheck = path.endsWith('/') || path.endsWith('.html') ||
+      (!versioned && /\.(json|js|css)$/.test(path));
+    const response = await fetch(upstream, { method: request.method, headers, redirect: 'manual',
+      cache: recheck ? 'no-cache' : undefined });
     const location = response.headers.get('Location');
-    if (!location) return response;
+    if (!location) {
+      if (!recheck && response.status < 400) return response;
+      const result = new Response(response.body, response);
+      result.headers.set('Cache-Control', response.status >= 400 ? 'no-store' : 'no-cache');
+      result.headers.delete('Expires');
+      return result;
+    }
     const target = new URL(location, upstream);
     if (target.origin !== publication.origin || !target.pathname.startsWith(publication.pathname))
       return new Response('Publication redirect unavailable.', { status: 502 });

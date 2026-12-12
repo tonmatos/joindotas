@@ -14,6 +14,7 @@ import {
 } from './core.js';
 import { rankingsView } from './rankings.js';
 import { loadFeedSeed, loadFeeds, resultMaps } from './feeds.js';
+import { recheckPublication } from './providers.js';
 import {
   homeView, feature,
   storyView,
@@ -565,16 +566,19 @@ async function refreshCatalogViews(run) {
   if (marker.isConnected) marker.textContent = catalogLabel(key);
 }
 
-async function refresh(connectionChanged = false) {
+async function refresh(reason) {
+  const manual = reason === 'manual';
+  if (manual) recheckPublication();
   refreshOpenTournament();
-  if (refresh.running && !connectionChanged) return refreshCatalogViews(refreshId);
+  if (refresh.running && !reason) return refreshCatalogViews(refreshId);
   const run = ++refreshId;
   refresh.running = true;
   const list = $('#matches-body') || $('#home-ticker');
   list?.setAttribute('aria-busy', 'true');
   try {
     const discovery = navigator.onLine ? readRelay('/api/recent-leagues', 1800).then(r => Array.isArray(r.data) ? r.data : []).catch(() => []) : [];
-    const [feeds] = await Promise.all([loadFeeds(state.feeds, (key, section) => {
+    const seed = manual ? loadFeedSeed(state.feeds) : state.feeds;
+    const [feeds] = await Promise.all([loadFeeds(seed, (key, section) => {
       if (run === refreshId) {
         const hadLiveSeries = state.feeds.series?.matches.length;
         state.feeds = { ...state.feeds, [key]: section };
@@ -582,7 +586,7 @@ async function refresh(connectionChanged = false) {
         if (key === 'upcoming' && $('#home-events')) replaceCatalogLinks($('#home-events'), homeEvents(), null);
         if (key === 'series' && (hadLiveSeries || section.matches.length) && ['league','calendar'].includes(parts()[0])) render();
       }
-    }), refreshCatalogViews(run)]);
+    }, manual), refreshCatalogViews(run)]);
     const discovered = await discovery;
     if (run !== refreshId) return;
     state.feeds = feeds;
@@ -602,7 +606,7 @@ async function refresh(connectionChanged = false) {
     await Promise.allSettled([
       refreshFeedMarks(state.feeds),
       ...Array.from(leagueIds, async (id) => {
-        const record = await loadLeague(id, feeds.upcoming.matches, maps, false);
+        const record = await loadLeague(id, feeds.upcoming.matches, maps, false, manual);
         if (run !== refreshId) return;
         const league = reconcileSeriesGames(record, maps, feeds.series.matches);
         rememberLeague(league);
@@ -674,9 +678,21 @@ function updateFilterCount() {
     .filter(input => input.value.trim()).length;
   badge.textContent = count || '';
 }
+function showScores(show) {
+  state.scores = show;
+  resetRevealed();
+  if (panel.open && $('#zone-picker')) {
+    settingsPanel();
+    panel.querySelector('[data-scores]').focus();
+  }
+  render();
+}
 function bindInteractions() {
   document.addEventListener('error', replaceMissingImage, true);
   document.addEventListener('load', discoverMissingImage, true);
+  window.addEventListener('storage', event => {
+    if (event.key === 'jd.scores' && state.scores !== (event.newValue === 'true')) showScores(event.newValue === 'true');
+  });
   restoreList();
   bindRoutes((before, route) => {
     if (route === before) {
@@ -855,20 +871,16 @@ function bindInteractions() {
     if (hit.hasAttribute('data-retry')) return render();
     if (hit.hasAttribute('data-refresh')) {
       hit.textContent = 'Refreshing matches…';
-      refresh().finally(() => {
+      hit.disabled = true;
+      refresh('manual').finally(() => {
+        hit.disabled = false;
         if (hit.isConnected) hit.textContent = 'Refresh matches';
       });
       return;
     }
     if (hit.hasAttribute('data-scores')) {
-      state.scores = !state.scores;
-      resetRevealed();
-      writePref('scores', String(state.scores));
-      if (panel.open) {
-        settingsPanel();
-        panel.querySelector('[data-scores]').focus();
-      }
-      render();
+      writePref('scores', String(!state.scores));
+      showScores(!state.scores);
       return;
     }
     const shell = hit.closest('.bracket-shell');
@@ -982,7 +994,7 @@ function bindInteractions() {
   });
   for (const event of ['offline', 'online']) window.addEventListener(event, () => {
     if (event === 'online' && retryImages(true) || ['rankings', 'game', 'proplayer'].includes(parts()[0])) render();
-    refresh(true);
+    refresh(event);
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {

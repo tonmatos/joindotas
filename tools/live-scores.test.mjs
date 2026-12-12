@@ -6,7 +6,8 @@ import { reportedLive } from '../docs/spectate.js';
 import { resultMaps } from '../docs/feeds.js';
 import { loadTiers, tournamentRef } from '../docs/tiers.js';
 import { countdown, searchKey, state } from '../docs/core.js';
-import { inPlayScore, matchStatus, relatedMatches, startCountdown } from '../docs/match-list.js';
+import { inPlayScore, matchStatus, meetingLink, relatedMatches, startCountdown } from '../docs/match-list.js';
+import { read } from '../docs/providers.js';
 import { isPastLeague, leagueRow, rememberLeague } from '../docs/team-history.js';
 import { feedRows, fixtureView, indexMatchSeries, upcomingRows } from '../docs/ticker.js';
 
@@ -348,4 +349,81 @@ test('a delayed live report without map IDs can resolve to the finished series, 
   assert.equal(resolve(report.time).status,'finished');
   assert.equal(resolve(null).reportSeries, undefined);
   assert.equal(resolve(now).reportSeries, undefined);
+});
+
+test('a live map without a Steam ID stays inside its series, not in results or head-to-head', async t => {
+  const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable:true, value:{onLine:true} });
+  const { feeds, extras, tour, scores } = state;
+  t.after(() => {
+    Object.assign(state, { feeds, extras, tour, scores });
+    if (nav) Object.defineProperty(globalThis,'navigator',nav); else delete globalThis.navigator;
+  });
+  const start = now - 7200, group = matches => ({asOf:now, matches, state:'current'});
+  const report = { id:1847946, teamA:'Team Yandex', teamB:'Team Liquid', tournament:'DreamLeague S30',
+    seriesLabel:'BO3', currentGame:2, games:[
+      {position:1,status:'finished',winnerName:'Team Yandex',length:2795,beginAt:new Date(start*1000).toISOString()},
+      {position:2,status:'running'}] };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ fetchedAt:new Date().toISOString(), matches:[report] }));
+  const series = await reportedLive(true);
+  const map = { id:'od-9137971943', matchId:9137971943, time:start-432, leagueId:20635, league:'DreamLeague Season 30',
+    teamA:'Team Liquid',teamB:'Team Yandex', teamAId:2163, teamBId:9823272, seriesId:1178480, seriesType:1,
+    duration:2795, status:'finished', winner:'B', format:'Game', scoreType:'kills', scoreA:30, scoreB:35 };
+  const older = { ...map, id:'earlier', matchId:9011111111, seriesId:1170000, time:start-86400, winner:'A' };
+  Object.assign(state, {extras:{events:{}}, tour:{leagueId:10749}, scores:true, feeds:{
+    series, recent:group([map,older]), upcoming:group([]), live:group([]), reports:group([]), lobbies:group([]) }});
+  const current = feedRows().find(row => row.reportSeries === report.id);
+  assert.deepEqual([current.teamAId,current.teamBId,current.seriesId], [9823272,2163,1178480]);
+  assert.deepEqual(current.gameIds, [map.matchId]);
+  assert.ok(!feedRows().some(r => r.matchId === map.matchId));
+  assert.ok(feedRows(true).some(r => r.matchId === map.matchId));
+  const detail = fixtureView('schedule-1847946');
+  assert.match(detail, /data-series-game="9137971943"/);
+  const history = detail.split('class="meeting-list"')[1].split('</ul>')[0];
+  assert.doesNotMatch(history, /9137971943/);
+  assert.match(history, /9011111111.*Team Yandex.*<b>0 : 1<\/b>.*Team Liquid/);
+  assert.deepEqual(series.matches[0].gameIds, []);
+  for (const change of [{duration:100}, {winner:'A'}, {leagueId:12345}, {teamB:'Other'}]) {
+    assert.ok(!resultMaps({series, recent:group([{...map,...change}])})[0].reportSeries);
+  }
+  assert.ok(resultMaps({series, recent:group([map,{...map,matchId:55}])}).every(g => !g.reportSeries));
+});
+
+test('a differently named play-in needs both entrants on the same ticket before linking a map', () => {
+  const group = matches => ({asOf:now, matches, state:'current'});
+  const league = 'Play-In S4', map = {matchId:111, leagueId:19944, league:'Cup', teamA:'Red', teamB:'Blue',
+    teamAId:1, teamBId:2, seriesId:101, seriesType:1, time:now-3600, duration:3210, winner:'A'};
+  const series = group([{league,teamA:'Blue',teamB:'Red',format:'BO3',reportSeries:301,lastUpdate:now,
+    completed:[{time:map.time+132,duration:4039,winner:'red'}]}]);
+  const a = {...map,matchId:112,time:now-86400,teamB:'Green',teamBId:3};
+  const b = {...map,matchId:113,time:now-43200,teamA:'Green',teamAId:3};
+  const linked = prior => resultMaps({series,recent:group([map,...prior]),
+    reports:group(prior.map(g => ({...g,leagueId:null,league,reportSeries:g.matchId})))}).find(g => g.matchId === 111);
+  assert.equal(linked([a,b]).reportSeries,301);
+  assert.equal(linked([a,{...b,leagueId:18941}]).reportSeries,undefined);
+});
+
+test('head-to-head keeps the selected team on the left without leaking a score or losing a walkover marker', t => {
+  const { scores } = state;
+  t.after(() => { state.scores = scores; });
+  const row = {time:now-1, href:'#history/match/42',teamA:'Blue',teamB:'Red',teamBId:77,scoreText:'2:*0'};
+  state.scores = false;
+  const hidden = meetingLink(row,77);
+  assert.match(hidden, /Red.*>vs<.*Blue/);
+  assert.doesNotMatch(hidden, /\*0/);
+  state.scores = true;
+  assert.match(meetingLink(row,77), /Red.*<b>\*0 : 2<\/b>.*Blue/);
+});
+
+test('manual refresh rechecks a successful response but shares in-flight reads and respects Retry-After', async t => {
+  const url = 'https://example.com/feed';
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ results:1 }));
+  const first = read(url,60);
+  assert.equal(read(url,60,'json',true), first);
+  await first;
+  assert.equal(read(url,60), first);
+  fetch.mock.mockImplementation(async () => new Response('',{status:429,headers:{'Retry-After':'60'}}));
+  await assert.rejects(read(url,60,'json',true), /HTTP 429/);
+  await assert.rejects(read(url,60,'json',true), /HTTP 429/);
+  assert.equal(fetch.mock.callCount(),2);
 });

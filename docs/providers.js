@@ -34,10 +34,16 @@ export function saveObservation(key, value, limit = 0) {
   } catch { /* The packaged edition also works with storage disabled or full. */ }
 }
 
+const base = new URL('./data/published/', import.meta.url);
+const manifestUrl = new URL('index.json', base).href;
+
+export function recheckPublication() {
+  const entry = cache.get(manifestUrl);
+  if (entry?.ready) cache.delete(manifestUrl);
+}
+
 export async function readRelay(path, ttl = 60, previous) {
-  const base = new URL('./data/published/', import.meta.url);
-  const manifestUrl = new URL('index.json', base).href;
-  const manifest = await read(manifestUrl, 180);
+  const manifest = await read(manifestUrl, 50);
   const entry = manifest.data.routes?.[path];
   if (!entry || !/^[a-z0-9_-]+\.json$/.test(entry.file) || !/^[a-f0-9]{64}$/.test(entry.sha256) ||
       !positiveId(entry.asOf) || entry.asOf > now() + 60)
@@ -67,16 +73,17 @@ function quotaReset() {
   return retryAt;
 }
 
-export function read(url, ttl, kind = 'json') {
+export function read(url, ttl, kind = 'json', refresh = false) {
   if (globalThis.navigator?.onLine === false) return Promise.reject(Error('Offline'));
   const previous = cache.get(url);
-  if (previous?.expires > now()) return previous.promise;
+  // A manual refresh skips a successful read, never an in-flight request or provider cooldown.
+  if (previous?.expires > now() && !(refresh && previous.ready)) return previous.promise;
   const openDota = url.startsWith(dota) || url.startsWith('/api/game/');
   const shared = [dota + 'proMatches', dota + 'live'].includes(url) && 'feed/' + url.slice(dota.length);
   const entry = { expires: Infinity };
   async function request() {
     const saved = shared && savedObservation(shared);
-    if (saved?.expires > now() && Array.isArray(saved.data)) {
+    if (!refresh && saved?.expires > now() && Array.isArray(saved.data)) {
       entry.expires = saved.expires;
       return saved;
     }
@@ -120,7 +127,10 @@ export function read(url, ttl, kind = 'json') {
     navigator.locks.request('jd.opendota.request', request) : request();
   const pending = openDota ? queue.then(locked) : request();
   if (openDota) queue = pending.catch(() => {});
-  entry.promise = pending.catch(error => {
+  entry.promise = pending.then(value => {
+    entry.ready = true;
+    return value;
+  }, error => {
     if (entry.expires === Infinity) entry.expires = now() + 30;
     error.retryAt = entry.expires;
     throw error;

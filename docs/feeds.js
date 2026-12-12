@@ -1,7 +1,7 @@
 import { dota, now, positiveId, read, readRelay, savedObservation, saveObservation, spectate } from './providers.js';
 import { blastFinals, reportedLive, reportedResults } from './spectate.js';
 import { catalog, organizer } from './catalogs.js';
-import { knownTournament, tournamentRef } from './tiers.js';
+import { knownTournament, sameTournament, tournamentRef } from './tiers.js';
 import { teamKey, teamOrder } from './core.js';
 
 const calendar = spectate + 'tournaments?mode=calendar-all';
@@ -43,7 +43,11 @@ function snapshot(which, saved) {
     checkedAt: saved.checkedAt || saved.asOf };
 }
 
-export async function loadFeedSeed() {
+function newest(...records) {
+  return records.filter(v => v?.asOf && Array.isArray(v.matches)).sort((a,b) => b.asOf - a.asOf)[0];
+}
+
+export async function loadFeedSeed(previous) {
   let saved = globalThis.JD_DATA?.feeds;
   try {
     if (!saved) {
@@ -55,11 +59,10 @@ export async function loadFeedSeed() {
     // Network feeds still work if the bundled file is unavailable.
   }
   const seed = Object.fromEntries(Object.keys(providers).map(which => {
-    const local = savedObservation(which), pack = saved?.[which];
-    const latest = local?.asOf >= (pack?.asOf || 0) ? local : pack;
+    const latest = newest(savedObservation(which), saved?.[which], previous?.[which]);
     return [which, snapshot(which, latest)];
   }));
-  seed.reports.maps = saved?.reports?.maps;
+  seed.reports.maps = saved?.reports?.maps || previous?.reports?.maps;
   for (const key of ['live','series','lobbies']) {
     if (!seed[key].matches.length) seed[key] = group(key, 'checking', [], null, 'Checking live coverage.');
   }
@@ -70,9 +73,9 @@ function kills(value) {
   return Number.isInteger(value) && value >= 0 ? value : null;
 }
 
-async function recentGames(which) {
+async function recentGames(which, refresh) {
   const circuit = which === 'circuit';
-  const response = circuit ? await readRelay('/api/valve-results', 300) : await read(dota + 'proMatches', 50);
+  const response = circuit ? await readRelay('/api/valve-results', 300) : await read(dota + 'proMatches', 50, 'json', refresh);
   const asOf = response.asOf, data = circuit ? response.data?.games : response.data;
   if (!Array.isArray(data)) throw Error('Invalid results feed');
   const matches = data
@@ -108,8 +111,8 @@ async function recentGames(which) {
     unique, asOf, 'Completed games.'), returned: unique.length };
 }
 
-async function listedLobbies() {
-  const { data, asOf } = await read(dota + 'live', 20);
+async function listedLobbies(live) {
+  const { data, asOf } = await live;
   if (!Array.isArray(data) || now() - asOf > 300 || asOf > now() + 60) throw Error('Expired lobby list');
   const active = data.filter(g => !g.deactivate_time && g.last_update_time >= now() - 300 && g.last_update_time <= now() + 60);
   if (data.length && !active.length && !data.some(g => g.last_update_time >= now() - 300 && g.last_update_time <= now() + 60)) throw Error('Stale spectator feed');
@@ -185,6 +188,7 @@ function resolveMap(rows) {
     if (row.provider === providers.reports) {
       result.reportedAsOf = row.savedAsOf ? null : row.observedAt;
       result.reportSeries = row.reportSeries;
+      result.reportLeague = row.league;
       result.stage ||= row.stage;
     }
     for (const field of ['leagueId','seriesId','seriesType','teamAId','teamBId','duration','scoreA','scoreB']) {
@@ -195,6 +199,35 @@ function resolveMap(rows) {
     }
   }
   return result;
+}
+
+// The live feed can publish the winner before assigning a Steam map ID.
+function linkLiveMaps(rows, live) {
+  const links = new Map(), at = now();
+  for (const series of live) {
+    if (!series.reportSeries || !series.completed?.length || !(series.lastUpdate >= at - 300 && series.lastUpdate <= at + 60)) continue;
+    // Some play-ins span multiple tickets. Require both teams on the same ticket
+    // in other maps already identified by this publisher.
+    const prior = rows.filter(g => g.matchId && g.reportLeague && g.reportLeague === series.league && g.leagueId);
+    const sameEvent = game => sameTournament(series,game) || !series.leagueId &&
+      [game.teamAId,game.teamBId].every(id => id && prior.some(g =>
+        g.leagueId === game.leagueId && (g.teamAId === id || g.teamBId === id)));
+    for (const map of series.completed) {
+      const matches = rows.filter(g => {
+        if (!g.matchId || g.disagreement || !hasWinner(g) || teamKey(g['team' + g.winner]) !== map.winner) return false;
+        const offset = Math.abs(g.time - map.time);
+        const format = g.seriesType === 1 ? 'BO3' : g.seriesType === 2 ? 'BO5' : null;
+        const timed = g.duration === map.duration && offset < 900;
+        const identified = g.seriesId && g.teamAId && g.teamBId && offset < 300 && format && format === series.format?.toUpperCase();
+        return (timed || identified) && sameEvent(g) && teamOrder(series,g);
+      });
+      if (matches.length !== 1) continue;
+      const [game] = matches;
+      if (!game.reportSeries && !series.gameIds?.includes(game.matchId))
+        links.set(game, links.has(game) ? null : series.reportSeries);
+    }
+  }
+  for (const [game, id] of links) if (id) game.reportSeries = id;
 }
 
 export function resultMaps(feeds, includeUnlinked = false) {
@@ -216,11 +249,13 @@ export function resultMaps(feeds, includeUnlinked = false) {
       } else if (!previous || preferMap(row, previous) < 0) sources.set(key, row);
     }
   }
-  return [...games.values()].map(sources => resolveMap([...sources.values()])).sort((a,b) => b.time - a.time || b.matchId - a.matchId);
+  const rows = [...games.values()].map(sources => resolveMap([...sources.values()]));
+  linkLiveMaps(rows, feeds?.series?.matches || []);
+  return rows.sort((a,b) => b.time - a.time || b.matchId - a.matchId);
 }
 
-async function liveGames(recent) {
-  const { data, asOf } = await read(dota + 'live', 20);
+async function liveGames(recent, live) {
+  const { data, asOf } = await live;
   if (!Array.isArray(data)) throw Error('Invalid live feed');
   if (now() - asOf > 300) throw Error('Expired spectator observation');
   // OpenDota includes closed lobbies in this response. A live badge requires a recent heartbeat.
@@ -294,8 +329,8 @@ function fieldValue(value) {
   return (value || '').replace(/\\([nN,;\\])/g, (_, c) => (/[nN]/.test(c) ? '\n' : c));
 }
 
-async function upcomingSeries() {
-  const [response, esl, blast] = await Promise.all([read(calendar, 50, 'text').catch(async () => {
+async function upcomingSeries(refresh) {
+  const [response, esl, blast] = await Promise.all([read(calendar, 50, 'text', refresh).catch(async () => {
     const stored = await readRelay('/api/spectate/calendar');
     return { data:stored.data.calendar, saved:true };
   }), organizer('esl'), organizer('blast'), catalog('tournaments')]);
@@ -378,13 +413,12 @@ async function upcomingSeries() {
   return { ...group('upcoming', fresh ? 'current' : 'snapshot', matches, issued, note), events };
 }
 
-export async function loadFeeds(seed = loadFeedSeed(), changed = () => {}) {
+export async function loadFeeds(seed = loadFeedSeed(), changed = () => {}, refresh = false) {
   async function load(which, task) {
     const [attempt, initial] = await Promise.allSettled([task, seed]);
     const seedValue = initial.value?.[which];
     const local = savedObservation(which);
-    const prior = [lastGood[which], local, seedValue].filter(v => v?.asOf && Array.isArray(v.matches))
-      .sort((a, b) => b.asOf - a.asOf)[0];
+    const prior = newest(lastGood[which], local, seedValue);
     let result;
     try {
       if (attempt.status === 'rejected') throw attempt.reason;
@@ -407,11 +441,12 @@ export async function loadFeeds(seed = loadFeedSeed(), changed = () => {}) {
     changed(which, result);
     return result;
   }
-  const recent = load('recent', recentGames('recent'));
+  const recent = load('recent', recentGames('recent', refresh));
+  const spectator = read(dota + 'live', 20, 'json', refresh);
   const [upcoming, live, completed, reports, series, circuit, lobbies] = await Promise.all([
-    load('upcoming', upcomingSeries()), load('live', liveGames(recent)), recent,
-    load('reports', reportedResults()), load('series', reportedLive()),
-    load('circuit', recentGames('circuit')), load('lobbies', listedLobbies())
+    load('upcoming', upcomingSeries(refresh)), load('live', liveGames(recent, spectator)), recent,
+    load('reports', reportedResults(refresh)), load('series', reportedLive(refresh)),
+    load('circuit', recentGames('circuit')), load('lobbies', listedLobbies(spectator))
   ]);
   return { upcoming, live, recent: completed, reports, series, circuit, lobbies };
 }

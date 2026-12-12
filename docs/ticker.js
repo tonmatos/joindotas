@@ -11,6 +11,7 @@ import {
   state,
   searchKey,
   teamKey,
+  sameTeam,
   confirmedPair,
   teamOrder,
   validSeriesScore,
@@ -27,7 +28,7 @@ import {
   crumb
 } from './core.js';
 
-import { crest, entryTeam, tickerName, inPlay, inPlayScore, matchPane, matchResult, phaseHeading, schedulePane, scheduleRow, modeButtons, relatedMatches, scoreSwitch, startCountdown } from './match-list.js';
+import { crest, entryTeam, tickerName, inPlay, inPlayScore, matchHeader, matchPane, matchResult, phaseHeading, schedulePane, scheduleRow, modeButtons, relatedMatches, scoreSwitch, startCountdown } from './match-list.js';
 import { rowTier, sameTournament, tierControl, matchesTier, tournamentRef } from './tiers.js';
 
 const fields = { from: 'From', to: 'To', team1: 'Team 1', team2: 'Team 2', coverage: 'Tournament', player: 'Player' };
@@ -60,6 +61,22 @@ function sameLiveMatch(game, series) {
   const heroes = new Set(series.liveHeroIds);
   return heroes.size === 10 && game.players.every(p => p.heroId && heroes.delete(p.heroId));
 }
+function fixtureTeams(row) {
+  const teams = knownLeague(row.leagueId)?.teams;
+  if (!teams || row.teamAId && row.teamBId) return row;
+  const result = { ...row };
+  for (const side of ['A','B']) {
+    const key = 'team' + side;
+    if (row[key + 'Id'] || !teamKey(row[key])) continue;
+    const entrants = teams.filter(t => t.id && t.name && sameTeam(row,side,
+      { leagueId:row.leagueId, teamA:t.name, tagA:t.tag, teamAId:t.id },'A'));
+    if (entrants.length === 1) {
+      result[key + 'Id'] = entrants[0].id;
+      result[key] = entrants[0].name;
+    }
+  }
+  return result.teamAId && result.teamAId === result.teamBId ? row : result;
+}
 function liveRows(completed = completedMaps(), individualMaps = false) {
   if (!navigator.onLine) return [];
   const since = Date.now() / 1000 - 300;
@@ -68,14 +85,27 @@ function liveRows(completed = completedMaps(), individualMaps = false) {
   const seen = new Set();
   const reports = (state.feeds?.series?.matches || []).filter(r => r.lastUpdate >= since && r.lastUpdate <= since + 360)
     .sort((a,b) => b.lastUpdate - a.lastUpdate || Number(b.scoreA != null) - Number(a.scoreA != null));
-  const series = reports.flatMap(r => {
+  const series = reports.flatMap(report => {
+    const r = { ...fixtureTeams(report) };
+    const played = completed.filter(g => g.matchId && (r.gameIds?.includes(g.matchId) || r.reportSeries && g.reportSeries === r.reportSeries) &&
+      (!r.leagueId || !g.leagueId || r.leagueId === g.leagueId) && (!r.seriesId || !g.seriesId || r.seriesId === g.seriesId) && teamOrder(r,g));
+    if (played.length) {
+      const [map] = played, forward = teamOrder(r,map) === 1;
+      r.leagueId ||= map.leagueId;
+      r.teamAId ||= forward ? map.teamAId : map.teamBId;
+      r.teamBId ||= forward ? map.teamBId : map.teamAId;
+      r.gameIds = [...new Set([...(r.gameIds || []), ...played.map(g => g.matchId)])].sort((a,b) => a-b);
+      const ids = new Set(played.map(g => g.seriesId).filter(Boolean));
+      if (ids.size === 1) r.seriesId ||= [...ids][0];
+    }
     const node = indexed.find(s => teamOrder(s, r) && (!r.leagueId || r.leagueId === s.leagueId) &&
       (r.reportSeries && s.reportSeries === r.reportSeries || r.leagueId && s.leagueNodeId === r.leagueNodeId ||
+        r.seriesId && s.seriesId === r.seriesId && r.leagueId === s.leagueId ||
         r.gameIds?.some(id => s.gameIds.includes(id))));
     const key = node?.id || r.id;
     if (seen.has(key)) return [];
     seen.add(key);
-    if (!node) return [{ ...r }];
+    if (!node) return [r];
     if (node.status === 'finished') return [];
     const forward = teamOrder(node, r) === 1;
     const [a,b] = forward ? [r.scoreA,r.scoreB] : [r.scoreB,r.scoreA];
@@ -164,7 +194,7 @@ export function upcomingRows() {
         Object.assign(row, { teamA:node.teamA, teamB:node.teamB, teamAId:node.teamAId, teamBId:node.teamBId,
           teamALogo:node.teamALogo, teamBLogo:node.teamBLogo });
     }
-    return row.time > now ? [row] : [];
+    return row.time > now ? [fixtureTeams(row)] : [];
   });
   // Parallel TBD slots can share a start time. Only a shared source ID, bracket
   // node or a real pair in the same tournament can identify the same fixture.
@@ -455,8 +485,8 @@ function lobbyList() {
 export function matchSets(source) {
   if (source === 'archive') return [[], archiveRows()];
   if (source === '2022') return [state.march.matches.upcoming, state.march.matches.recent];
-  const live = liveRows();
-  return [[...live, ...upcomingRows()], recentRows(live)];
+  const completed = completedMaps(), live = liveRows(completed);
+  return [[...live, ...upcomingRows()], recentRows(live, completed)];
 }
 const rowHref = (r) =>
   r.historical ? '#history/match/' + encodeURIComponent(r.id) : r.archive ? '#series/' + r.id : feedHref(r);
@@ -626,7 +656,8 @@ export function observedLineups(row) {
 }
 
 export function fixtureView(id) {
-  const r = feedRows(true).find(x => x.id === id) || leagueLobbies().find(x => x.id === id);
+  const liveId = String(id).replace(/^schedule-/, 'live-series-');
+  const r = feedRows(true).find(x => x.id === id || x.id === liveId) || leagueLobbies().find(x => x.id === id);
   if (!r)
     return (
       '<h1>Match information</h1>' +
@@ -645,23 +676,15 @@ export function fixtureView(id) {
       'No draft or scoreboard has been published for this fixture yet.');
   const title = r.status === 'listed' && r.teamA === 'Unknown' && r.teamB === 'Unknown' ?
     r.league + ' · Teams pending' : r.teamA + ' vs. ' + r.teamB;
-  const sides = ['A','B'].map(side => {
-    const t = entryTeam(r, side), tid = r['team' + side + 'Id'];
-    const label = crest(t) + '<strong>' + e(t.name) + '</strong>';
-    const cls = ' class="side-head' + (side === 'B' ? ' right' : '') + '"';
-    return tid && r.leagueId ? '<a' + cls + ' href="#league/' + r.leagueId + '/team/' + tid + '">' + label + '</a>' :
-      '<div' + cls + '>' + label + '</div>';
-  });
   const when = r.status === 'upcoming' ? '<span>' + e(r.stage || r.format || 'Upcoming') + '</span>' :
     '<button class="subtle" data-settings>' + e(r.time ? stamp(r.time) : r.lastUpdate ? 'Updated ' + stamp(r.lastUpdate) : 'Start time unpublished') + '</button>';
   return crumb([['Matches','#matches'], [tournamentRef(r).name, leagueHref(r)], [r.stage || 'Match']]) +
-    '<h1 class="sr-only">' + e(title) + '</h1><section class="match-head fixture-detail"><div class="match-when">' +
-    when + (inPlay(r) || r.status === 'finished' ? scoreSwitch() : '') +
-    '</div><div class="score-head">' + sides.join('<div class="series-score">' + feedTime(r) + '<small>' +
-      e(r.status === 'upcoming' ? 'until start' : r.format) + '</small></div>') + '</div></section>' +
+    matchHeader(r, when, '<div class="series-score">' + feedTime(r) + '<small>' +
+      e(r.status === 'upcoming' ? 'until start' : r.format) + '</small></div>', title) +
     '<div class="detail-columns match-details"><div>' + picks + maps + lineup +
     (r.teamAId && r.teamBId ? recentMeetings({ team:r.teamAId, leagueId:r.leagueId, opponent:r.teamBId,
-      before:r.time || r.lastUpdate, games:[r.matchId] }) : '') +
+      before:r.time || r.lastUpdate, games:[...(r.gameIds || []), r.matchId, r.currentMapId].filter(Boolean),
+      seriesId:r.seriesId, reportSeries:r.reportSeries }) : '') +
     (r.gameTime != null ? '<p class="source-line">Game clock · ' + (r.gameTime < 0 ? 'Pregame' : duration(r.gameTime)) + '</p>' : '') +
     (r.status === 'upcoming' ? scheduleNotice() : '') + '</div>' +
     matchContext({ ...r, href:feedHref(r) }) + '</div>';

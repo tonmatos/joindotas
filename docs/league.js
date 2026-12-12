@@ -857,13 +857,13 @@ async function retrieve(id, fixtures, recent, enrich) {
   return openDotaResults(id, league, recent, enrich);
 }
 
-export async function loadLeague(value, fixtures = [], recent, enrich = true) {
+export async function loadLeague(value, fixtures = [], recent, enrich = true, refresh = false) {
   if (typeof value === 'string' && !/^[1-9]\d{0,9}$/.test(value)) return blank(null);
   const id = positive(value);
   if (!id || id > 4294967295) return blank(null);
   const old = pending.get(id);
   const online = globalThis.navigator?.onLine !== false;
-  if (old?.expires > timestamp() && old.online === online && (!enrich || old.enrich)) {
+  if (!refresh && old?.expires > timestamp() && old.online === online && (!enrich || old.enrich)) {
     const league = await old.promise;
     applyFixtureTimes(league, fixtures);
     return league;
