@@ -172,6 +172,7 @@ export async function reportedLive() {
     const onAir = games.find(g => g?.position === s.currentGame && ['running','live','in_progress'].includes(g.status));
     return [{ id: 'live-series-' + id, reportSeries: id, gameIds, teamA: name(s.teamA), teamB: name(s.teamB),
       teamALogo: s.teamAImage, teamBLogo: s.teamBImage, currentMapId:positiveId(onAir?.matchId),
+      liveHeroIds: Array.isArray(s.liveHeroIds) && s.liveHeroIds.length === 10 ? s.liveHeroIds.map(positiveId) : null,
       currentGame: Number.isSafeInteger(s.currentGame) && s.currentGame > 0 && s.currentGame <= 9 ? s.currentGame : null,
       league: name(s.tournament), leagueId: knownTournament({ league:s.tournament })?.id || (slot ? 20208 : null),
       leagueNodeId: slot?.[0] || null,

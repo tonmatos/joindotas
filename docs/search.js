@@ -1,5 +1,6 @@
 import { e, empty, searchKey, stamp, state, tag, tName } from './core.js';
 import { directoryRows, knownCatalog } from './catalogs.js';
+import { heroAliases } from './profiles.js';
 import { feedHref, feedRows } from './ticker.js';
 import { tournamentRef } from './tiers.js';
 import { qualifierForMap } from './event-page.js';
@@ -7,19 +8,20 @@ import { seriesForMap } from './team-history.js';
 import { routes } from './routes.js';
 
 const shortcuts = [
-  ['Matchticker', 'Matches', '#matches'],
+  ['Matchticker', 'Matches', '#matches', 'Matches'],
+  ['Tournaments', 'Current, upcoming and recent', '#coverages', 'Events', 'Coverages'],
   ['News', 'Valve announcements', '#news'],
   ['Archive', 'Historical editions', '#archive'],
   ['Play-off bracket', 'TI9', '#event/bracket'],
-  ['The International 2019', 'Coverage', '#event/overview', 'TI9'],
-  ['The International 2021', 'Coverage', '#league/13256', 'TI10'],
-  ['BLAST SLAM IX', 'Coverage', '#league/20208'],
-  ['Hero directory', 'Heroes', '#heroes'],
-  ['Player rankings', 'Regional standings', '#rankings/players'],
+  ['The International 2019', 'Coverage', '#event/overview', 'TI9', 10749],
+  ['The International 2021', 'Coverage', '#league/13256', 'TI10', 13256],
+  ['BLAST SLAM IX', 'Coverage', '#league/20208', 20208],
+  ['Hero directory', 'Heroes', '#heroes', 'Heroes'],
+  ['Player rankings', 'Regional standings', '#rankings/players', 'Rankings'],
   ['Team rankings', 'World standings', '#rankings/teams'],
   ['Monthly team standings', 'E-Rankings', 'https://www.e-rankings.com/dota-2/ranking/teams/'],
-  ['Player directory', 'Current and historical', '#players'],
-  ['Team directory', 'Current and historical', '#teams']
+  ['Player directory', 'Current and historical', '#players', 'Players'],
+  ['Team directory', 'Current and historical', '#teams', 'Teams']
 ];
 
 export function searchResults(query) {
@@ -40,9 +42,12 @@ export function searchResults(query) {
   }
   function match(a, b, tournament, detail, href, ...aliases) {
     const title = a + ' vs. ' + b, reverse = b + ' vs. ' + a;
+    const pairs = [title, reverse];
+    if (term.includes('vs') && /\bTeam /i.test(title))
+      pairs.push(title.replace(/\bTeam /gi, ''), reverse.replace(/\bTeam /gi, ''));
     const scoped = tournament && term.includes(searchKey(tournament))
-      ? [title, reverse].flatMap(pair => [tournament + ' ' + pair, pair + ' ' + tournament]) : [];
-    add(title, detail, href, reverse, ...aliases, ...scoped);
+      ? pairs.flatMap(pair => [tournament + ' ' + pair, pair + ' ' + tournament]) : [];
+    add(title, detail, href, ...pairs.slice(1), ...aliases, ...scoped);
   }
   for (const item of shortcuts) add(...item);
   if (term) {
@@ -56,7 +61,7 @@ export function searchResults(query) {
         indexed?.[1] || parent?.league.name || qualifierForMap(id)?.event.title;
       if (title) add('Map ' + id, title, '#game/' + id, id);
     }
-    for (const h of state.heroes) add(h.name, 'Hero', '#hero/' + h.id);
+    for (const h of state.heroes) add(h.name, 'Hero', '#hero/' + h.id, ...heroAliases(h, term));
     for (const kind of ['teams', 'players']) {
       for (const row of directoryRows(kind, query)) {
         const team = kind === 'teams';

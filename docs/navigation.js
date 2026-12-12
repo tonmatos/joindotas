@@ -73,11 +73,10 @@ export function bindRoutes(changed, leaving) {
     const a = event.target.closest?.('a[data-app-route]');
     if (!a || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || a.target) return;
     event.preventDefault();
-    if (a.dataset.appRoute !== currentRoute()) {
-      leaving(a);
-      history.pushState(null, '', a.href);
-      notify();
-    }
+    if (a.dataset.appRoute === currentRoute()) return changed(previous, previous);
+    leaving(a);
+    history.pushState(null, '', a.href);
+    notify();
   });
   addEventListener('popstate', notify);
   addEventListener('hashchange', notify);

@@ -16,7 +16,7 @@ import {
 } from './core.js';
 import { recentMeetings, rosterMoves, knownLeague } from './team-history.js';
 import { resolveTeamMark } from './marks.js';
-import { crest, inPlay, matchStatus, matchTable, playBadge, scoreSwitch, startCountdown } from './match-list.js';
+import { crest, inPlay, matchStatus, matchTable, playBadge, scoreSwitch, seriesStatus, startCountdown } from './match-list.js';
 import { tierFor, tierCredit, tierLabel, knownTournament } from './tiers.js';
 import { eventRoster, rosterBlock } from './rosters.js';
 
@@ -450,6 +450,15 @@ export function qualifierView(id, qid, key) {
     [item.title, back],
     [q.label, back]
   ]);
+  function result(series, sides) {
+    const row = {
+      href: '#qualifier/' + Number(id) + '/' + encode(qid) + '/' + encode(key),
+      teamA: sides[0].name, teamB: sides[1].name,
+      status: series.status === 'unassigned' ? 'unassigned' : 'finished',
+      scoreText: series.score?.map(value => value ?? '–').join(' : ')
+    };
+    return seriesStatus(row, series.bestOf && 'Best of ' + series.bestOf);
+  }
   if (key?.startsWith('open-')) {
     const [, idx, matchId] = /^open-(\d+)-(.+)$/.exec(key) || [];
     const { entry } = openStage(id, qid, Number(idx));
@@ -461,7 +470,7 @@ export function qualifierView(id, qid, key) {
     );
     return (
       header +
-      `<h1>${e(s.teamNames.join(' vs. '))}</h1><div class="box"><div class="match-when"><span>${e(entry.label)} · ${e(r.label)}</span><span>${e(stamp(s.scheduledTime))}</span></div><div class="score-head"><div class="side-head">${crest(sides[0])}${e(sides[0].name)}</div><button class="series-score concealed" data-scores><strong>${state.scores ? e((s.score || []).join(' : ')) : 'Show Results'}</strong></button><div class="side-head right">${crest(sides[1])}${e(sides[1].name)}</div></div></div>` +
+      `<h1>${e(s.teamNames.join(' vs. '))}</h1><div class="box"><div class="match-when"><span>${e(entry.label)} · ${e(r.label)}</span><span>${e(stamp(s.scheduledTime))}</span></div><div class="score-head"><div class="side-head">${crest(sides[0])}${e(sides[0].name)}</div>${result(s, sides)}<div class="side-head right">${crest(sides[1])}${e(sides[1].name)}</div></div></div>` +
       empty('The organizer did not identify team IDs for this open qualifier. Unidentified map sides are shown as Radiant and Dire.') +
       recentMeetings({ team: null, opponent: null }) +
       seriesGameCards(s.gameIds, null) +
@@ -491,7 +500,7 @@ export function qualifierView(id, qid, key) {
   const sides = s.teamIds.map((t) => eventTeamMark(id, teams.get(Number(t))));
   return (
     header +
-    `<h1>${e(sides.map((t) => t.name).join(' vs. '))}</h1><div class="box"><div class="match-when"><span>${e(stamp(s.scheduledTime || s.startTime))}</span><span>${e(s.label || s.round)}</span></div><div class="score-head"><div class="side-head">${crest(sides[0])}${e(sides[0].name)}</div><button class="series-score concealed" data-scores><strong>${state.scores ? e(s.score.join(' : ')) : 'Show Results'}</strong><small>Best of ${e(s.bestOf)}</small></button><div class="side-head right">${crest(sides[1])}${e(sides[1].name)}</div></div></div>` +
+    `<h1>${e(sides.map((t) => t.name).join(' vs. '))}</h1><div class="box"><div class="match-when"><span>${e(stamp(s.scheduledTime || s.startTime))}</span><span>${e(s.label || s.round)}</span></div><div class="score-head"><div class="side-head">${crest(sides[0])}${e(sides[0].name)}</div>${result(s, sides)}<div class="side-head right">${crest(sides[1])}${e(sides[1].name)}</div></div></div>` +
     recentMeetings({ team: s.teamIds[0], leagueId: Number(id), opponent: s.teamIds[1] || null, before: s.startTime || s.scheduledTime, games: s.gameIds }) +
     seriesGameCards(s.gameIds, Number(id), s.teamIds) +
     `<a class="show-all" href="${back}">${e(item.title)}</a>`

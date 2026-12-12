@@ -30,7 +30,7 @@ import {
 import { crest, entryTeam, tickerName, inPlay, inPlayScore, matchPane, matchResult, phaseHeading, schedulePane, scheduleRow, modeButtons, relatedMatches, scoreSwitch, startCountdown } from './match-list.js';
 import { rowTier, sameTournament, tierControl, matchesTier, tournamentRef } from './tiers.js';
 
-const fields = { from: 'From', to: 'To', team1: 'Team 1', team2: 'Team 2', coverage: 'Coverage', player: 'Player' };
+const fields = { from: 'From', to: 'To', team1: 'Team 1', team2: 'Team 2', coverage: 'Tournament', player: 'Player' };
 export const tickerFilter = {
   layout: 'list',
   mobilePanes: {},
@@ -44,16 +44,21 @@ export function clearMatchFields() {
 }
 clearMatchFields();
 let grouped = false;
-const previewSize = 12;
-let allUpcoming = false;
+const expanded = new Set();
 function sameLiveMatch(game, series) {
   if (game.leagueId && series.leagueId && game.leagueId !== series.leagueId) return false;
   if (game.seriesId && series.seriesId && game.seriesId !== series.seriesId) return false;
+  if (series.currentMapId && series.currentMapId !== game.matchId) return false;
   if (series.gameIds?.includes(game.matchId)) {
     const teams = [series.teamAId,series.teamBId];
     return !teams.every(Boolean) || [game.teamAId,game.teamBId].every(id => !id || teams.includes(id));
   }
-  return Boolean(teamOrder(series, game) && sameTournament(game, series));
+  if (!teamOrder(series, game)) return false;
+  if (sameTournament(game, series)) return true;
+  // A play-in may use a different title from its league ticket. Require every pick exactly once.
+  if (!Array.isArray(series.liveHeroIds) || series.liveHeroIds.length !== 10 || game.players?.length !== 10) return false;
+  const heroes = new Set(series.liveHeroIds);
+  return heroes.size === 10 && game.players.every(p => p.heroId && heroes.delete(p.heroId));
 }
 function liveRows(completed = completedMaps(), individualMaps = false) {
   if (!navigator.onLine) return [];
@@ -328,10 +333,14 @@ export function matchWidget() {
     .sort((a,b) => dateKey(b.time).localeCompare(dateKey(a.time)) ||
       Number(b.scoreType === 'series') - Number(a.scoreType === 'series') || tier(a) - tier(b) || b.time - a.time)
     .slice(0, 10);
-  function widgetRows(key, title, rows, more = '') {
+  const narrow = matchMedia('(max-width: 739px)').matches;
+  function widgetRows(key, title, rows, limit = rows.length) {
     if (!rows.length) return '';
+    const open = expanded.has(key);
+    const more = rows.length > limit ? '<button class="show-all" data-expand-pane="' + key + '" aria-expanded="' + open + '">' +
+      (open ? 'Show fewer matches' : key === 'recent' ? 'Show more results' : 'Show all upcoming matches') + '</button>' : '';
     const groups = new Map();
-    for (const row of rows) {
+    for (const row of open ? rows : rows.slice(0, limit)) {
       const name = grouped ? tournamentRef(row).name : '';
       if (!groups.has(name)) groups.set(name, []);
       groups.get(name).push(row);
@@ -342,7 +351,7 @@ export function matchWidget() {
     return `<section class="phase" data-pane="${key}">${phaseHeading(key,title)}${body}${more}</section>`;
   }
   return (
-    '<aside class="ticker widget"><div class="ticker-head"><h3><a href="#matches">Matches</a></h3><button type="button" data-group aria-label="Group matches by tournament" aria-pressed="' +
+    '<aside class="ticker widget"><div class="ticker-head"><h2><a href="#matches">Matches' + icon('next') + '</a></h2><button type="button" data-group aria-label="Group matches by tournament" aria-pressed="' +
     grouped +
     '" title="Group by tournament">' +
     icon('bracket') +
@@ -351,10 +360,8 @@ export function matchWidget() {
     '</div>' +
     tierControl() +
     widgetRows('live', 'Live now', live) +
-    widgetRows('upcoming', 'Upcoming', allUpcoming ? upcoming : upcoming.slice(0, previewSize), upcoming.length > previewSize
-      ? '<button class="show-all" data-expand-upcoming aria-expanded="' + allUpcoming + '">' +
-        (allUpcoming ? 'Show fewer matches' : 'Show all upcoming matches') + '</button>' : '') +
-    widgetRows('recent', 'Recent results', recent) +
+    widgetRows('upcoming', 'Upcoming', upcoming, narrow ? 4 : 12) +
+    widgetRows('recent', 'Recent results', recent, narrow ? 3 : 10) +
     (!live.length && !upcoming.length && !recent.length ? empty('No verified matches for the selected tiers.') : '') +
     scheduleNotice() +
     '<a class="show-all" href="#matches">Show all matches</a></aside>'
@@ -367,7 +374,7 @@ export function feature() {
   const details = item.changes ? [heroes.length + ' heroes', item.changes.items + ' items'].join(' · ') : '';
   const url = item.patch ? 'https://www.dota2.com/patches/' + encodeURIComponent(item.patch) : item.url;
   return '<article class="current-feature"><div class="current-feature-art">' + newsImage(item,true) + '</div>' +
-    '<div class="current-feature-copy"><small>' + icon(item.patch ? 'patch' : 'content') +
+    '<div class="current-feature-copy"><small><b>' + (item.patch ? 'Patch notes' : 'Dota 2 news') + '</b>' +
     e(stamp(item.posted,'date')) + '</small><h2><a href="' + e(item.url) + '">' + e(item.title) + '</a></h2>' +
     (details ? '<div class="patch-changes"><span class="patch-heroes">' + heroes.slice(0,4).map(id =>
       heroPic(id, state.hero.get(id)?.name || '')).join('') + '</span>' + e(details) + '</div>' :
@@ -386,8 +393,12 @@ export function broadcastChannels() {
     channels.set('https://www.twitch.tv/dota2ti', 'The International · Dota 2');
     channels.set('https://www.twitch.tv/blastdota', 'BLAST Dota');
   }
-  return '<div class="split">' + [...channels].slice(0,6).map(([url, name]) =>
-    '<div class="box">' + external(url, name) + '</div>').join('') + '</div>';
+  return '<div class="split">' + [...channels].slice(0,6).map(([url, name]) => {
+    const platform = /^https:\/\/(?:www\.)?twitch\.tv\//i.test(url) ? 'twitch' :
+      /^https:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)\//i.test(url) ? 'youtube' : '';
+    const label = platform === 'twitch' ? 'Twitch' : platform ? 'YouTube' : '';
+    return '<div class="box">' + icon(platform || 'link') + external(url, label ? label + ' · ' + name : name) + '</div>';
+  }).join('') + '</div>';
 }
 export function homeView(events) {
   return (
@@ -543,7 +554,7 @@ export function matchesView(source = '') {
     <div class="listing-heading"><h1 class="listing-title">Matches</h1>${source ? '<a href="#archive">Archive</a>' : '<button class="schedule-zone" data-settings>' + icon('clock') + ' ' + e(state.zone.replaceAll('_',' ')) + '</button>' + scoreSwitch()}</div>
     ${source ? '<p class="edition-date">' + (source === '2022' ? 'Archive · 20 March 2022' : 'Archive · The International 2019') + '</p>' : ''}
     <div class="match-options">${tierControl()}${source ? scoreSwitch() : modeButtons(f.layout, 'matches')}</div>
-    <details class="match-secondary" ${f.advanced ? 'open' : ''}><summary>${icon('filter')} ${source ? 'Filters &amp; display' : 'Filters'}</summary>
+    <details class="match-secondary" ${f.advanced ? 'open' : ''}><summary>${icon('filter')} ${source ? 'Filters &amp; display' : 'Filters'} <span class="filter-count"></span></summary>
       <div class="original-filters">${controls}</div><div id="match-choices" hidden>${matchChoices(sets)}</div>
       <div class="listing-tools">${source ? modeButtons(f.layout, 'matches') : ''}<button data-clear-filters>Clear fields</button><button data-settings>${icon('clock')} ${e(state.zone)}</button>${source ? '' : '<button data-refresh>Refresh matches</button>'}</div>
     </details></header><div id="matches-body">${matchColumns(source, sets)}</div></div>`;
@@ -662,14 +673,16 @@ export function tickerClick(target) {
     $('#matches-body [data-schedule-phase][aria-pressed=true]').focus({preventScroll:true});
     return true;
   }
-  if (target.hasAttribute('data-group') || target.hasAttribute('data-expand-upcoming')) {
-    const expand = target.hasAttribute('data-expand-upcoming');
-    if (expand) allUpcoming = !allUpcoming;
-    else grouped = !grouped;
+  const pane = target.dataset.expandPane;
+  if (target.hasAttribute('data-group') || pane) {
+    const previous = pane && new Set([...target.parentElement.querySelectorAll('.table-team')].map(link => link.dataset.appRoute));
+    if (!pane) grouped = !grouped;
+    else if (!expanded.delete(pane)) expanded.add(pane);
     $('#home-ticker').innerHTML = matchWidget();
-    const control = $(expand ? '#home-ticker [data-expand-upcoming]' : '#home-ticker [data-group]');
-    const next = expand && allUpcoming && document.querySelectorAll('#home-ticker [data-pane=upcoming] .table-team:not(.away)')[previewSize];
-    (next || control)?.focus({ preventScroll: !expand || allUpcoming });
+    const control = $(pane ? '#home-ticker [data-expand-pane="' + pane + '"]' : '#home-ticker [data-group]');
+    const next = pane && expanded.has(pane) && [...control.parentElement.querySelectorAll('.table-team')]
+      .find(link => !previous.has(link.getAttribute('href').slice(1)));
+    (next || control)?.focus({ preventScroll: !pane });
     return true;
   }
   return false;

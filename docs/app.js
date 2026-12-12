@@ -91,6 +91,7 @@ const sources = [
   ['Spectate Esports · Tier-one tournament calendar', 'https://spectateesports.live/calendar']
 ];
 const topNav = [
+  ['Home', '#home', []],
   ['News', '#news', []],
   ['Matches', '#matches', []],
   ['Events', '#coverages', []],
@@ -100,8 +101,8 @@ const topNav = [
     [
       ['Player rankings', '#rankings/players'],
       ['Team rankings', '#rankings/teams'],
-      ['Players', '#players'],
-      ['Teams', '#teams']
+      ['Player directory', '#players'],
+      ['Team directory', '#teams']
     ]
   ],
   ['Heroes', '#heroes', []],
@@ -127,13 +128,17 @@ function shell() {
           '">' +
           e(title) +
           '</a>' +
-          (items.length ? '<div class="nav-drop">' + items.map(([n, u]) => '<a href="' + e(u) + '">' + e(n) + '</a>').join('') + '</div>' : '') +
+          (items.length ? '<button type="button" data-rankings aria-expanded="false" aria-controls="rankings-links" aria-label="Rankings and directories">' +
+            icon('next') + '</button><div class="nav-drop" id="rankings-links">' +
+            items.map(([n, u]) => '<a href="' + e(u) + '">' + e(n) + '</a>').join('') + '</div>' : '') +
           '</div>'
       )
       .join('') +
-    '</nav><div class="head-actions"><button type="button" class="head-clock" data-settings aria-label="Time zone and display settings"><span id="header-clock"></span></button><button class="search-toggle" type="button" data-search aria-label="Search joinDOTA" title="Search">' +
-    icon('search') +
-    '</button></div></div><div class="social-strip"><div class="social-inner">' +
+    '</nav><div class="head-actions"><button type="button" class="head-clock" data-settings title="Time zone and display settings" aria-label="Time zone and display settings">' +
+    icon('settings') + '<span id="header-clock"></span></button><button class="search-toggle" type="button" data-search aria-label="Search joinDOTA" title="Search">' +
+    icon('search') + '<span>Search</span></button></div></div>';
+  $('#footer').innerHTML =
+    '<div class="foot-inner"><a href="#home" aria-label="joindotas home"><span class="wordmark">join<b>DOTA</b><small>s</small></span></a><div class="social-inner">' +
     social
       .map(
         ([n, u]) =>
@@ -146,10 +151,13 @@ function shell() {
           '</a>'
       )
       .join('') +
-    '</div></div>';
-  $('#footer').innerHTML =
-    '<div class="foot-inner"><a href="#home" aria-label="joindotas home"><span class="wordmark">join<b>DOTA</b><small>s</small></span></a><nav aria-label="Footer"><a href="#news">News</a><a href="#archive">Archive</a><a href="#matches">Matches</a><a href="#coverages">Coverages</a><a href="#rankings/teams">Team rankings</a><a href="#rankings/players">Player rankings</a><a href="#heroes">Heroes</a><a href="#sources">Sources & credits</a><a href="directory/">Page index</a><button class="subtle" data-settings>Time settings</button></nav><p>Independent public edition of the joinDOTA reconstruction. Dota 2 is a trademark of Valve.</p></div>';
+    '</div><nav aria-label="Footer"><a href="#news">News</a><a href="#matches">Matches</a><a href="#coverages">Events</a><a href="#rankings/teams">Team rankings</a><a href="#rankings/players">Player rankings</a><a href="#heroes">Heroes</a><a href="#archive">Archive</a><a href="#sources">Sources & credits</a><a href="directory/">Page index</a><button class="subtle" data-settings>Time settings</button></nav><p>Independent public edition of the joinDOTA reconstruction. Dota 2 is a trademark of Valve.</p></div>';
   tick();
+}
+function closeNavigation() {
+  $('#top-nav').classList.remove('open');
+  $('[data-menu]').setAttribute('aria-expanded', 'false');
+  $('[data-rankings]').setAttribute('aria-expanded', 'false');
 }
 function parts() {
   try {
@@ -185,8 +193,7 @@ async function render({ navigate = false } = {}) {
     sameView = !navigate && main.dataset.route === route;
   const nav = $('#top-nav');
   if (navigate) {
-    nav?.classList.remove('open');
-    $('[data-menu]')?.setAttribute('aria-expanded', 'false');
+    closeNavigation();
     $('#panel').close();
     window.scrollTo(0, 0);
   }
@@ -322,14 +329,26 @@ async function render({ navigate = false } = {}) {
     [el.closest('[data-series-game]').dataset.seriesGame + '/' + el.className, el.open]) : []);
   const viewportY = window.scrollY;
   const boards = sameView ? Array.from(main.querySelectorAll('.bracket-scroll'), el => ({
-    x: el.scrollLeft, zoom: el.firstElementChild.style.zoom,
+    x: el.scrollLeft, y: el.scrollTop, zoom: el.firstElementChild.style.zoom,
     fit: el.closest('.bracket-shell').querySelector('[data-bracket-fit]').getAttribute('aria-pressed') === 'true'
   })) : [];
   const focused = sameView && main.contains(document.activeElement) ? document.activeElement : null;
   const focusedMap = focused?.closest('[data-series-game]')?.dataset.seriesGame;
   const scoreFocus = focused?.hasAttribute('data-scores') ? [...main.querySelectorAll('[data-scores]')].indexOf(focused) : -1;
-  main.innerHTML = html;
+  // Removing the fullscreen element exits fullscreen. Refresh just its bracket until the reader exits.
+  const full = sameView && document.fullscreenElement;
+  if (full && full.matches('.bracket-shell')) {
+    const next = document.createElement('template');
+    next.innerHTML = html;
+    const index = [...main.querySelectorAll('.bracket-shell')].indexOf(full);
+    const replacement = next.content.querySelectorAll('.bracket-shell')[index];
+    if (replacement && $('.bracket-scroll', replacement).ariaLabel === $('.bracket-scroll', full).ariaLabel) {
+      full.replaceChildren(...replacement.childNodes);
+      lastLeagueHTML = null;
+    } else main.innerHTML = html;
+  } else main.innerHTML = html;
   main.dataset.route = route;
+  updateFilterCount();
   fillSeriesGames(main, mapDisclosures, panel => {
     if (focusedMap === panel.dataset.seriesGame && document.activeElement === document.body)
       replacementControl(panel, focused)?.focus({preventScroll: true});
@@ -346,6 +365,7 @@ async function render({ navigate = false } = {}) {
       if (boards[i]) {
         board.firstElementChild.style.zoom = boards[i].zoom;
         board.scrollLeft = boards[i].x;
+        board.scrollTop = boards[i].y;
         if (boards[i].fit) {
           const fit = board.closest('.bracket-shell').querySelector('[data-bracket-fit]');
           fit.setAttribute('aria-pressed', 'true');
@@ -370,6 +390,13 @@ async function render({ navigate = false } = {}) {
     const selected = link.dataset.appRoute === section;
     link.classList.toggle('nav-current', selected);
     if (selected) link.setAttribute('aria-current', link.dataset.appRoute === currentRoute() ? 'page' : 'location');
+    else link.removeAttribute('aria-current');
+  }
+  for (const link of nav.querySelectorAll('.nav-drop a')) {
+    if (link.dataset.appRoute === currentRoute()) link.setAttribute('aria-current', 'page');
+    else if (!archived && (page === 'rankings' && link.dataset.appRoute === 'rankings/' + a ||
+        page === 'proplayer' && link.dataset.appRoute === 'players' ||
+        page === 'proteam' && link.dataset.appRoute === 'teams')) link.setAttribute('aria-current', 'location');
     else link.removeAttribute('aria-current');
   }
   setPageMetadata(currentRoute(), main.querySelector('h1')?.textContent);
@@ -495,7 +522,7 @@ function replacementControl(container, previous) {
     return matches.find(a => a.className === previous.className) || matches[0];
   }
   const key = ['data-node','data-bracket-fit','data-zoom','data-row-score','data-map-stats','data-mobile-pane-button',
-    'data-schedule-phase','data-page-key','data-tier','data-group','data-expand-upcoming','data-scores','data-mode','data-filter-toggle'].find(attr => previous.hasAttribute(attr));
+    'data-schedule-phase','data-page-key','data-tier','data-group','data-expand-pane','data-scores','data-mode','data-filter-toggle'].find(attr => previous.hasAttribute(attr));
   return key && [...container.querySelectorAll('[' + key + ']')].find(el =>
     el.getAttribute(key) === previous.getAttribute(key) && el.dataset.page === previous.dataset.page);
 }
@@ -620,8 +647,9 @@ function rememberList(anchor) {
   const [page] = parts();
   const filters = page === 'matches' ? tickerFilter : page === 'coverages' ? coverageFilter :
     Object.hasOwn(directoryFilters, page) && directoryFilters[page];
-  if (!filters || $('#content').dataset.route !== '#' + currentRoute()) return;
+  if ($('#content').dataset.route !== '#' + currentRoute()) return;
   const link = anchor && $('#content').contains(anchor) ? '#' + anchor.dataset.appRoute : null;
+  if (!filters && !link) return;
   history.replaceState({ route: currentRoute(), filters, link, className: anchor?.className, y: window.scrollY }, '');
 }
 function restoreList() {
@@ -639,14 +667,31 @@ function updateDirectory(kind, field, value) {
   Object.assign(directoryFilters[kind], { page: 1, [field]: value });
   $('#directory-list').innerHTML = directoryContent(kind);
 }
+function updateFilterCount() {
+  const badge = $('.filter-count');
+  if (!badge) return;
+  const count = [...document.querySelectorAll('[data-match-filter], #coverage-search, #coverage-host')]
+    .filter(input => input.value.trim()).length;
+  badge.textContent = count || '';
+}
 function bindInteractions() {
   document.addEventListener('error', replaceMissingImage, true);
   document.addEventListener('load', discoverMissingImage, true);
   restoreList();
-  bindRoutes(() => {
+  bindRoutes((before, route) => {
+    if (route === before) {
+      panel.close();
+      closeNavigation();
+      $('#content').focus({preventScroll:true});
+      window.scrollTo(0, 0);
+      return;
+    }
     restoreList();
     render({ navigate: true });
   }, rememberList);
+  document.addEventListener('fullscreenchange', ev => {
+    if (!document.fullscreenElement && ev.target.isConnected && ev.target.matches?.('.bracket-shell')) render();
+  });
   document.addEventListener(
     'toggle',
     (ev) => {
@@ -699,8 +744,14 @@ function bindInteractions() {
     },
     true
   );
-  window.addEventListener('scroll', () => $('#masthead').classList.toggle('scrolled', window.scrollY > 65), {
-    passive: true
+  for (const type of ['pointerdown', 'focusin']) document.addEventListener(type, ev => {
+    if (!$('#masthead [aria-expanded="true"]')) return;
+    if (!ev.target.closest('#top-nav, [data-menu]')) closeNavigation();
+    else if (!ev.target.closest('[data-rankings], .nav-drop')) $('[data-rankings]').setAttribute('aria-expanded', 'false');
+  });
+  matchMedia('(max-width: 990px)').addEventListener('change', closeNavigation);
+  matchMedia('(max-width: 739px)').addEventListener('change', () => {
+    if ($('#home-ticker')) replaceCatalogLinks($('#home-ticker'), matchWidget());
   });
   document.addEventListener('click', (ev) => {
     const hit = ev.target.closest('button,a');
@@ -710,14 +761,7 @@ function bindInteractions() {
       $('#content').focus();
       return;
     }
-    if (hit.tagName === 'A') {
-      if (hit.dataset.appRoute && hit.href === location.href) {
-        panel.close();
-        $('#top-nav').classList.remove('open');
-        $('[data-menu]').setAttribute('aria-expanded', 'false');
-      }
-      return;
-    }
+    if (hit.tagName === 'A') return;
     if (hit.hasAttribute('data-rosters')) {
       const open = hit.getAttribute('aria-expanded') !== 'true';
       for (const panel of hit.closest('.participants').querySelectorAll('.roster-tile details')) panel.open = open;
@@ -769,6 +813,7 @@ function bindInteractions() {
     if (hit.hasAttribute('data-clear-filters')) {
       clearMatchFields();
       for (const field of document.querySelectorAll('[data-match-filter]')) field.value = '';
+      updateFilterCount();
       $('#matches-body').innerHTML = matchColumns(parts()[1]);
       hit.focus({ preventScroll: true });
       return;
@@ -797,6 +842,11 @@ function bindInteractions() {
     if (hit.hasAttribute('data-menu')) {
       const on = $('#top-nav').classList.toggle('open');
       hit.setAttribute('aria-expanded', String(on));
+      if (on) $('#top-nav a').focus();
+      return;
+    }
+    if (hit.hasAttribute('data-rankings')) {
+      hit.setAttribute('aria-expanded', String(hit.getAttribute('aria-expanded') !== 'true'));
       return;
     }
     if (hit.hasAttribute('data-settings')) return settingsPanel();
@@ -855,10 +905,12 @@ function bindInteractions() {
     if (el.dataset.matchFilter) {
       tickerFilter[el.dataset.matchFilter] = el.value;
       tickerFilter.pages = {};
+      updateFilterCount();
       $('#matches-body').innerHTML = matchColumns(mode);
     }
     if (el.id === 'coverage-search' || el.id === 'coverage-host') {
       coverageFilter[el.id === 'coverage-search' ? 'text' : 'host'] = el.value;
+      updateFilterCount();
       $('#coverages-body').innerHTML = coverageResults(mode);
     }
   });
@@ -900,10 +952,10 @@ function bindInteractions() {
   };
   for (const event of ['pointermove', 'focusin']) document.addEventListener(event, highlight);
   document.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Escape' || ev.isComposing || panel.open || !$('#top-nav').classList.contains('open')) return;
-    $('#top-nav').classList.remove('open');
-    const menu = $('[data-menu]');
-    menu.setAttribute('aria-expanded', 'false');
+    if (ev.key !== 'Escape' || ev.isComposing || panel.open) return;
+    const menu = $('#masthead [aria-expanded="true"]');
+    if (!menu) return;
+    closeNavigation();
     menu.focus();
   });
   panel.addEventListener('keydown', (ev) => {
@@ -948,7 +1000,6 @@ function bindInteractions() {
   }, 30000);
 }
 async function start() {
-  shell();
   try {
     const missing = new Set();
     const optional = (name, label, fallback) => data(name).catch(() => {
@@ -985,6 +1036,7 @@ async function start() {
     loadTiers(tiers);
     state.rosters = rosters;
     state.featured = featured;
+    shell();
     if (missing.size) {
       $('#footer .foot-inner').insertAdjacentHTML('beforeend', ' <span role="status">Unavailable · ' +
         e([...missing].join(', ')) + '</span> <button class="subtle" id="retry-records">Retry loading records</button>');
