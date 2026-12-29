@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 import catalogs
 import epc
+import faceit
 from pages import ORIGIN
 
 DATA = Path(__file__).resolve().parents[1] / 'docs/data'
@@ -267,6 +268,50 @@ def tournament_draws(directory, previous, budget, note):
     return list((prior | rows).values())
 
 
+def merge_editions(rows, tour, qualifiers, seasons, cutoff):
+    """Prefer the organizer's dates and specific regional events over umbrella windows."""
+    for event in [*tour, *qualifiers, *seasons]:
+        if event['endDate'] < cutoff:
+            continue
+        url = event['url']
+        same = [r for r in rows.values() if r['name'] == event['name']]
+        saved = next((r for r in same if r['url'] == url),None)
+        if saved and saved['checked'] > event['checked']:
+            continue
+        # A dated regional listing is more precise than a start-only registration.
+        detailed = next((r for r in same if r['source'] in ('Esports Schedule','DotaScore')
+                         and r['startDate'] == event['startDate'] and not r.get('startOnly')),None)
+        if detailed and event['source'] == 'ePlayS':
+            for row in same:
+                if row is not detailed:
+                    rows.pop(row['url'],None)
+            continue
+        for row in same:
+            if row.get('matches') and (not event.get('matches') or
+                    row.get('matchesChecked',0) > event.get('matchesChecked',0)):
+                event = row
+                break
+            # Keep independently sourced facts, including each tier's attribution.
+            event = {**{k:row[k] for k in ('tier','teams','teamCount','location','prizePool') if k in row},**event}
+        if detailed and detailed['endDate'] == event['endDate']:
+            event = dict(event,url=detailed['url'],source=detailed['source'],checked=detailed['checked'])
+        for row in same:
+            rows.pop(row['url'],None)
+        rows[event['url']] = event
+
+    # Drop the tour's aggregate window even when the regional API is down
+    # but the regional editions survived in the previous publication.
+    for key,row in list(rows.items()):
+        stage = re.fullmatch(r'DreamLeague Season (\d+) (Open|Closed) Qualifiers',row['name'])
+        if not stage or row['source'] != 'ESL Pro Tour':
+            continue
+        regional = rf'DreamLeague S{stage[1]} [A-Z]+ {stage[2][0]}Q\d*'
+        if any(re.fullmatch(regional,r['name']) and row['startDate'] <= r['startDate'] <= row['endDate']
+               for r in rows.values()):
+            rows.pop(key)
+    return list(rows.values())
+
+
 def scheduled_events(previous, budget, note):
     cutoff = datetime.fromtimestamp(NOW-30*86400, timezone.utc).date().isoformat()
     today = datetime.fromtimestamp(NOW, timezone.utc).date().isoformat()
@@ -304,25 +349,44 @@ def scheduled_events(previous, budget, note):
             rows[url] = row
         except (OSError, ValueError, TypeError, KeyError) as exc:
             note(url,exc)
-    # Don't let a missing or unfinished prior season block the current one.
-    attempts = 0
-    for row in sorted(rows.values(),key=lambda r:(r['endDate'] < today, r.get('matchesChecked',0))):
-        url = epc.event_url(row['name'])
-        if not url or row.get('matchesChecked',0) > datetime.fromisoformat(row['endDate']+'T00:00:00+00:00').timestamp()+2*86400:
-            continue
-        try:
-            html, at = fetch(url,budget,text=True)
-            teams, matches = epc.field_and_matches(row,html,at)
-            if matches and at >= row.get('matchesChecked',0):
-                row.update(teams=teams,teamCount=len(teams),matches=matches,matchesChecked=at)
-        except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
-            note(url,exc)
-        attempts += 1
-        if attempts == 2:
-            break
     if not links:
         note('Dota 2 schedule',ValueError('No event links'))
-    return list(rows.values())
+
+    # Independent discovery: the directory can be empty or unavailable to the runner.
+    tour, qualifiers, seasons = [], [], []
+    url = catalogs.tour_url(date.fromisoformat(today))
+    try:
+        tour = catalogs.tour_events(url,*fetch(url,budget,text=True))
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        note('ESL Pro Tour',exc)
+    if tour:
+        try:
+            feed, at = fetch(faceit.URL,budget)
+            qualifiers = faceit.qualifiers(feed,tour,at)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            note('ePlayS qualifiers',exc)
+
+    saved = {link:r for r in rows.values() if (link := epc.event_url(r['name']))}
+    try:
+        html, _ = fetch(epc.BASE,budget,text=True)
+        links = epc.season_links(html)
+        if not links:
+            raise ValueError('No EPC seasons')
+    except (OSError, ValueError) as exc:
+        note('EPC directory',exc)
+        links = []
+    # Check up to two latest seasons, falling back to known ones if the index fails.
+    recent = sorted(saved,key=lambda u:saved[u]['endDate'],reverse=True)
+    for url in list(dict.fromkeys(links+recent))[:2]:
+        row = saved.get(url)
+        if row and row.get('matchesChecked',0) > datetime.fromisoformat(row['endDate']+'T00:00:00+00:00').timestamp()+2*86400:
+            continue
+        try:
+            seasons.append(epc.season_event(url,*fetch(url,budget,text=True)))
+        except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+            note(url,exc)
+    print(f'Discovery: {len(tour)} ESL dates, {len(qualifiers)} FACEIT qualifiers, {len(seasons)} EPC seasons checked')
+    return merge_editions(rows,tour,qualifiers,seasons,cutoff)
 
 
 def current_leagues(infos, recent, known, now):

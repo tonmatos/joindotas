@@ -222,6 +222,32 @@ test('a supplemental event is searchable by team and opens with its own dates, t
   assert.equal(merged.match(/class="match-row"/g).length,3);
 });
 
+test('a regional qualifier start does not inherit the entire qualification window', async t => {
+  const saved = {feeds:state.feeds,extras:state.extras}, filter = {...coverageFilter};
+  t.after(() => { Object.assign(state,saved); Object.assign(coverageFilter,filter); });
+  loadTiers({records:{},matches:{},leagues:{},coverages:{}});
+  state.extras = {events:{}};
+  state.feeds = {upcoming:{events:[],matches:[]}};
+  const date = t.mock.method(Date,'now',() => Date.parse('2030-01-31'));
+  const name = 'Winter Invitational WEU OQ1', asOf = Date.now()/1000;
+  const body = JSON.stringify({rows:[{name, startDate:'2030-02-01',endDate:'2030-02-04',startOnly:true,
+    url:'https://example.com/qualifier',checked:asOf}]});
+  const entry = {file:'events.json',asOf,sha256:createHash('sha256').update(body).digest('hex')};
+  t.mock.method(globalThis,'fetch',async url => new URL(url).pathname.endsWith('/index.json')
+    ? Response.json({routes:{'/api/catalog/events':entry}}) : new Response(body));
+  await catalog('events');
+  coverageFilter.text = name;
+  for (const layout of ['grid','list']) {
+    coverageFilter.layout = layout;
+    assert.match(coverageResults(),/Upcoming tournaments[\s\S]*Starts 1 Feb 2030/);
+    assert.doesNotMatch(coverageResults(),/4 Feb 2030/);
+  }
+  assert.match(calendarView(name),/Starts 1 Feb 2030/);
+  date.mock.mockImplementation(() => Date.parse('2030-02-03'));
+  assert.match(coverageResults(),/Recent tournaments/);
+  assert.doesNotMatch(coverageResults(),/Ongoing tournaments/);
+});
+
 test('temporary maps without a Steam ID neither replace real maps nor duplicate a finished series', () => {
   const map = {teamA:'Blue',teamB:'Red',reportSeries:12,status:'finished',scoreType:'kills'};
   const maps = [{...map,id:'report-_ps-12-2'}, {...map,id:'report-77',matchId:77}];

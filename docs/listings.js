@@ -292,6 +292,7 @@ function eventRows(source) {
     const ended = isPastLeague(c.leagueId,today) || facts.endDate < today;
     if (facts.endDate && facts.endDate < since && !lastPlayed) continue;
     const active = ended ? 'recent' : live ? 'ongoing' : facts.startDate > today ? 'upcoming' :
+      facts.startOnly ? (scheduled || facts.startDate === today ? 'upcoming' : 'recent') :
       facts.startDate || c.calendar || c.matches.some(r => r.status === 'listed') ? 'ongoing' :
       scheduled ? 'upcoming' : 'recent';
     const note = live && !ended ? 'In progress' : facts.ticket ? 'Valve league window' :

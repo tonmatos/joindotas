@@ -72,11 +72,13 @@ export function tournamentInfo(input) {
   const facts = { ...extra?.facts, ...input.facts };
   for (const source of [record, reviewed && { ...reviewed, ticket:false }, league, !record?.ticket && record, supplement, input]) {
     if (!source) continue;
-    for (const key of ['host','location','startDate','endDate','ticket','prizePool','clubRewards','format','lastPlayed','schedule','teamCount'])
+    for (const key of ['host','location','startDate','endDate','startOnly','ticket','prizePool','clubRewards','format','lastPlayed','schedule','teamCount'])
       if (source[key] != null && source[key] !== '') facts[key] = source[key];
   }
-  if (calendar && (facts.ticket || !facts.startDate))
-    Object.assign(facts, { startDate:calendar.startDate, endDate:calendar.endDate, ticket:false });
+  if (calendar && (facts.ticket || !facts.startDate || facts.startOnly))
+    Object.assign(facts, { startDate:calendar.startDate, endDate:calendar.endDate, ticket:false, startOnly:false });
+  // The qualifier window controls retention, not the end of a particular regional round.
+  if (facts.startOnly) facts.endDate = undefined;
   facts.type ||= facts.format;
   const title = extra?.title || record?.name || league?.name || input.name || input.title || input.league;
   return { leagueId, title:title?.trim(), tier:input.tier || supplement?.tier,
