@@ -1,5 +1,6 @@
 import { state, e, icon, stamp, countdown, dateKey, sect, empty, sameTeam, confirmedPair } from './core.js';
 import { resolveTeamMark } from './marks.js';
+import { teamProfileHref } from './entrants.js';
 import { marchArtwork, availableImages, initialsImage, lightMark, verifiedMark } from './public-media.js';
 import { rowTier, tierLabel, tournamentRef } from './tiers.js';
 
@@ -23,6 +24,7 @@ export function entryTeam(row, side) {
   }
   const t = resolveTeamMark({
     leagueId: row.leagueId,
+    league: row.league,
     id: row['team' + side + 'Id'],
     name,
     logo: row['team' + side + 'Logo']
@@ -96,8 +98,9 @@ export function matchHeader(row, when, center, title = row.teamA + ' vs. ' + row
     const t = entryTeam(row, side), id = row['team' + side + 'Id'];
     const label = crest(t) + '<strong>' + e(row['team' + side]) + '</strong>';
     const cls = ' class="side-head' + (side === 'B' ? ' right' : '') + '"';
-    return id && row.leagueId && !row.historical ? '<a' + cls + ' href="#league/' + Number(row.leagueId) +
-      '/team/' + Number(id) + '">' + label + '</a>' : '<div' + cls + '>' + label + '</div>';
+    const href = !row.historical && (id && row.leagueId ? '#league/' + Number(row.leagueId) + '/team/' + Number(id) :
+      teamProfileHref({id, name:t.name, leagueId:row.leagueId, league:row.league}));
+    return href ? '<a' + cls + ' href="' + e(href) + '">' + label + '</a>' : '<div' + cls + '>' + label + '</div>';
   });
   return '<h1 class="sr-only">' + e(title) + '</h1><section class="match-head fixture-detail"><div class="match-when">' +
     when + (inPlay(row) || row.status === 'finished' ? scoreSwitch() : '') +
@@ -105,8 +108,8 @@ export function matchHeader(row, when, center, title = row.teamA + ' vs. ' + row
 }
 export function tickerName({ name, tag }) {
   // Keep recognizable names before falling back to a club's tournament tag.
-  let short = name.replace(/^Team | Gaming$/gi, '').replace(/ Academy$/i, ' Acad.').replace(/ Philippines$/i, ' PH');
-  if (short.length > 10 && tag && tag.length < short.length) short = tag;
+  let short = name.length > 10 ? name.replace(/^Team | Gaming$/gi, '').replace(/ Philippines$/i, ' PH') : name;
+  if (short.length > 10 && tag && tag.length < short.length && (short.length > 16 || tag.length >= 4)) short = tag;
   if (!short || short === name) return e(name);
   return `<span class="team-full">${e(name)}</span><abbr title="${e(name)}" aria-label="${e(name)}">${e(short)}</abbr>`;
 }
@@ -286,6 +289,10 @@ function competition(row) {
 export function scheduleRow(r, href, compact = false, shared = false) {
   const upcoming = r.status === 'upcoming';
   const middle = upcoming && !compact ? '<span class="versus">vs</span>' : matchStatus(r, href);
+  if (compact && upcoming) {
+    const action = `<a class="match-center match-details-link" href="${e(href)}" aria-label="Match details · ${e(r.teamA)} vs. ${e(r.teamB)}">${middle}</a>`;
+    return `<article class="match-row schedule-row" data-match-id="${e(r.id)}">${teamCell(r,'A',href,true)}${action}${teamCell(r,'B',href,true)}</article>`;
+  }
   const matchup = teamCell(r, 'A', href, compact) + '<div class="match-center">' + middle + '</div>' + teamCell(r, 'B', href, compact);
   const context = compact ? '' : `<div class="match-clock">${clockLabel(r)}${r.disagreement ? '<small>Result under review</small>' : ''}</div>${shared ? '' : competition(r)}`;
   return `<article class="match-row schedule-row" data-match-id="${e(r.id)}">${context}${matchup}${detailsLink(r, href)}</article>`;

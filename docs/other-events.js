@@ -29,7 +29,8 @@ import { crest, inPlay, matchHeader, seriesStatus, matchTable, scoreSwitch } fro
 import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, playerImage, photoCredit, mapPlayer, lineupPair, accountIdentity } from './rosters.js';
 import { leagueRow, seriesForMap, rememberLeague, recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
 import { tierFor, tournamentRef, sameTournament, calendarMatches, supplementaryEvents, supplementaryMatches } from './tiers.js';
-import { currentProfileLink } from './profiles.js';
+import { currentProfileLink, tournamentTeams } from './profiles.js';
+import { entrant, registeredName } from './entrants.js';
 import { catalog, observed } from './catalogs.js';
 
 const gameCache = new Map();
@@ -190,7 +191,7 @@ export function tournamentRows(report, rows) {
     (a.status === 'upcoming' ? (a.time || Infinity) - (b.time || Infinity) : (b.time || 0) - (a.time || 0)));
 }
 
-export function calendarView(name, requested, leagueId) {
+export function calendarDetails(name, leagueId) {
   const report = tournamentReport(leagueId,name);
   const calendar = state.feeds?.upcoming?.events?.find(c => c.name === name);
   const supplement = !leagueId && !report && supplementaryEvents().find(c => c.name === name &&
@@ -201,7 +202,11 @@ export function calendarView(name, requested, leagueId) {
   if (supplement?.matches) rows.push(...supplementaryMatches([supplement]).filter(m =>
     m.status === 'finished' && !rows.some(r => r.id === m.id || r.time === m.time && teamOrder(r,m))));
   const matches = tournamentRows(report,rows);
-  const teams = eventEntrants(null,supplement?.teams || [],report,matches);
+  return {report, calendar, supplement, event, matches};
+}
+export function calendarView(name, requested, leagueId) {
+  const {report, calendar, supplement, event, matches} = calendarDetails(name,leagueId);
+  const teams = eventEntrants(null,supplement?.teams || [],report,matches).map(t => entrant(t,supplement || {name}));
   const draw = stageDraw(report,teams,matches);
   const item = tournamentInfo(event || {name});
   Object.assign(item, {base:'#calendar/' + encodeURIComponent(name), teams,
@@ -429,7 +434,7 @@ export async function leagueView(id, mode = 'overview', sid) {
       leagueTable(
         d,
         rows.sort((a, b) => (b.startTime || b.scheduledTime || 0) - (a.startTime || a.scheduledTime || 0))
-      ) + currentProfileLink('team', sid)
+      ) + (isHistoricalLeague(d.id) || registeredName(sid,t.name) ? currentProfileLink('team', sid) : '')
     );
   }
   const source = leagueSource(d) + (d.id === 20486 ? '<p class="source-line">' +
@@ -485,8 +490,9 @@ export async function leagueView(id, mode = 'overview', sid) {
     streams: d.streams
   };
   if (!x && (report || !item.teams.length)) {
-    const entrants = eventEntrants(d.id,item.teams,report,mapped);
-    if (entrants.length) item.teams = entrants;
+    const supplement = !item.teams.length && supplementaryEvents().find(row => tournamentRef(row).leagueId === d.id);
+    const entrants = eventEntrants(d.id,supplement?.teams || item.teams,report,mapped);
+    if (entrants.length) item.teams = supplement ? entrants.map(t => entrant(t,supplement)) : entrants;
   }
   const draw = stageDraw(report,item.teams,mapped,playoffs);
   if (!item.groups?.length) item.groups = leagueGroups(d,report);
@@ -873,7 +879,10 @@ export async function currentPlayerView(value, originGame, leagueId) {
     profile = info?.data;
   const identity = accountIdentity(id);
   const listed = directory?.data.rows.find(p => p.id === id);
-  const name = profile?.name || listed?.name || row?.name || row?.personaname || profile?.personaname || identity.name || 'Player profile';
+  const entries = tournamentTeams(String(id)).flatMap(team => team.editions.filter(t => t.roster.some(p => p.id === id))
+    .map(t => ({...t,href:team.href})));
+  const registration = entries[0]?.roster.find(p => p.id === id);
+  const name = profile?.name || listed?.name || row?.name || row?.personaname || profile?.personaname || registration?.name || identity.name || 'Player profile';
   const pick = row && state.hero.get(row.hero_id);
   const person = { ...identity, ...listed, id, name, avatar:profile?.avatar || listed?.avatar };
   const credit = photoCredit(person, true);
@@ -924,6 +933,7 @@ export async function currentPlayerView(value, originGame, leagueId) {
     '<div>' + (identity.realName ? '<h2>' + e(identity.realName) + '</h2>' : '') +
     (profile?.loccountrycode || identity.country ? '<p>' + e(profile?.loccountrycode || identity.country) + '</p>' : '') +
     (listed?.team ? '<p>Listed team: ' + e(listed.team) + '</p>' : '') +
+    entries.map(t => '<p><a href="' + e(t.href) + '">' + e(t.name) + '</a> · ' + e(t.league) + '</p>').join('') +
     (listed?.lastMatch ? '<small>Last recorded match · ' + e(stamp(listed.lastMatch, 'date')) + '</small>' : '') +
     (credit ? '<p data-photo-credit>' + credit + '</p>' : '') + '</div></div>' +
     (info?.saved ? '<p class="section-source">' + e(observed(info)) + '</p>' : '') +

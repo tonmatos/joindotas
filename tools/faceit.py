@@ -1,10 +1,13 @@
-"""Corroborate public FACEIT qualifier starts from ePlayS with ESL's tour calendar."""
+"""Discover scheduled five-player tournaments from the public ePlayS feed."""
 from datetime import datetime, timezone
 import re
 
-URL = 'https://eplays.pro/API/?format=json&Game=DOTA%202&Site=faceit'
-CHAMPIONSHIP = re.compile(r'https://www\.faceit\.com/en/dota2/championship/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}')
-TITLE = re.compile(r'Dota 2 DreamLeague S([1-9][0-9]{0,2}) (Open Qualifier [12]|Closed Qualifier) (SEA|EEU|WEU|SA)')
+URL = 'https://eplays.pro/API/?format=json&Game=DOTA%202'
+PLATFORMS = {'FACEIT':'https://www.faceit.com/en/dota2/championship/',
+             'Challengermode':'https://www.challengermode.com/tournaments/'}
+CHAMPIONSHIP = re.compile('(?:'+'|'.join(map(re.escape,PLATFORMS.values()))+
+                          r')[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}')
+REGIONAL = re.compile(r'(?:Dota 2 )?(.+?) (?:S|Season )([1-9][0-9]{0,2}) (Open|Closed) Qualifier(?: ([1-9][0-9]?))? ([A-Z]{2,6})')
 
 
 def utc(value):
@@ -23,44 +26,66 @@ def qualifiers(feed, tour_rows, checked):
         raise ValueError('Invalid ePlayS tournament feed')
     windows = {r['name']:r for r in tour_rows}
     results = {}
-    seen = set()
     for item in feed['tournaments']:
-        if (not isinstance(item,dict) or item.get('site') != 'FACEIT' or item.get('game') != 'DOTA 2'
-                or item.get('status') != 'upcoming' or not str(item.get('mode')).endswith('by ESL Dota 2')):
+        if (not isinstance(item,dict) or item.get('game') != 'DOTA 2' or item.get('team_sizes') != [5]
+                or item.get('status') != 'upcoming'):
             continue
-        title = TITLE.fullmatch(str(item.get('title')))
-        url = item.get('url')
-        if not title or not isinstance(url,str) or not CHAMPIONSHIP.fullmatch(url):
+        site, url, name, mode = (item.get(k) for k in ('site','url','title','mode'))
+        if (not all(isinstance(v,str) and v.strip() for v in (site,url,name,mode))
+                or site not in PLATFORMS or not url.startswith(PLATFORMS[site]) or not CHAMPIONSHIP.fullmatch(url)
+                or len(name)>130 or not name.isprintable() or not any(c.isalpha() for c in name)
+                or re.search(r'\b(?:TBD|TBA|test|lobby|scrim|signup|placeholder|deathmatch)\b|https?://',name,re.I)):
             continue
-        season, stage, region = title.groups()
-        window = windows.get(f'DreamLeague Season {season} {stage.split()[0]} Qualifiers')
+        host = None
+        if site == 'FACEIT':
+            head, _, host = mode.rpartition(' · by ')
+            if not head.startswith('5v5 Captain mode · ') or not 0 < len(host) <= 80 or not host.isprintable():
+                continue
+        elif not re.search(r'\b(?:Single Elimination|Double Elimination|Round Robin|Swiss)\b',mode,re.I):
+            continue
         try:
             start = utc(item.get('start_utc'))
         except ValueError:
             continue
-        day = start.date().isoformat()
-        if not window or start.timestamp() <= checked or not window['startDate'] <= day <= window['endDate']:
+        if start.timestamp() <= checked:
             continue
-        group = 'CQ' if stage == 'Closed Qualifier' else 'OQ'+stage[-1]
-        name = f'DreamLeague S{season} {region} {group}'
-        if name in results or url in seen:
-            raise ValueError('Ambiguous FACEIT qualifier')
-        seen.add(url)
-        row = dict(name=name, startDate=day, endDate=window['endDate'], url=url, checked=checked,
-                   host='ESL Gaming', source='ePlayS',
-                   tier=dict(name=name, kind='qualifier', tier=None, source=url, provider='ePlayS'))
-        # Two open rounds share one ESL window. Its end is for retention only.
-        if group != 'CQ' or day != window['startDate']:
+        day = start.date().isoformat()
+        name = name.strip()
+        end, start_only = day, True
+        is_qualifier = re.search(r'\bqualifiers?\b',name,re.I)
+        # Normalize regional aliases for the directory, not as an admission list.
+        if regional := REGIONAL.fullmatch(name):
+            title, season, stage, number, region = regional.groups()
+            window = windows.get(f'{title} Season {season} {stage} Qualifiers')
+            if window:
+                if host != 'ESL Dota 2' or not window['startDate'] <= day <= window['endDate']:
+                    continue
+                host, end = window['host'], window['endDate']
+                # Open rounds share a window: its end is only a retention bound.
+                start_only = stage != 'Closed' or bool(number) or day != window['startDate']
+            name = f'{title} S{season} {region} {stage[0]}Q{number or ""}'
+        else:
+            # Daily organizer cups reuse the same title, even in a single feed.
+            name += f' · {day} {start:%H:%M} UTC'
+        if url in results:
+            raise ValueError('Ambiguous ePlayS tournament')
+        row = dict(name=name,startDate=day,endDate=end,url=url,checked=checked,source='ePlayS')
+        if host:
+            row['host'] = host
+        if is_qualifier:
+            row['tier'] = dict(name=name,kind='qualifier',tier=None,source=url,provider='ePlayS')
+        if start_only:
             row['startOnly'] = True
-        results[name] = row
+            row['startTime'] = int(start.timestamp())
+        results[url] = row
     return list(results.values())
 
 
 def check():
-    windows = [dict(name='DreamLeague Season 31 Open Qualifiers',startDate='2027-01-02',endDate='2027-01-05'),
-               dict(name='DreamLeague Season 31 Closed Qualifiers',startDate='2027-01-06',endDate='2027-01-08')]
+    windows = [dict(name='DreamLeague Season 31 Open Qualifiers',host='ESL Gaming',startDate='2027-01-02',endDate='2027-01-05'),
+               dict(name='DreamLeague Season 31 Closed Qualifiers',host='ESL Gaming',startDate='2027-01-06',endDate='2027-01-08')]
     prefix = 'https://www.faceit.com/en/dota2/championship/'
-    oq = dict(site='FACEIT',game='DOTA 2',status='upcoming',mode='5v5 · EU · by ESL Dota 2',
+    oq = dict(site='FACEIT',game='DOTA 2',status='upcoming',team_sizes=[5],mode='5v5 Captain mode · EU · by ESL Dota 2',
               title='Dota 2 DreamLeague S31 Open Qualifier 2 WEU',start_utc='2027-01-04T15:00:00+00:00',
               url=prefix+'a32d7336-779c-4b31-ae3e-31bea1e22ecb')
     cq = dict(oq,title='Dota 2 DreamLeague S31 Closed Qualifier SA',start_utc='2027-01-06T17:00:00Z',
@@ -74,9 +99,20 @@ def check():
 
     first, second = parse(oq,cq)
     assert first['name']=='DreamLeague S31 WEU OQ2' and first['startOnly'] and first['startDate']=='2027-01-04'
+    assert first['startTime'] == utc(oq['start_utc']).timestamp()
     assert second['name']=='DreamLeague S31 SA CQ' and second['endDate']=='2027-01-08' and 'startOnly' not in second
-    for changes in [dict(mode='by someone else'),dict(game='DOTA'),dict(status='cancelled'),dict(site='Other'),
-                    dict(title=oq['title'].replace('31','30')),dict(url=oq['url']+'?ref=test'),dict(url=prefix+'bad'),
+    automatic = dict(oq,title='Dota 2 Winter Cup S9 Open Qualifier 3 NA',mode='5v5 Captain mode · NA · by Games')
+    assert parse(automatic)[0]['name']=='Winter Cup S9 NA OQ3'
+    cups = [dict(r,title='Community Cup',mode='5v5 Captain mode · EU · by FACEIT') for r in (oq,cq)]
+    assert len({r['name'] for r in parse(*cups)})==2
+    lan = dict(oq,site='Challengermode',title='Winter LAN',mode='64 Slots · Single Elimination',
+               url=PLATFORMS['Challengermode']+'bfe45232-2483-4737-1a5b-08df60e39881')
+    assert parse(lan)[0]['startOnly'] and not parse(dict(lan,url=cq['url']))
+    later = dict(lan,url=lan['url'][:-1]+'2',start_utc='2027-01-11T15:00:00Z')
+    assert len({r['name'] for r in parse(lan,later)})==2
+    for changes in [dict(mode='5v5 Captain mode · by someone else'),dict(game='DOTA'),dict(status='cancelled'),
+                    dict(site='Other'),dict(title='Test Lobby'),dict(team_sizes=[1]),dict(mode='All Random Deathmatch'),
+                    dict(url=oq['url']+'?ref=test'),dict(url=prefix+'bad'),
                     dict(start_utc='2027-01-04T15:00:00'),dict(start_utc='2027-01-08T12:00:00Z')]:
         assert not parse(dict(oq,**changes))
     try:

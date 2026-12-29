@@ -1,6 +1,6 @@
 import { e, empty, searchKey, stamp, state, tag, tName } from './core.js';
 import { directoryRows, knownCatalog } from './catalogs.js';
-import { heroAliases } from './profiles.js';
+import { heroAliases, tournamentTeams } from './profiles.js';
 import { feedHref, feedRows } from './ticker.js';
 import { tournamentKey, tournamentRef, reportedEvents, reportedEvent, supplementaryEvents } from './tiers.js';
 import { qualifierForMap } from './event-page.js';
@@ -70,6 +70,11 @@ export function searchResults(query) {
         add(row.name, team ? 'Team' : row.team ? 'Player · ' + row.team : 'Player',
           (team ? '#proteam/' : '#proplayer/') + row.id, row.tag, row.id);
       }
+    }
+    for (const team of tournamentTeams(query)) {
+      add(team.name, 'Team · ' + team.league, team.href, team.tag, team.id);
+      for (const entry of team.editions) for (const p of entry.roster)
+        if (p.href) add(p.name, entry.name + ' · ' + entry.league, p.href, p.id);
     }
     for (const event of knownCatalog('tournaments')?.data.rows || []) {
       const ref = tournamentRef({leagueId:event.id, name:event.name});

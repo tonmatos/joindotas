@@ -18,7 +18,8 @@ import { recentMeetings, rosterMoves, knownLeague } from './team-history.js';
 import { resolveTeamMark } from './marks.js';
 import { crest, inPlay, matchStatus, matchTable, playBadge, scoreSwitch, seriesStatus, startCountdown } from './match-list.js';
 import { tierFor, tierCredit, tierLabel, knownTournament, supplementaryEvents } from './tiers.js';
-import { eventRoster, rosterBlock } from './rosters.js';
+import { eventRoster, rosterBlock, registeredRoster } from './rosters.js';
+import { teamProfileHref } from './entrants.js';
 
 import { knownCatalog } from './catalogs.js';
 import { eventDetails } from './league.js';
@@ -53,7 +54,7 @@ const teamLink = (id, tid) =>
 const imgUrl = (v) => v && (/^https?:/i.test(v) ? safeURL(v) : art(v.replace(/^(?:dist\/)?assets\//, '')));
 export function eventTeamMark(id, t) {
   if (!t) return { name: 'TBD', tag: 'TBD', src: '' };
-  const x = resolveTeamMark({ leagueId: id, id: t.id, name: t.name, tag: t.tag, logo: t.logo });
+  const x = resolveTeamMark({ leagueId: id, league:t.league, id: t.id, name: t.name, tag: t.tag, logo: t.logo });
   return { ...x, name: t.name || x.name, tag: t.tag || x.tag };
 }
 export function tournamentBanner(name, banner) {
@@ -181,11 +182,13 @@ export function coverageHead(item, related = true) {
 }
 export function teamTile(id, t, urlFor) {
   const mark = eventTeamMark(id, t);
-  if (!t.id && !urlFor) return '<div class="entry-team">' + crest(mark) + '<span>' + e(mark.name) + '</span></div>';
-  const url = urlFor ? urlFor(t) : teamLink(id, t.id);
-  const roster = !urlFor && eventRoster(id, t.id);
+  const url = urlFor ? urlFor(t) : id && t.id ? teamLink(id, t.id) : teamProfileHref({...t,leagueId:id});
+  if (!url) return '<div class="entry-team">' + crest(mark) + '<span>' + e(mark.name) + '</span></div>';
+  const roster = !urlFor && id && t.id && eventRoster(id, t.id);
   const detail = t.country || t.region || (!urlFor && t.qualification);
   const card = `<a class="entry-team" href="${e(url)}">${crest(mark)}<span><span>${e(mark.name)}</span>${detail ? '<small>' + e(detail) + '</small>' : ''}</span></a>`;
+  if (t.roster?.length)
+    return `<article class="roster-tile">${card}<details><summary>View roster <span>${t.roster.length}</span></summary>${registeredRoster(t.roster,true)}</details></article>`;
   return roster
     ? `<article class="roster-tile">${card}<details><summary>View lineup <span>${roster.starters.length}</span></summary>${rosterBlock(id, roster, true)}</details></article>`
     : card;
@@ -325,7 +328,7 @@ export function bracket(series, rounds, getTeam, getUrl, label = 'Play-off', sco
   }
   return `<div class="bracket-shell"><div class="grid-commands">${pending ? '' : scoreSwitch()}${jump}<button data-zoom="1" aria-label="Zoom in">${icon('zoomin')}</button><button data-zoom="-1" aria-label="Zoom out">${icon('zoomout')}</button><button data-bracket-fit aria-label="Fit bracket" aria-pressed="false" title="Fit bracket">${icon('fit')}</button>${document.fullscreenEnabled ? '<button data-bracket-full aria-label="Toggle full screen">' + icon('fullscreen') + '</button>' : ''}</div><div class="bracket-scroll" role="region" tabindex="0" aria-label="${e(label)} bracket"><div class="bracket-board" style="width:${width}px;height:${height}px;--card-width:${w}px;--card-height:${h}px"><svg aria-hidden="true" viewBox="0 0 ${width} ${height}">${lines.join('')}</svg>${labels.join('')}${cards.join('')}</div></div><div class="bracket-bottom"><button data-pan="-1" aria-label="Scroll bracket left">${icon('previous')}</button><button data-pan="1" aria-label="Scroll bracket right">${icon('next')}</button></div></div>`;
 }
-function groupTables(id, groups, teams, urlFor = (t) => teamLink(id, t), matches = []) {
+function groupTables(id, groups, teams, urlFor = (t) => teamLink(id, t), matches = [], league) {
   const phases = new Map();
   for (const group of groups) {
     if (!phases.has(group.phaseId)) phases.set(group.phaseId, []);
@@ -342,9 +345,10 @@ function groupTables(id, groups, teams, urlFor = (t) => teamLink(id, t), matches
           g.reportStageId && m.reportStageId === g.reportStageId);
         const live = fixtures.filter(inPlay);
         const rows = g.standings.map(r => {
-          const t = eventTeamMark(id, r.teamId ? teams.get(Number(r.teamId)) : {name:r.teamName});
+          const t = eventTeamMark(id, r.teamId ? teams.get(Number(r.teamId)) : {name:r.teamName,league});
           const label = crest(t) + e(t.name || t.tag);
-          const team = r.teamId ? `<a class="team-link" href="${e(urlFor(r.teamId))}" title="${e(t.name)}">${label}</a>` :
+          const href = r.teamId ? urlFor(r.teamId) : teamProfileHref({leagueId:id,league,name:r.teamName});
+          const team = href ? `<a class="team-link" href="${e(href)}" title="${e(t.name)}">${label}</a>` :
             `<span class="team-link">${label}</span>`;
           const played = [r.wins,r.draws,r.losses].every(Number.isInteger) ? r.wins+r.draws+r.losses : '–';
           const games = r.gameWins == null || r.gameLosses == null ? '–' : r.gameWins + '–' + r.gameLosses;
@@ -585,7 +589,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
         [...item.teams].sort((a, b) => a.name.localeCompare(b.name))
       );
     else if (key === 'groups' && groups.length) {
-      content = (item.groupFormat ? '<p class="stage-format">' + e(item.groupFormat) + '</p>' : '') + groupTables(id, groups, teams, undefined, matchRows);
+      content = (item.groupFormat ? '<p class="stage-format">' + e(item.groupFormat) + '</p>' : '') + groupTables(id, groups, teams, undefined, matchRows, item.title);
       for (const [title,pattern] of [['Seeding matches', /^Seeding match/i], ['Last chance qualifier', /^Last chance qualifier match/i]]) {
         const rows = matchRows.filter(r => pattern.test(r.stage));
         if (rows.length) content += '<h3 class="group-phase">' + title + '</h3>' + matchTable(rows, r => r.href);

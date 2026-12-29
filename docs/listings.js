@@ -241,7 +241,7 @@ function archivedTournament(c) {
     displayPrize:c.detail?.prizePool, active:c.list === 'live_upcoming'
   };
 }
-function eventRows(source) {
+export function eventRows(source) {
   if (source === '2022') return [...state.march.coverages.values()].map(archivedTournament);
   const calendar = state.feeds?.upcoming;
   const now = Date.now(), cutoff = now - 30*86400_000;
@@ -253,7 +253,8 @@ function eventRows(source) {
     return events.get(ref.href);
   }
   for (const row of knownCatalog('tournaments')?.data.rows || [])
-    if (row.endDate >= since && row.startDate) add(tournamentRef({leagueId:row.id,name:row.name})).alias = row.alias;
+    if (row.endDate >= since && row.startDate)
+      Object.assign(add(tournamentRef({leagueId:row.id,name:row.name})), {alias:row.alias,teams:row.teams});
   for (const d of [...listedLeagues(false), ...listedLeagues(true)])
     if (d.endDate >= since) add(tournamentRef({leagueId:d.id,name:d.name}));
   for (const x of Object.values(state.extras.events))
@@ -265,7 +266,9 @@ function eventRows(source) {
   for (const c of supplementaryEvents()) {
     if (c.endDate < since) continue;
     const ref = tournamentRef(c);
-    add({...c,...ref,tier:ref.tier || c.tier}).teams ||= c.teams;
+    const event = add({...c,...ref,tier:ref.tier || c.tier});
+    event.supplement = c;
+    if (!event.teams?.length) event.teams = c.teams;
   }
 
   const matches = new Set(feedRows());
@@ -289,10 +292,11 @@ function eventRows(source) {
     const lastPlayed = Math.max(0,...played.map(r => r.time));
     const live = c.matches.some(inPlay);
     const scheduled = c.matches.some(r => r.status === 'upcoming');
+    const pendingStart = c.supplement?.startTime ? c.supplement.startTime * 1000 > now : facts.startDate === today;
     const ended = isPastLeague(c.leagueId,today) || facts.endDate < today;
     if (facts.endDate && facts.endDate < since && !lastPlayed) continue;
     const active = ended ? 'recent' : live ? 'ongoing' : facts.startDate > today ? 'upcoming' :
-      facts.startOnly ? (scheduled || facts.startDate === today ? 'upcoming' : 'recent') :
+      facts.startOnly ? (scheduled || pendingStart ? 'upcoming' : 'recent') :
       facts.startDate || c.calendar || c.matches.some(r => r.status === 'listed') ? 'ongoing' :
       scheduled ? 'upcoming' : 'recent';
     const note = live && !ended ? 'In progress' : facts.ticket ? 'Valve league window' :
@@ -313,16 +317,18 @@ export function homeEvents() {
 export function coverageResults(source, events = eventRows(source)) {
   const f = coverageFilter;
   const term = tournamentKey(f.text) || searchKey(f.text);
-  const items = events.filter(
+  const matches = events.filter(
     (c) =>
-      matchesTier(c.tier) &&
       tournamentKey([c.name,c.alias,c.host,c.location,...(c.entrants || []).map(t => t.name)].filter(Boolean).join(' ')).includes(term) &&
       (!f.host || c.host === f.host)
   );
-  if (!items.length) return empty(f.text || f.host ? 'No tournaments match these filters.' : 'No tournaments are listed for this selection.');
+  if (!matches.length) return empty(f.text || f.host ? 'No tournaments match these filters.' : 'No tournaments are listed for this selection.');
+  const items = matches.filter(c => matchesTier(c.tier));
+  const hidden = matches.length - items.length;
+  const notice = hidden ? `<p class="tier-notice">${hidden} tournament${hidden === 1 ? '' : 's'} hidden by your tier filter. <button type="button" data-tier="0">Show all tiers</button></p>` : '';
   const sections = source === '2022' ? [[true,'Live & upcoming on 20 March 2022'],[false,'Past tournaments']] :
     [['ongoing','Ongoing tournaments'],['upcoming','Upcoming tournaments'],['recent','Recent tournaments']];
-  return sections.map(([active, title]) => {
+  return notice + sections.map(([active, title]) => {
       const rows = items.filter(c => (c.active || false) === active);
       if (!rows.length) return '';
       if (source !== '2022') rows.sort((a,b) => active === 'recent'

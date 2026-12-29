@@ -81,8 +81,8 @@ const sources = [
   ['Esports Schedule · Dota 2 tournament dates, tiers and entrants (adapted from Liquipedia)', 'https://esportsschedule.com/dota-2/tournaments/'],
   ['Liquipedia contributors · Adapted tournament data licensed under CC BY-SA 3.0', 'https://creativecommons.org/licenses/by-sa/3.0/'],
   ['ESL Pro Tour · Dota 2 schedule and qualifying windows', 'https://pro.eslgaming.com/tour/dota2/season26-27/'],
-  ['ePlayS · FACEIT regional qualifier registrations', 'https://eplays.pro/API/'],
-  ['Esports Pro Circuit · Official seasons, matches and results', 'https://epc-tournament.com/tournaments/'],
+  ['ePlayS · FACEIT and Challengermode tournament registrations', 'https://eplays.pro/API/'],
+  ['Esports Pro Circuit · Seasons, rosters, team logos and results', 'https://epc-tournament.com/tournaments/'],
   ['datdota · Additional league results on the publisher’s site', 'https://www.datdota.com/'],
   ['Valve · Regional player leaderboards', 'https://www.dota2.com/leaderboards'],
   ['Valve · Official Dota 2 announcements', 'https://store.steampowered.com/news/app/570'],
@@ -93,6 +93,7 @@ const sources = [
   ['Valve · The International photo archive', 'https://www.flickr.com/photos/dota2ti/'],
   ['OpenDota · Game data and spectator feed', 'https://docs.opendota.com/'],
   ['Liquipedia · Tournament ratings', 'https://liquipedia.net/dota2/Portal:Tournaments'],
+  ['BLAST · Dota 2 tournament calendar', 'https://blast.tv/dota/tournaments'],
   ['BLAST · SLAM IX teams and matches', 'https://blast.tv/dota/tournaments/blast-slam-ix'],
   ['Spectate Esports · Tier-one tournament calendar', 'https://spectateesports.live/calendar']
 ];
@@ -269,7 +270,7 @@ async function render({ navigate = false } = {}) {
         break;
       case 'proteam':
         if (!sameView) main.innerHTML = empty('Loading team profile…');
-        html = await currentTeamView(a);
+        html = await currentTeamView(a, b, c);
         break;
       case 'coverages':
         html = coveragesView(a);
@@ -625,6 +626,8 @@ async function refresh(reason) {
     ]);
     if (run !== refreshId) return;
     updateMatchLists();
+    if (parts()[0] === 'teams' && !parts()[1] && $('#directory-list'))
+      replaceCatalogLinks($('#directory-list'), directoryContent('teams'), $('#directory-search'));
     if ($('#home-events')) replaceCatalogLinks($('#home-events'), homeEvents(), null);
     if ($('#home-broadcasts')) replaceCatalogLinks($('#home-broadcasts'), broadcastChannels(), null);
     if ($('#archive-tournaments')) replaceCatalogLinks($('#archive-tournaments'), archiveTournaments(), null);
