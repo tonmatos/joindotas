@@ -291,7 +291,7 @@ export function indexMatchSeries(league) {
 }
 
 // A temporary report can use a sponsor name different from the Steam ticket.
-// Require an earlier shared map ID in this event; never turn it into a global alias.
+// Require an earlier shared map ID to infer a new alias; never make it global.
 function coversTemporaryMaps(series, rows, maps, reports) {
   const [first] = rows;
   if (!series.seriesId || series.reportSeries || series.disagreement || series.gameIds.length !== rows.length ||
@@ -314,8 +314,11 @@ function coversTemporaryMaps(series, rows, maps, reports) {
     }
   }
   const a = ids.get(teamKey(first.teamA)), b = ids.get(teamKey(first.teamB));
-  if ((!a && !b) || a === null || b === null) return false;
-  const pair = {...first,teamAId:a,teamBId:b};
+  // A report with the same ticket and both teams already identified needs
+  // no earlier meeting. Still verify every game and reject conflicting IDs.
+  if (a === null || b === null || (!a && !b && !first.leagueId) ||
+      a && first.teamAId && a !== first.teamAId || b && first.teamBId && b !== first.teamBId) return false;
+  const pair = {...first,teamAId:a ?? first.teamAId,teamBId:b ?? first.teamBId};
   if (!teamOrder(pair,series)) return false;
   return rows.every((row,i) => {
     const map = maps.get(series.gameIds[i]);
