@@ -692,6 +692,13 @@ def check_coverage(engine, base, channel):
     logos = {m.get('team'+side+'Logo') for m in sources.values() for side in ('A','B')}
     page.route('http**/*',lambda r:r.continue_() if r.request.url.startswith(base) or
                r.request.url in logos else r.abort())
+    # Capture the first paint too: the league index can replace map rows before
+    # an ordinary assertion gets to inspect them.
+    page.add_init_script("""window.resultFrames = [];
+        new MutationObserver(() => {
+            const ids = [...document.querySelectorAll('[data-pane=recent] .schedule-row')].map(r=>r.dataset.matchId);
+            if (ids.length && String(ids) !== String(resultFrames.at(-1))) resultFrames.push(ids);
+        }).observe(document,{childList:true,subtree:true});""")
     page.goto(base,wait_until='domcontentloaded')
     expect(page.locator('.ticker')).to_be_visible(timeout=30000)
     rows = page.locator('.ticker [data-pane=upcoming] .schedule-row')
@@ -725,6 +732,23 @@ def check_coverage(engine, base, channel):
     for width in (1440,1024,390,320):
         page.set_viewport_size({'width':width,'height':950})
         check_labels(page,'published home',width)
+    page.wait_for_function("() => !document.querySelector('#home-ticker[aria-busy=true]')")
+    results = page.evaluate("""async () => {
+        const {matchSets,feedRows} = await import('./ticker.js');
+        const recent = matchSets()[1];
+        const maps = feedRows(true).filter(r=>r.status==='finished' && [1,2].includes(r.seriesType));
+        const raw = new Set(maps.flatMap(r=>[r.id, 'od-'+r.matchId, 'valve-'+r.matchId]));
+        return {frames:resultFrames, leaked:resultFrames.flat().filter(id=>raw.has(id)),
+            rows:recent.map(r=>({id:r.id, games:r.gameIds || [r.matchId].filter(Boolean),
+                series:r.seriesId && r.leagueId ? r.leagueId+'/'+r.seriesId : null, report:r.reportSeries}))};
+    }""")
+    assert not results['leaked'], ('Individual maps in recent results',results['leaked'])
+    for frame in results['frames']:
+        assert len(frame)==len(set(frame)),('Duplicate result row',frame)
+    for key in ('id','series','report','games'):
+        ids = [v for r in results['rows'] for v in (r[key] if key=='games' else [r.get(key)]) if v]
+        assert len(ids)==len(set(ids)),('Duplicate result identity',key)
+    print(f"Results: {len(results['rows'])} distinct rows; {len(results['frames'])} home states checked.")
     assert not errors,errors
     print(f'Published home: {len(shown)} upcoming rows; {decoded}/{expected} organizer logo slots decoded; 4 widths.')
     browser.close()

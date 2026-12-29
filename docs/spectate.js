@@ -129,6 +129,7 @@ export async function reportedResults(refresh = false) {
     ({ ...await readRelay('/api/spectate/results'), saved:true }));
   const { data } = response;
   const asOf = issued(data, 'games');
+  let published;
   const matches = await Promise.all(data.games.map(async g => {
     const series = positiveId(g?.seriesId);
     const teamA = name(g?.radiantTeam), teamB = name(g?.direTeam);
@@ -148,6 +149,13 @@ export async function reportedResults(refresh = false) {
           if (matchId && started && started <= asOf + 60) time = started;
         }
       } catch { /* Keep the provider's game link when the Steam map ID is unpublished. */ }
+      // The hourly importer may already have verified this exact numbered map.
+      if (!matchId && !response.saved) {
+        published ||= readRelay('/api/spectate/results').catch(() => null);
+        const saved = (await published)?.data.games?.find(m => m.id === g.id &&
+          m.seriesId === g.seriesId && m.tournament === g.tournament && m.startTime === g.startTime);
+        matchId = positiveId(saved?.odMatchId);
+      }
     }
     return {
       id: 'report-' + g.id, matchId, reportSeries: series, seriesType:g.seriesType, time, teamA, teamB,

@@ -1,4 +1,4 @@
-import { data as bundledData, sameTeam, teamKey, teamOrder, validSeriesScore } from './core.js';
+import { data as bundledData, confirmedPair, sameTeam, teamKey, teamOrder, validSeriesScore } from './core.js';
 import { dota, read, readRelay, savedObservation, saveObservation } from './providers.js';
 import { knownCatalog, organizer } from './catalogs.js';
 import { knownTournament, sameTournament } from './tiers.js';
@@ -401,32 +401,56 @@ function organizerScores(league, series, event, now) {
 
 // A results feed can be ahead of the published draw. Group by a provider's
 // series ID, never by a pair of names or the number of kills on a map.
-function completedSeries(games) {
+export function resultKey(game) {
+  if (positive(game.seriesId) && positive(game.leagueId)) return 'maps-' + game.leagueId + '-' + game.seriesId;
+  return positive(game.reportSeries) ? 'reported-' + game.reportSeries : '';
+}
+function completedSeries(games, singles) {
   const groups = new Map();
   for (const game of games) {
-    const key = positive(game.seriesId) || (positive(game.reportSeries) && 'report-' + game.reportSeries);
-    if (!key || !positive(game.matchId) || additionalLobbyRecords.has(game.matchId)) continue;
+    if (additionalLobbyRecords.has(game.matchId) || !singles && !positive(game.matchId)) continue;
+    const key = resultKey(game);
+    if (!key) {
+      if (singles && ![1,2].includes(game.seriesType)) singles.push(game);
+      continue;
+    }
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(game);
   }
   const results = [];
-  for (const rows of groups.values()) {
+  for (const [id,rows] of groups) {
     rows.sort((a,b) => a.time - b.time || a.matchId - b.matchId);
     const first = rows[0];
     const length = first.seriesType === 1 ? 3 : first.seriesType === 2 ? 5 : null;
+    if (!length && rows.length === 1 && singles) singles.push(first);
     if (!length || rows.length < Math.ceil(length / 2) || rows.length > length) continue;
     let a = 0, b = 0;
     for (const row of rows) {
       const order = teamOrder(first, row);
-      if (!order || row.seriesType !== first.seriesType || !['A','B'].includes(row.winner) ||
+      if (!order || row.leagueId !== first.leagueId || !row.leagueId && row.league !== first.league ||
+          row.seriesType !== first.seriesType || !['A','B'].includes(row.winner) ||
           row.disputedWinner || row.disagreement || terminal(a,b,length)) break;
       if ((row.winner === 'A') === (order === 1)) a++;
       else b++;
     }
     if (a + b !== rows.length || !terminal(a,b,length)) continue;
-    results.push({ first, rows, a, b, bestOf:length });
+    results.push({ id, first, rows, a, b, bestOf:length });
   }
   return results;
+}
+
+// A map in a still-unresolved Bo3/Bo5 isn't a standalone match result.
+export function matchResults(games) {
+  const results = [];
+  for (const {id,first,rows,a,b,bestOf} of completedSeries(games,results)) {
+    const {league,leagueId,seriesId,teamA,teamB,teamAId,teamBId,time,stage,provider,url} = first;
+    results.push({id,league,leagueId,seriesId,teamA,teamB,teamAId,teamBId,time,stage,provider,url,
+      reportSeries:rows.find(r => r.reportSeries)?.reportSeries,
+      gameIds:rows.map(r => r.matchId).filter(Boolean), players:rows.flatMap(r => r.players || []),
+      scoreType:'series',scoreA:a,scoreB:b,bestOf,format:'Bo'+bestOf,status:'finished',
+      observedAt:Math.max(...rows.map(r => r.observedAt || 0)),savedAsOf:rows.find(r => r.savedAsOf)?.savedAsOf});
+  }
+  return results.filter(confirmedPair);
 }
 
 // Keep the published bracket intact so each refresh starts with the provider's own counters.
@@ -576,7 +600,8 @@ export function reconcileSeriesGames(league, games, live = [], event = knownCata
   // Valve preallocates every possible pairing for Swiss stages. A pair of
   // team IDs alone does not mean the draw has assigned them a match.
   return { ...league, series:series.filter(s => !(s.status === 'upcoming' && (s.swiss || s.roundLabel === 'Swiss') &&
-    !s.scheduledTime && !s.seriesId && !s.gameIds.length) && !(s.scoreType === 'game result' && byMap.has(s.gameIds[0]))) };
+    !s.scheduledTime && !s.seriesId && !s.gameIds.length) && !(s.scoreType === 'game result' &&
+    (byMap.has(s.gameIds[0]) || s.seriesId && [1,2].includes(s.seriesType)))) };
 }
 
 export function normalizeLeague(data, id, asOf, fixtures = []) {

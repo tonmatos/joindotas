@@ -1,5 +1,5 @@
-import { recentMeetings, rosterMoves, editionCutoff, listedLeagues } from './team-history.js';
-import { state, e, art, heroPic, teamMark, tName, tag, sect, crumb, empty, stamp, indexHeroes, searchKey, external } from './core.js';
+import { recentMeetings, rosterMoves, editionCutoff, listedLeagues, knownLeague, leagueRow } from './team-history.js';
+import { state, e, art, heroPic, teamMark, tName, tag, sect, crumb, empty, stamp, indexHeroes, searchKey, external, teamOrder } from './core.js';
 import { seriesList, teamCards, roster, countryRole } from './coverage.js';
 import { eventRoster, rosterBlock, rosterList, playerImage, registeredRoster } from './rosters.js';
 import { teamTile, eventExtra, eventDates } from './event-page.js';
@@ -11,6 +11,7 @@ import { dota, positiveId, read } from './providers.js';
 import { resolveTeamMark } from './marks.js';
 import { crest, meetingLink, pager, scoreSwitch, matchTable } from './match-list.js';
 import { resultMaps } from './feeds.js';
+import { feedHref, feedRows } from './ticker.js';
 
 export const directoryFilters = {
   heroes: { text: '', category: '' },
@@ -393,25 +394,35 @@ export async function currentTeamView(value, scope, name) {
   const memberList = list => '<div class="list-links team-directory">' + list.map(p =>
     '<a href="#proplayer/' + p.id + '">' + playerImage(p, true, 'directory-photo') + '<strong>' + e(p.name) +
     '</strong></a>').join('') + '</div>';
-  const maps = new Map();
+  const matches = new Map(), maps = new Map();
+  // The team endpoint lists individual games without their series IDs.
+  // Don't put a map from a pending or already covered series back in results.
+  const covered = new Set(resultMaps(state.feeds).map(r => r.matchId));
+  for (const m of feedRows()) {
+    for (const game of m.gameIds || []) covered.add(game);
+    if (m.status !== 'finished') continue;
+    const side = m.teamAId === id ? m.teamA : m.teamBId === id ? m.teamB : '';
+    if (side && team && searchKey(side) === searchKey(team.name)) matches.set(feedHref(m),m);
+  }
   for (const m of Array.isArray(results?.data) ? results.data.slice(0,20) : []) {
     const matchId = positiveId(m.match_id), time = positiveId(m.start_time);
-    if (!matchId || !time || time > Date.now()/1000) continue;
+    if (!matchId || covered.has(matchId) || !time || time > Date.now()/1000) continue;
     const known = typeof m.radiant === 'boolean' && typeof m.radiant_win === 'boolean';
-    maps.set(matchId, { matchId, time, leagueId:positiveId(m.leagueid), league:m.league_name,
+    const map = { matchId, time, status:'finished', leagueId:positiveId(m.leagueid), league:m.league_name,
       teamAId:id, teamA:team?.name || 'Team ' + id, teamALogo:team?.logo,
       teamBId:positiveId(m.opposing_team_id), teamB:m.opposing_team_name || 'Opponent unavailable', teamBLogo:m.opposing_team_logo,
-      winner:known ? (m.radiant === m.radiant_win ? 'A' : 'B') : null });
+      winner:known ? (m.radiant === m.radiant_win ? 'A' : 'B') : null };
+    // An older ticket can still identify a series without a verified final score.
+    const league = knownLeague(map.leagueId);
+    const series = league?.series.find(s => s.status === 'recorded' && s.gameIds?.length > 1 && s.gameIds.includes(matchId));
+    const row = series && leagueRow(league,series);
+    const name = row && (row.teamAId === id ? row.teamA : row.teamBId === id && row.teamB);
+    if (name && teamOrder(row,map) && (name === 'Team ' + id || searchKey(name) === searchKey(map.teamA)))
+      matches.set(row.href,{...map,matchId:null,winner:null,status:'recorded',stage:row.stage,time:row.time || time});
+    else maps.set(feedHref(map),map);
   }
-  // Recent results can precede the team endpoint, or outlive a provider outage.
-  for (const m of resultMaps(state.feeds)) {
-    const side = m.teamAId === id ? m.teamA : m.teamBId === id ? m.teamB : '';
-    if (side && team && searchKey(side) === searchKey(team.name)) maps.set(m.matchId,m);
-  }
-  const history = [...maps.values()].sort((a,b) => b.time - a.time).slice(0,20).map(m => {
-    const href = '#game/' + m.matchId + (m.leagueId ? '/' + m.leagueId : '');
-    return '<li>' + meetingLink({ ...m, href },id) + '</li>';
-  }).join('');
+  const history = rows => '<ul class="meeting-list">' + [...rows].sort((a,b) => b[1].time - a[1].time).slice(0,20)
+    .map(([href,m]) => '<li>' + meetingLink({ ...m, href },id) + '</li>').join('') + '</ul>';
   return crumb([['Teams','#teams'],[team?.name || 'Team profile']]) +
     '<h1 class="team-title">' + (team ? crest(resolveTeamMark(team), 'mark', true) : '') +
     e(team?.name || 'Team profile') + '</h1>' +
@@ -419,8 +430,9 @@ export async function currentTeamView(value, scope, name) {
     sect(roster.length ? 'Tournament roster' : 'Players') +
     (shown.length ? memberList(shown) : empty('No player associations available.')) +
     (otherMembers.length ? '<details><summary>Other players</summary>' + memberList(otherMembers) + '</details>' : '') +
-    (history ? '<div class="section-title"><h2>Recent maps</h2>' + scoreSwitch() + '</div><ul class="meeting-list">' + history + '</ul>' :
-      sect('Recent maps') + empty(results ? 'No recent matches.' : 'Team match history is currently unavailable.'));
+    (matches.size || maps.size ? '<div class="section-title"><h2>Recent matches</h2>' + scoreSwitch() + '</div>' : sect('Recent matches')) +
+    (matches.size ? history(matches) : empty(results || maps.size ? 'No confirmed recent matches.' : 'Team match history is currently unavailable.')) +
+    (maps.size ? '<details><summary>Individual maps</summary>' + history(maps) + '</details>' : '');
 }
 export function heroView(id) {
   const h = state.hero.get(Number(id));
