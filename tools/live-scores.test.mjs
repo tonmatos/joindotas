@@ -553,7 +553,26 @@ test('a temporary result can recover only the matching published game when the s
   assert.deepEqual(results.matches.map(m => m.matchId),[89001,null]);
 });
 
-test('temporary maps need a shared ticket witness, team identities and all map times and winners to fold into a series', t => {
+test('same-ticket temporary maps matching both teams, starts and winners do not duplicate a result before indexing', t => {
+  const prior = state.feeds;
+  t.after(() => { state.feeds = prior; });
+  const group = matches => ({matches,state:'current',asOf:now});
+  const maps = [1,2].map((matchId,i) => ({league:'Winter Cup',leagueId:82006,matchId,seriesId:401,seriesType:1,
+    time:now-7200+i*3600,teamA:'North',teamB:'South',status:'finished',winner:'A'}));
+  const temporary = maps.map(({seriesId,...map},i) => ({...map,id:'report-_ps-606-'+(i+1),reportSeries:606,
+    matchId:null,teamA:'South',teamB:'North',winner:'B'}));
+  const results = rows => {
+    state.feeds = {recent:group(maps),reports:group(rows)};
+    return feedRows().filter(r => r.seriesId === 401 || r.reportSeries === 606).map(r => r.id).sort();
+  };
+  assert.deepEqual(results(temporary),['maps-82006-401']);
+  for (const change of [{leagueId:82007},{teamB:'East'},{winner:'A'},{leagueId:null}]) {
+    assert.deepEqual(results(temporary.map(row => ({...row,...change}))),['maps-82006-401','reported-606']);
+  }
+  assert.equal(results([temporary[0],{...temporary[1],time:now-2000}]).length,2);
+});
+
+test('temporary maps with a new alias need a shared ticket witness, team identities and all map times and winners to fold into a series', t => {
   const prior = state.feeds, leagueId = 19944, league = 'EPL Masters 2026';
   t.after(() => {
     state.feeds = prior;
