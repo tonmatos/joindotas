@@ -2,7 +2,7 @@ import { e, empty, searchKey, stamp, state, tag, tName } from './core.js';
 import { directoryRows, knownCatalog } from './catalogs.js';
 import { heroAliases } from './profiles.js';
 import { feedHref, feedRows } from './ticker.js';
-import { tournamentRef } from './tiers.js';
+import { tournamentKey, tournamentRef, reportedEvents, reportedEvent, supplementaryEvents } from './tiers.js';
 import { qualifierForMap } from './event-page.js';
 import { seriesForMap } from './team-history.js';
 import { routes } from './routes.js';
@@ -27,15 +27,17 @@ const shortcuts = [
 export function searchResults(query) {
   const term = searchKey(query);
   const found = new Map();
-  function add(name, detail, href, ...aliases) {
+  const add = result.bind(null,searchKey,term);
+  const addEvent = result.bind(null,tournamentKey,tournamentKey(query) || term);
+  function result(normalize, term, name, detail, href, ...aliases) {
     if (!name) return;
     let rank = 0;
     if (term) {
-      const keys = [name, ...aliases.filter(Boolean)].map(searchKey);
+      const keys = [name, ...aliases.filter(Boolean)].map(normalize);
       if (keys.includes(term)) rank = 0;
       else if (keys.some(key => key.startsWith(term))) rank = 1;
       else if (keys.some(key => key.includes(term))) rank = 2;
-      else if (searchKey(detail).includes(term)) rank = 3;
+      else if (normalize(detail).includes(term)) rank = 3;
       else return;
     }
     if (!found.has(href) || rank < found.get(href).rank) found.set(href, { name, detail, href, rank });
@@ -71,15 +73,19 @@ export function searchResults(query) {
     }
     for (const event of knownCatalog('tournaments')?.data.rows || []) {
       const ref = tournamentRef({leagueId:event.id, name:event.name});
-      add(ref.name, event.host ? 'Tournament · ' + event.host : 'Tournament', ref.href, event.name, event.id);
+      addEvent(ref.name, event.host ? 'Tournament · ' + event.host : 'Tournament', ref.href, event.name, event.alias, event.id);
     }
     for (const event of state.feeds?.upcoming?.events || []) {
       const ref = tournamentRef(event);
-      add(ref.name, 'Scheduled tournament', ref.href, event.name);
+      addEvent(ref.name, 'Scheduled tournament', ref.href, event.name);
+    }
+    for (const event of [...reportedEvents(), ...supplementaryEvents()]) {
+      const ref = tournamentRef(event);
+      addEvent(ref.name, 'Tournament', ref.href, event.name, ...(event.teams || []));
     }
     for (const row of feedRows(numeric)) {
-      const ref = tournamentRef(row);
-      add(ref.name, 'Coverage', ref.href, row.league, row.leagueId);
+      const ref = !row.leagueId && row.reportSeries && reportedEvent(null,row.league) || tournamentRef(row);
+      addEvent(ref.name, 'Coverage', ref.href, row.league, row.leagueId);
       if (!(row.matchId === id && found.has('#game/' + id)))
         match(row.teamA, row.teamB, ref.name, ref.name || row.league, feedHref(row), row.matchId);
       for (const side of ['A', 'B']) {

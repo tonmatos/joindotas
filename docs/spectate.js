@@ -1,6 +1,6 @@
 import { now, positiveId, read, readRelay, spectate } from './providers.js';
 import { confirmedPair, teamKey, teamOrder, validSeriesScore } from './core.js';
-import { knownTournament, reportedEvent, tournamentRef } from './tiers.js';
+import { knownTournament, reportedEvent, reportedEvents, tournamentRef } from './tiers.js';
 
 const source = 'Spectate Esports';
 const tournaments = spectate + 'tournaments?mode=';
@@ -26,6 +26,36 @@ function currentStage(stage) {
 export function tournamentReport(id, name) {
   const report = reportedEvent(id,name);
   return report && {...report, stages:report.stages.map(currentStage)};
+}
+
+// The draw can name both opponents while the calendar still says TBD vs TBD.
+export function scheduledSeries(calendar, events = reportedEvents()) {
+  const rows = new Map();
+  for (const row of calendar?.matches || []) {
+    const id = row.reportSeries || Number(/^schedule-(\d+)$/.exec(row.id)?.[1]) || row.id;
+    if (!rows.has(id) || !confirmedPair(rows.get(id)) && confirmedPair(row)) rows.set(id,row);
+  }
+  const at = now();
+  for (const event of events) for (const stage of event.stages.map(currentStage)) {
+    if (!(stage.checked >= at - 7200 && stage.checked <= at + 60)) continue;
+    for (const group of [...stage.rounds, {label:stage.name, matches:stage.fixtures || []}]) {
+      for (const match of group.matches) {
+        const old = rows.get(match.id);
+        if (old && ((old.observedAt || calendar?.asOf) >= stage.checked ||
+            old.leagueId && event.leagueId && old.leagueId !== event.leagueId)) continue;
+        if (old && (['ongoing','finished'].includes(match.status) || match.time && match.time <= at)) {
+          rows.delete(match.id);
+          continue;
+        }
+        const [teamA,teamB] = match.teamIds;
+        if (match.status !== 'upcoming' || !(match.time > at) || !confirmedPair({teamA,teamB})) continue;
+        rows.set(match.id, {id:'schedule-' + match.id, reportSeries:match.id, league:event.name, url:seriesURL(match.id),
+          ...old, leagueId:old?.leagueId || event.leagueId, observedAt:stage.checked, status:'upcoming', time:match.time, teamA, teamB,
+          stage:group.label, format:match.bestOf ? 'Bo' + match.bestOf : old?.format || ''});
+      }
+    }
+  }
+  return [...rows.values()];
 }
 
 export function readStage(stage, detail) {
@@ -106,6 +136,7 @@ export async function reportedResults(refresh = false) {
     let matchId = g._tempId ? null : positiveId(g.id);
     const temp = /^_ps-(\d+)-(\d+)$/.exec(g.id);
     if (!matchId && (!temp || Number(temp[1]) !== series)) return null;
+    if (!matchId && response.saved) matchId = positiveId(g.odMatchId);
     let time = g.startTime;
     if (!matchId) {
       try {

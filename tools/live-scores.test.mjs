@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { leagueGroups, normalizeLeague, reconcileSeriesGames } from '../docs/league.js';
-import { reportedLive } from '../docs/spectate.js';
-import { resultMaps } from '../docs/feeds.js';
+import { reportedLive, scheduledSeries } from '../docs/spectate.js';
+import { catalog } from '../docs/catalogs.js';
+import { loadFeeds, resultMaps } from '../docs/feeds.js';
 import { loadTiers, tournamentRef } from '../docs/tiers.js';
 import { countdown, searchKey, state } from '../docs/core.js';
 import { inPlayScore, matchStatus, meetingLink, relatedMatches, startCountdown } from '../docs/match-list.js';
-import { read } from '../docs/providers.js';
+import { read, recheckPublication } from '../docs/providers.js';
 import { isPastLeague, leagueRow, rememberLeague } from '../docs/team-history.js';
-import { feedRows, fixtureView, indexMatchSeries, upcomingRows } from '../docs/ticker.js';
+import { feedHref, feedRows, fixtureView, indexMatchSeries, matchWidget, upcomingRows } from '../docs/ticker.js';
 
 const json = async name => JSON.parse(await readFile(new URL('../docs/data/' + name + '.json', import.meta.url)));
 const raw = await json('published/league-20208');
@@ -426,4 +428,125 @@ test('manual refresh rechecks a successful response but shares in-flight reads a
   await assert.rejects(read(url,60,'json',true), /HTTP 429/);
   await assert.rejects(read(url,60,'json',true), /HTTP 429/);
   assert.equal(fetch.mock.callCount(),2);
+});
+
+test('newer public draws fill calendar slots and missing fixtures without inventing a pairing or replacing newer starts', () => {
+  const time = now + 3600, match = {id:1847940, time, status:'upcoming', teamIds:['Team Yandex','1w Team'], bestOf:3};
+  const slot = {id:'schedule-1847940', reportSeries:1847940, time:time+1800, teamA:'TBD', teamB:'TBD', leagueNodeId:34};
+  const stage = {name:'Playoffs', checked:now-10, rounds:[{label:'Semifinal', matches:[match]}],
+    fixtures:[{...match,id:121}, {...match,id:122,teamIds:['TBD','Red']}, {...match,id:123,time:now-1},
+      {...match,id:124,status:'finished'}]};
+  const event = {name:'DreamLeague Season 30', leagueId:20635, stages:[stage]};
+  const list = asOf => scheduledSeries({asOf,matches:[slot]},[event]);
+  assert.deepEqual(list(now-900).map(r => [r.reportSeries,r.time,r.teamA,r.teamB,r.leagueNodeId]),
+    [[1847940,time,'Team Yandex','1w Team',34],[121,time,'Team Yandex','1w Team',undefined]]);
+  assert.equal(list(now)[0],slot);
+  assert.equal(slot.teamA,'TBD');
+  for (const update of [{status:'ongoing'},{status:'finished'},{time:now-10}]) {
+    stage.rounds[0].matches = [{...match,...update}];
+    assert.deepEqual(list(now-900).map(r => r.reportSeries),[121]);
+    assert.equal(list(now)[0],slot);
+    assert.equal(scheduledSeries({asOf:now-900,matches:[{...slot,leagueId:44}]},[event])[0].leagueId,44);
+  }
+  stage.rounds[0].matches = [match];
+  stage.checked = now-7201;
+  assert.deepEqual(list(now-10000),[slot]);
+});
+
+test('an empty calendar falls back to the publication; a registered first lobby survives registry outages and expires by heartbeat', async t => {
+  const prior = state.feeds, nav = Object.getOwnPropertyDescriptor(globalThis,'navigator');
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{onLine:true}});
+  t.after(() => {
+    state.feeds = prior;
+    if (nav) Object.defineProperty(globalThis,'navigator',nav); else delete globalThis.navigator;
+  });
+  const stamp = at => new Date(at*1000).toISOString().replace(/[-:]/g,'').replace('.000Z','Z');
+  const calendar = ['BEGIN:VCALENDAR','BEGIN:VEVENT','UID:spectate-match-12345@spectateesports.live',
+    'DTSTAMP:'+stamp(now-30),'DTSTART:'+stamp(now+600),'SUMMARY:Blue vs Red - Cup','DESCRIPTION:Tournament: Cup',
+    'END:VEVENT','END:VCALENDAR'].join('\n');
+  const routes = {}, files = {};
+  function publish(route, file, data) {
+    files[file] = JSON.stringify(data);
+    routes[route] = {file, asOf:now, sha256:createHash('sha256').update(files[file]).digest('hex')};
+  }
+  publish('/api/catalog/tournaments','tournaments.json',{rows:[{id:9999,name:'Cup'}]});
+  publish('/api/spectate/calendar','calendar.json',{calendar});
+  const game = {league_id:'9999', match_id:1331, team_name_radiant:'Blue', team_name_dire:'Red', last_update_time:now-240};
+  t.mock.method(globalThis,'fetch',async url => {
+    const file = new URL(url).pathname.split('/').pop();
+    if (file === 'index.json') return Response.json({routes});
+    if (files[file]) return new Response(files[file]);
+    if (file === 'live') return Response.json([null,game,{...game,match_id:1332,league_id:90000}]);
+    if (url.endsWith('mode=calendar-all')) return new Response('BEGIN:VCALENDAR\nEND:VCALENDAR');
+    return new Response('',{status:503});
+  });
+  await catalog('tournaments');
+  state.feeds = await loadFeeds({}, () => {}, true);
+  const {upcoming, live, lobbies} = state.feeds;
+  assert.deepEqual([upcoming.state,upcoming.asOf,upcoming.matches[0]?.reportSeries],['snapshot',now-30,12345]);
+  assert.deepEqual(live.matches.map(r => [r.matchId,r.leagueId,r.league]),[[1331,9999,'Cup']]);
+  assert.equal(lobbies.matches.length,2);
+  assert.ok(feedRows().some(r => r.matchId === 1332));
+  t.mock.method(Date,'now',() => (now+61)*1000);
+  assert.ok(!feedRows().some(r => [1331,1332].includes(r.matchId)));
+});
+
+test('temporary maps need a shared ticket witness, team identities and all map times and winners to fold into a series', t => {
+  const prior = state.feeds, leagueId = 19944, league = 'EPL Masters 2026';
+  t.after(() => {
+    state.feeds = prior;
+    indexMatchSeries({id:leagueId,name:league,state:'current',asOf:now,teams:[],series:[]});
+  });
+  const group = matches => ({matches,state:'current',asOf:now});
+  const maps = [1,2,3].map((matchId,i) => ({league,leagueId,matchId,seriesId:1183111,time:now-12000+i*4000,
+    teamA:'Natus Vincere',teamAId:36,teamB:'Pipsqueak + 4',teamBId:10150633,status:'finished',winner:'A'}));
+  const witness = {...maps[0],matchId:10,seriesId:22,time:now-86400,teamA:'Yellow Submarine',teamAId:2576071};
+  const report = {matchId:10,time:witness.time,league:'EPL Masters S4',teamA:'Yellow Submarine',teamB:'LEGION',
+    status:'finished',reportSeries:1876615,winner:'A'};
+  const temporary = maps.map((m,i) => ({...report,id:'report-_ps-1876616-'+(i+1),reportSeries:1876616,
+    matchId:null,time:m.time+70,teamA:m.teamA}));
+  indexMatchSeries({id:leagueId,name:league,state:'current',asOf:now,
+    teams:[{id:36,name:'Natus Vincere'},{id:10150633,name:'Pipsqueak + 4'}],series:[
+      {id:456,teamA:36,teamB:10150633,status:'finished',scoreType:'series',scoreA:3,scoreB:0,
+        seriesId:1183111,startTime:maps[0].time,gameIds:[1,2,3]}]});
+  const displayed = (evidence, change={}) => {
+    state.feeds = {recent:group([...maps,witness]),reports:group([...evidence,...temporary.slice(0,2),{...temporary[2],...change}])};
+    return feedRows().filter(r => r.reportSeries === 1876616).length;
+  };
+  assert.equal(displayed([report]),0);
+  assert.equal(feedRows(true).filter(r => r.reportSeries === 1876616).length,3);
+  for (const wrong of [[],[{...report,matchId:11}],[{...report,leagueId:77}],[{...report,league:'Other'}]])
+    assert.equal(displayed(wrong),3);
+  for (const change of [{winner:'B'},{teamB:'Unknown opponent'},{time:now-2000},{leagueId:77}])
+    assert.equal(displayed([report],change),3);
+});
+
+test('organizer starts join the ticker once, open locally and keep their link after completion without spoiling the score', async t => {
+  const { feeds,extras,tour,scores }=state;
+  const media = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({matches:false});
+  t.after(() => {
+    Object.assign(state,{feeds,extras,tour,scores});
+    if (media) globalThis.matchMedia = media; else delete globalThis.matchMedia;
+    recheckPublication();
+  });
+  Object.assign(state,{feeds:{upcoming:{matches:[]}},extras:{events:{}},tour:{leagueId:10749},scores:false});
+  const league = 'Esports Pro Circuit Season 2', href = 'https://epc-tournament.com/tournaments/season-2?tab=matches&match=';
+  const next = {league,id:'abc',href:href+'abc',teamA:'Sun',teamB:'Moon',format:'Bo3',time:now+600,status:'upcoming',observedAt:now};
+  const past = {...next,id:'xyz',href:href+'xyz',time:now-600,status:'finished',scoreType:'series',scoreA:2,scoreB:1};
+  const body = JSON.stringify({rows:[{name:league,matches:[next,past]}]});
+  const entry = {file:'events.json',asOf:now,sha256:createHash('sha256').update(body).digest('hex')};
+  recheckPublication();
+  t.mock.method(globalThis,'fetch',async url => url.endsWith('/index.json') ?
+    Response.json({routes:{'/api/catalog/events':entry}}) : new Response(body));
+  await catalog('events');
+  assert.deepEqual(feedRows().filter(r => r.league===league).map(feedHref),['#fixture/abc']);
+  assert.match(matchWidget(), /href="#fixture\/abc"/);
+  assert.match(fixtureView('abc'),/Sun vs. Moon[\s\S]*Organizer match/);
+  assert.match(fixtureView('xyz'),/>Show result</);
+  assert.doesNotMatch(fixtureView('xyz'),/>2 : 1</);
+  state.scores = true;
+  assert.match(fixtureView('xyz'),/>2 : 1</);
+  state.feeds.upcoming.matches = [{...next,id:'schedule-556'}];
+  assert.deepEqual(upcomingRows().filter(r=>r.league===league).map(r=>r.id),['schedule-556']);
 });

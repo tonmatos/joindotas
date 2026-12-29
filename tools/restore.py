@@ -41,7 +41,7 @@ def main():
 
     def restore(route_entry):
         route,entry=route_entry
-        if not re.fullmatch(r'/api/(?:catalog/(?:heroes|news|teams|players|tournaments|draws)|organizer/(?:esl|blast)|spectate/(?:calendar|results)|ranking/(?:europe|americas|se_asia|china)|recent-leagues|valve-results|opendota-game/\d{1,16}|league/\d{1,10}|valve-game/\d{1,10}/\d{1,16})',route):raise ValueError('Unexpected route')
+        if not re.fullmatch(r'/api/(?:catalog/(?:heroes|news|teams|players|tournaments|draws|events)|organizer/(?:esl|blast)|spectate/(?:calendar|results)|ranking/(?:europe|americas|se_asia|china)|recent-leagues|valve-results|opendota-game/\d{1,16}|league/\d{1,10}|valve-game/\d{1,10}/\d{1,16})',route):raise ValueError('Unexpected route')
         name=entry['file'];at=entry['asOf'];digest=entry['sha256']
         if not re.fullmatch(r'[a-z0-9_-]+\.json',name) or not 0<at<=NOW+60 or not re.fullmatch(r'[a-f0-9]{64}',digest):raise ValueError('Invalid record metadata')
         local=old['routes'].get(route,{})
@@ -58,7 +58,7 @@ def main():
     OUT.mkdir(exist_ok=True)
     with ThreadPoolExecutor(max_workers=4) as pool:old['routes'].update(dict(pool.map(restore,prior['routes'].items())))
     for key,until in prior.get('retry',{}).items():
-        if key in ('valve','opendota','api.steampowered.com','blast.tv','pro.eslgaming.com','spectateesports.live') and type(until) is int:old['retry'][key]=max(old['retry'].get(key,0),until)
+        if key in ('valve','opendota','api.steampowered.com','blast.tv','pro.eslgaming.com','spectateesports.live','esportsschedule.com','epc-tournament.com') and type(until) is int:old['retry'][key]=max(old['retry'].get(key,0),until)
     save(OUT/'index.json',old)
     boards=load(DATA/'rankings.json',{})
     for key,board in json.loads(download('rankings.json')).items():

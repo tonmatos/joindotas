@@ -15,7 +15,7 @@ import { recentMeetings, editionCutoff, isPastLeague, listedLeagues, knownLeague
 import { mainEventLink, eventDates, eventExtra, eventLayout, coverageHead, tournamentInfo, tournamentBanner, tournamentCard, stageProgress, participantGrid, teamPreview, eventEntrants, prizeSummary } from './event-page.js';
 import { knownCatalog } from './catalogs.js';
 import { marchArtwork } from './public-media.js';
-import { tierFor, tierControl, tierLabel, matchesTier, tournamentRef, reportedEvents, calendarMatches } from './tiers.js';
+import { tierFor, tierControl, tierLabel, matchesTier, tournamentKey, tournamentRef, reportedEvents, calendarMatches, supplementaryEvents } from './tiers.js';
 import { rosterList, playerCard } from './rosters.js';
 import { draftSide } from './coverage.js';
 import { renderApiGame } from './other-events.js';
@@ -253,19 +253,24 @@ function eventRows(source) {
     return events.get(ref.href);
   }
   for (const row of knownCatalog('tournaments')?.data.rows || [])
-    if (row.endDate >= since && row.startDate) add(tournamentRef({leagueId:row.id,name:row.name}));
+    if (row.endDate >= since && row.startDate) add(tournamentRef({leagueId:row.id,name:row.name})).alias = row.alias;
   for (const d of [...listedLeagues(false), ...listedLeagues(true)])
     if (d.endDate >= since) add(tournamentRef({leagueId:d.id,name:d.name}));
   for (const x of Object.values(state.extras.events))
     if (x.facts.endDate >= since) add(tournamentRef({leagueId:x.leagueId,name:x.title}));
   for (const row of reportedEvents())
-    if (row.endDate >= today || row.stages.length && row.endDate >= since) add(tournamentRef(row)).report = row;
+    if (row.endDate >= since) add(tournamentRef(row)).report = row;
   for (const c of calendar?.events || [])
     if (c.endDate >= today) add(tournamentRef(c)).calendar = c;
+  for (const c of supplementaryEvents()) {
+    if (c.endDate < since) continue;
+    const ref = tournamentRef(c);
+    add({...c,...ref,tier:ref.tier || c.tier}).teams ||= c.teams;
+  }
 
   const matches = new Set(feedRows());
-  for (const c of events.values()) if (!c.leagueId && c.calendar) {
-    c.matches = calendarMatches(c.calendar,[...matches]);
+  for (const c of events.values()) if (!c.leagueId && (c.report || c.calendar)) {
+    c.matches = calendarMatches(c.report || c.calendar,[...matches]);
     for (const row of c.matches) matches.delete(row);
   }
   for (const r of matches) {
@@ -292,7 +297,7 @@ function eventRows(source) {
     const note = live && !ended ? 'In progress' : facts.ticket ? 'Valve league window' :
       c.calendar && calendar.state === 'snapshot' ? 'Last schedule update · ' + stamp(calendar.asOf) :
       !facts.endDate && lastPlayed ? 'Recorded game · ' + stamp(lastPlayed) : '';
-    const entrants = eventEntrants(c.leagueId, d?.teams?.length ? d.teams : extra?.teams || [], c.report, c.matches);
+    const entrants = eventEntrants(c.leagueId, d?.teams?.length ? d.teams : extra?.teams || c.teams || [], c.report, c.matches);
     rows.push({...c,...facts, name:info.title, banner:info.banner, entrants, active, note, lastPlayed});
   }
   return rows;
@@ -304,13 +309,13 @@ export function homeEvents() {
     ? '<div class="coverage-tiles">' + events.map(tournamentCard).join('') + '</div>'
     : empty('No upcoming tournaments in the published schedule.'));
 }
-export function coverageResults(source) {
+export function coverageResults(source, events = eventRows(source)) {
   const f = coverageFilter;
-  const term = searchKey(f.text);
-  const items = eventRows(source).filter(
+  const term = tournamentKey(f.text) || searchKey(f.text);
+  const items = events.filter(
     (c) =>
       matchesTier(c.tier) &&
-      searchKey([c.name,c.host,c.location,...(c.entrants || []).map(t => t.name)].filter(Boolean).join(' ')).includes(term) &&
+      tournamentKey([c.name,c.alias,c.host,c.location,...(c.entrants || []).map(t => t.name)].filter(Boolean).join(' ')).includes(term) &&
       (!f.host || c.host === f.host)
   );
   if (!items.length) return empty(f.text || f.host ? 'No tournaments match these filters.' : 'No tournaments are listed for this selection.');
@@ -330,23 +335,24 @@ export function coverageResults(source) {
     })
     .join('');
 }
+export function coverageListing(source) {
+  const events = eventRows(source);
+  const hosts = [...new Set([coverageFilter.host, ...events.map(c => c.host)].filter(Boolean))].sort();
+  const options = '<option value="">All hosts and series</option>' +
+    hosts.map(h => `<option${h === coverageFilter.host ? ' selected=""' : ''}>${e(h)}</option>`).join('');
+  return {options, body:coverageResults(source,events)};
+}
 export function coveragesView(source = '') {
-  const hosts = [
-    ...new Set(
-      eventRows(source)
-        .map((c) => c.host)
-        .filter(Boolean)
-    )
-  ].sort();
+  const {options, body} = coverageListing(source);
   return `<div class="listing-heading"><h1 class="listing-title">Tournaments</h1>${source === '2022' ? '<span>20 March 2022 archive</span>' : ''}</div>
     <div class="coverage-options">${tierControl()}</div>
     <div class="original-list-bar${coverageFilter.open ? ' filters-open' : ''}">
       <button class="list-filter-toggle" data-filter-toggle aria-expanded="${coverageFilter.open}" aria-controls="tournament-filters">${icon('filter')}Filters <span class="filter-count"></span></button>
       <div class="original-filters" id="tournament-filters">
         <label class="list-filter"><span class="sr-only">Search tournaments or teams</span><input id="coverage-search" type="search" placeholder="Search tournaments or teams" value="${e(coverageFilter.text)}"></label>
-        <label class="list-filter"><span class="sr-only">Host or series</span><select id="coverage-host"><option value="">All hosts and series</option>${hosts.map(h => `<option ${h === coverageFilter.host ? 'selected' : ''}>${e(h)}</option>`).join('')}</select></label>
+        <label class="list-filter"><span class="sr-only">Host or series</span><select id="coverage-host">${options}</select></label>
       </div>${modeButtons(coverageFilter.layout, 'coverages')}
-    </div><div id="coverages-body">${coverageResults(source)}</div>
+    </div><div id="coverages-body">${body}</div>
     <div class="listing-tools"><nav aria-label="Coverage source"><a href="#archive">Archive</a><a href="#coverages">Current tournaments</a></nav></div>`;
 }
 function historicalLogo(name) {

@@ -37,7 +37,7 @@ import {
 } from './profiles.js';
 import { leagueView, remoteGameView, fillSeriesGames, calendarView, currentPlayerView, checkedSeriesView, checkedQualifierView } from './other-events.js';
 
-import { archiveTournaments, archiveView, homeEvents, coveragesView, coverageResults, coverageFilter, loadMarchArchive, historyView } from './listings.js';
+import { archiveTournaments, archiveView, homeEvents, coveragesView, coverageListing, coverageResults, coverageFilter, loadMarchArchive, historyView } from './listings.js';
 import { openQualifierGrid, qualifierForMap } from './event-page.js';
 import { setRevealed, resetRevealed } from './match-list.js';
 import { isPastLeague, rememberLeague } from './team-history.js';
@@ -78,6 +78,9 @@ const sources = [
     'https://web.archive.org/web/20190904015054/http://www.dota2.com/international/overview/'
   ],
   ['Spectate Esports · Reported results and live series', 'https://spectateesports.live/about'],
+  ['Esports Schedule · Dota 2 tournament dates, tiers and entrants (adapted from Liquipedia)', 'https://esportsschedule.com/dota-2/tournaments/'],
+  ['Liquipedia contributors · Adapted tournament data licensed under CC BY-SA 3.0', 'https://creativecommons.org/licenses/by-sa/3.0/'],
+  ['Esports Pro Circuit · Official matches and results', 'https://epc-tournament.com/tournaments'],
   ['datdota · Additional league results on the publisher’s site', 'https://www.datdota.com/'],
   ['Valve · Regional player leaderboards', 'https://www.dota2.com/leaderboards'],
   ['Valve · Official Dota 2 announcements', 'https://store.steampowered.com/news/app/570'],
@@ -505,8 +508,12 @@ function updateMatchLists() {
     replaceCatalogLinks($('#matches-body'), matchColumns('', sets));
     $('#match-choices').innerHTML = matchChoices(sets);
   }
-  if (p === 'coverages' && !a && $('#coverages-body'))
-    replaceCatalogLinks($('#coverages-body'), coverageResults(), $('#coverage-search'));
+  if (p === 'coverages' && !a && $('#coverages-body')) {
+    const {options,body} = coverageListing();
+    const host = $('#coverage-host');
+    if (host.innerHTML !== options) host.innerHTML = options;
+    replaceCatalogLinks($('#coverages-body'), body, $('#coverage-search'));
+  }
   updateSearchResults();
 }
 
@@ -544,6 +551,7 @@ async function refreshCatalogViews(run) {
   if (key) keys.add(key);
   keys.add('tournaments');
   keys.add('draws');
+  keys.add('events');
   const withPortraits = key === 'players' || key === 'teams';
   const priorMedia = knownCatalog('organizer/blast')?.digest;
   await Promise.all([...Array.from(keys, k => k === 'heroes' ? refreshHeroes() : catalog(k)),
@@ -1040,7 +1048,7 @@ async function start() {
       optional('rosters', 'tournament rosters', { leagues: {} }),
       optional('team-coverage', 'team history', { marchTeams: {}, marchPortraits: {}, moves: [] }),
       Promise.all([13256, ...historyLeagueIds].map(id => optional('league-' + id, 'past tournaments'))),
-      loadTeamMarks(), organizer('blast'), catalog('tournaments'), catalog('draws')
+      loadTeamMarks(), organizer('blast'), catalog('tournaments'), catalog('draws'), catalog('events')
     ]);
     state.teamCoverage = teamCoverage;
     for (const league of history) rememberLeague(league);
