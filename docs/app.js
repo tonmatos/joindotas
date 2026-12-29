@@ -778,7 +778,10 @@ function bindInteractions() {
     if (!ev.target.closest('#top-nav, [data-menu]')) closeNavigation();
     else if (!ev.target.closest('[data-rankings], .nav-drop')) $('[data-rankings]').setAttribute('aria-expanded', 'false');
   });
-  matchMedia('(max-width: 990px)').addEventListener('change', closeNavigation);
+  matchMedia('(max-width: 990px)').addEventListener('change', ({ matches }) => {
+    // The mobile menu can already have opened before the change event runs.
+    if (!matches || !$('#top-nav').classList.contains('open')) closeNavigation();
+  });
   matchMedia('(max-width: 739px)').addEventListener('change', () => {
     if ($('#home-ticker')) replaceCatalogLinks($('#home-ticker'), matchWidget());
   });

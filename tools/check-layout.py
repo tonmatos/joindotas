@@ -1169,6 +1169,8 @@ def check(engine, base, channel, local_only):
     field.fill('')
     page.set_viewport_size({'width':390,'height':844})
     page.locator('[data-menu]').press('Enter')
+    page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => resolve()))')
+    expect(page.locator('[data-menu]')).to_have_attribute('aria-expanded','true')
     expect(page.locator('#top-nav a[data-app-route="home"]')).to_be_focused()
     page.keyboard.press('Tab')
     expect(page.locator('#top-nav a[data-app-route="news"]')).to_be_focused()
