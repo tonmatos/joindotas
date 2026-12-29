@@ -213,7 +213,8 @@ def check_live(page, visit):
             .find(el => el.textContent.includes(team))?.getBoundingClientRect().height""", arg=live['teamA']).json_value()
         assert 0 < height <= 100, (width, 'live match height', height)
         check_labels(page, 'live home', width)
-        narrow = home.bounding_box()['width'] <= 440
+        # A refresh can detach the ticker between locating and measuring it.
+        narrow = page.wait_for_function("() => document.querySelector('.ticker')?.getBoundingClientRect().width").json_value() <= 440
         for name, short in [('Natus Vincere', 'NAVI'), ('Team Spirit', 'Spirit'),
                             ('Team Liquid', 'Liquid'), ('Xtreme Gaming', 'Xtreme')]:
             team = home.locator('[data-pane=upcoming]').get_by_role('link', name=name, exact=True)
