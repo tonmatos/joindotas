@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 from urllib.parse import urljoin
 from pages import ORIGIN as BASE
-from refresh import complete_lineup, current_leagues, has_saved_draft, link_edition, merge_editions, opendota_scoreboard, ticket_teams, tournament_draws, verified_draft
+from refresh import complete_lineup, current_leagues, has_saved_draft, link_edition, link_result_series, merge_editions, opendota_scoreboard, ticket_teams, tournament_draws, verified_draft
 from catalogs import EPT, SCHEDULE, identify_maps, schedule_event, schedule_links, tour_events
 import epc
 import faceit
@@ -122,6 +122,12 @@ def check_scoreboard_fallback():
 
 
 def check_discovery():
+    summary = {i:dict(leagueid=7,radiant_team_id=10,dire_team_id=11) for i in range(1,5)}
+    summary[4]['leagueid'] = 8
+    record = dict(series_id=55,series_type=1,team_id_1=11,team_id_2=10)
+    link_result_series(summary,7,{1:record,2:dict(record,team_id_1=12),3:dict(record,series_id=0),4:record})
+    assert summary[1]['series_id']==55 and summary[1]['series_type']==1
+    assert all('series_id' not in summary[i] for i in (2,3,4))
     club = dict(team_id=10,team_name='Example',team_tag='E',team_logo_url='https://cdn.steamstatic.com/apps/dota2/images/teams/10.png')
     field = [club,club,dict(club,team_id=11),dict(club,team_id=11,team_name='Other'),dict(club,team_id=-1),
              dict(club,team_id=12,team_name='New',team_tag=None,team_logo_url='https://example.org/photo')]

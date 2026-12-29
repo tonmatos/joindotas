@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { leagueGroups, normalizeLeague, reconcileSeriesGames } from '../docs/league.js';
-import { reportedLive, scheduledSeries } from '../docs/spectate.js';
+import { reportedLive, reportedResults, scheduledSeries } from '../docs/spectate.js';
 import { catalog } from '../docs/catalogs.js';
 import { loadFeeds, resultMaps } from '../docs/feeds.js';
 import { loadTiers, tournamentRef } from '../docs/tiers.js';
@@ -11,7 +11,7 @@ import { countdown, searchKey, state } from '../docs/core.js';
 import { inPlayScore, matchStatus, meetingLink, relatedMatches, startCountdown } from '../docs/match-list.js';
 import { read, recheckPublication } from '../docs/providers.js';
 import { isPastLeague, leagueRow, rememberLeague } from '../docs/team-history.js';
-import { feedHref, feedRows, fixtureView, indexMatchSeries, matchWidget, upcomingRows } from '../docs/ticker.js';
+import { completedFixture, feedHref, feedRows, fixtureView, indexMatchSeries, matchSets, matchWidget, upcomingRows } from '../docs/ticker.js';
 
 const json = async name => JSON.parse(await readFile(new URL('../docs/data/' + name + '.json', import.meta.url)));
 const raw = await json('published/league-20208');
@@ -105,6 +105,11 @@ test('results-only leagues group clinched best-of-fives but reject extra games a
   assert.equal(read([...maps,{...maps[4],matchId:57}]).length,0);
   assert.equal(read(maps.map(g=>({...g, seriesType:undefined}))).length,0);
   assert.deepEqual(read(maps).map(s=>[s.scoreA,s.scoreB,s.winnerId]),[[2,3,20]]);
+  const recorded = maps.map(g => ({id:'game-'+g.matchId,teamA:10,teamB:20,seriesId:g.seriesId,seriesType:g.seriesType,
+    startTime:g.time,scoreType:'game result',status:'finished',gameIds:[g.matchId],
+    scoreA:Number(g.winner==='A'),scoreB:Number(g.winner==='B')}));
+  assert.equal(reconcileSeriesGames({...league,series:recorded.slice(0,4)},[]).series.length,0);
+  assert.deepEqual(reconcileSeriesGames({...league,series:recorded},[]).series.map(s=>s.gameIds),[[50,51,52,53,54]]);
 });
 
 test('a started Valve node opens at zero and leaves an unplayed slot empty', () => {
@@ -371,7 +376,7 @@ test('a live map without a Steam ID stays inside its series, not in results or h
   const map = { id:'od-9137971943', matchId:9137971943, time:start-432, leagueId:20635, league:'DreamLeague Season 30',
     teamA:'Team Liquid',teamB:'Team Yandex', teamAId:2163, teamBId:9823272, seriesId:1178480, seriesType:1,
     duration:2795, status:'finished', winner:'B', format:'Game', scoreType:'kills', scoreA:30, scoreB:35 };
-  const older = { ...map, id:'earlier', matchId:9011111111, seriesId:1170000, time:start-86400, winner:'A' };
+  const older = { ...map, id:'earlier', matchId:9011111111, seriesId:1170000, seriesType:0, time:start-86400, winner:'A' };
   Object.assign(state, {extras:{events:{}}, tour:{leagueId:10749}, scores:true, feeds:{
     series, recent:group([map,older]), upcoming:group([]), live:group([]), reports:group([]), lobbies:group([]) }});
   const current = feedRows().find(row => row.reportSeries === report.id);
@@ -491,6 +496,63 @@ test('an empty calendar falls back to the publication; a registered first lobby 
   assert.ok(!feedRows().some(r => [1331,1332].includes(r.matchId)));
 });
 
+test('results show one series before and after indexing, preserving maps, rematches and standalone games', t => {
+  const {feeds,extras,tour,scores} = state;
+  const leagueId = 82006, league = 'Winter Series', group = matches => ({matches,state:'current',asOf:now});
+  const ticket = {id:leagueId,name:league,state:'current',asOf:now,
+    teams:[{id:11,name:'North'},{id:22,name:'South'}],series:[]};
+  t.after(() => { Object.assign(state,{feeds,extras,tour,scores}); indexMatchSeries(ticket); });
+  const map = {leagueId,league,seriesId:401,seriesType:1,scoreType:'kills',format:'Game',scoreA:24,scoreB:8,
+    teamA:'North',teamB:'South',teamAId:11,teamBId:22,status:'finished',winner:'A'};
+  const games = [1,2,3].map((n,i) => ({...map,id:'od-'+n,matchId:n,time:now-9000+i*2400}));
+  Object.assign(games[1],{teamA:'South',teamB:'North',teamAId:22,teamBId:11});
+  const rematch = [4,5].map(n => ({...map,id:'od-'+n,matchId:n,time:now-20000+n*800,seriesId:402}));
+  const partial = {...games[0],id:'od-6',matchId:6,seriesId:403,seriesType:2};
+  const solo = {...partial,id:'od-7',matchId:7,seriesId:null,seriesType:0};
+  const unnamed = {...solo,id:'od-8',matchId:8,teamA:'Radiant',teamB:'Dire'};
+  const other = rematch.map(r => ({...r,id:'od-'+(r.matchId+10),matchId:r.matchId+10,seriesId:401,leagueId:82007}));
+  Object.assign(state,{extras:{events:{}},tour:{leagueId:10749},scores:false,feeds:{
+    recent:group([...games,...rematch,...other,partial,solo,unnamed]),circuit:group([games[1]]),reports:group([]),
+    series:group([]),live:group([]),upcoming:group([]),lobbies:group([])}});
+  const results = () => matchSets()[1].filter(r => r.leagueId === leagueId);
+  assert.equal(results().length,3);
+  const first = results().find(r => r.seriesId===401);
+  assert.deepEqual([first.scoreA,first.scoreB,first.gameIds,first.matchId],[2,1,[1,2,3],undefined]);
+  assert.equal(results().find(r => r.seriesId===402).scoreA,2);
+  assert.equal(results().find(r => r.matchId).matchId,7);
+  assert.equal(feedRows().filter(r => r.seriesId===401).length,2);
+  assert.equal(feedRows(true).filter(r => r.leagueId===leagueId).length,8);
+  assert.equal(feedHref(first),'#fixture/'+first.id);
+  assert.match(matchStatus(first,feedHref(first)),/>Show result</);
+  const detail = fixtureView(first.id);
+  assert.equal(detail.match(/data-series-game="/g).length,3);
+  assert.doesNotMatch(detail,/>2 : 1</);
+  indexMatchSeries({...ticket,series:[{id:12,teamA:22,teamB:11,seriesId:401,status:'finished',gameIds:[1,2,3],
+    startTime:games[0].time,scoreType:'series',scoreA:1,scoreB:2,bestOf:3}]});
+  assert.equal(results().length,3);
+  assert.equal(feedHref(results().find(r => r.seriesId===401)),'#league/82006/series/12');
+  assert.equal(completedFixture(first.id).leagueNodeId,12);
+});
+
+test('a temporary result can recover only the matching published game when the series page fails', async t => {
+  // Advance beyond the provider cooldown exercised by the preceding outage.
+  t.mock.method(Date,'now',() => (now+120)*1000);
+  recheckPublication();
+  t.after(recheckPublication);
+  const games = [1,2].map(n => ({id:'_ps-825011-'+n,_tempId:true,seriesId:825011,seriesType:1,
+    tournament:'Winter Cup',startTime:now-7200+n*1000,radiantTeam:'East',direTeam:'West',winnerName:'East'}));
+  const published = JSON.stringify({games:[{...games[0],odMatchId:89001},{...games[1],odMatchId:89002,tournament:'Other'}]});
+  const entry = {file:'saved-maps.json',asOf:now,sha256:createHash('sha256').update(published).digest('hex')};
+  t.mock.method(globalThis,'fetch',async url => {
+    if (url.endsWith('mode=recent-completed')) return Response.json({games,fetchedAt:new Date().toISOString()});
+    if (url.endsWith('/index.json')) return Response.json({routes:{'/api/spectate/results':entry}});
+    if (url.includes('/saved-maps.json')) return new Response(published);
+    return new Response('',{status:503});
+  });
+  const results = await reportedResults(true);
+  assert.deepEqual(results.matches.map(m => m.matchId),[89001,null]);
+});
+
 test('temporary maps need a shared ticket witness, team identities and all map times and winners to fold into a series', t => {
   const prior = state.feeds, leagueId = 19944, league = 'EPL Masters 2026';
   t.after(() => {
@@ -503,7 +565,7 @@ test('temporary maps need a shared ticket witness, team identities and all map t
   const witness = {...maps[0],matchId:10,seriesId:22,time:now-86400,teamA:'Yellow Submarine',teamAId:2576071};
   const report = {matchId:10,time:witness.time,league:'EPL Masters S4',teamA:'Yellow Submarine',teamB:'LEGION',
     status:'finished',reportSeries:1876615,winner:'A'};
-  const temporary = maps.map((m,i) => ({...report,id:'report-_ps-1876616-'+(i+1),reportSeries:1876616,
+  const temporary = maps.map((m,i) => ({...report,id:'report-_ps-1876616-'+(i+1),reportSeries:1876616,seriesType:2,
     matchId:null,time:m.time+70,teamA:m.teamA}));
   indexMatchSeries({id:leagueId,name:league,state:'current',asOf:now,
     teams:[{id:36,name:'Natus Vincere'},{id:10150633,name:'Pipsqueak + 4'}],series:[
@@ -515,10 +577,18 @@ test('temporary maps need a shared ticket witness, team identities and all map t
   };
   assert.equal(displayed([report]),0);
   assert.equal(feedRows(true).filter(r => r.reportSeries === 1876616).length,3);
-  for (const wrong of [[],[{...report,matchId:11}],[{...report,leagueId:77}],[{...report,league:'Other'}]])
-    assert.equal(displayed(wrong),3);
-  for (const change of [{winner:'B'},{teamB:'Unknown opponent'},{time:now-2000},{leagueId:77}])
-    assert.equal(displayed([report],change),3);
+  // Without a reliable cross-provider link, keep one independent reported
+  // series, never three map rows. An inconsistent series isn't a final score.
+  for (const wrong of [[],[{...report,matchId:11}],[{...report,leagueId:77}],[{...report,league:'Other'}]]) {
+    assert.equal(displayed(wrong),1);
+    const result = feedRows().find(r => r.reportSeries === 1876616);
+    assert.deepEqual([result.scoreA,result.scoreB,result.teamB,result.gameIds],[3,0,'LEGION',[]]);
+  }
+  assert.equal(displayed([report],{time:now-2000}),1);
+  for (const change of [{winner:'B'},{teamB:'Unknown opponent'},{leagueId:77}]) {
+    assert.equal(displayed([report],change),0);
+    assert.equal(feedRows(true).filter(r => r.reportSeries === 1876616).length,3);
+  }
 });
 
 test('organizer starts join the ticker once, open locally and keep their link after completion without spoiling the score', async t => {

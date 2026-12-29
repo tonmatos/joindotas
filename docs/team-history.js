@@ -1,5 +1,5 @@
 import { state, e, sect, stamp, empty, external, tName, teamKey } from './core.js';
-import { additionalLobbyRecords } from './league.js';
+import { additionalLobbyRecords, matchResults } from './league.js';
 import { eventPlayer } from './rosters.js';
 import { resultMaps } from './feeds.js';
 import { meetingLink } from './match-list.js';
@@ -87,10 +87,11 @@ function historyRows(archived) {
   }
   const covered = new Set([...additionalLobbyRecords.keys(), ...rows.flatMap(r => r.gameIds || [])]);
   const seenSeries = new Set(rows.filter(r => r.seriesId).map(r => r.leagueId + '/' + r.seriesId));
-  for (const g of resultMaps(state.feeds)) {
+  for (const g of matchResults(resultMaps(state.feeds))) {
     const key = g.leagueId + '/' + g.seriesId;
-    if (covered.has(g.matchId) || (g.seriesId && seenSeries.has(key))) continue;
-    rows.push({ ...g, href: '#game/' + g.matchId, gameIds: [g.matchId], stage: 'Recorded map' });
+    if (covered.has(g.matchId) || g.gameIds?.some(id => covered.has(id)) || (g.seriesId && seenSeries.has(key))) continue;
+    rows.push(g.gameIds ? {...g,href:'#fixture/'+g.id} :
+      { ...g, href: '#game/' + g.matchId, gameIds: [g.matchId], stage: 'Recorded map' });
     if (g.seriesId) seenSeries.add(key);
   }
   return rows;

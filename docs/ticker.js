@@ -1,4 +1,4 @@
-import { additionalLobbyRecords, roundKey } from './league.js';
+import { additionalLobbyRecords, matchResults, resultKey, roundKey } from './league.js';
 import { knownCatalog, newsImage, officialNews } from './catalogs.js';
 import { resultMaps } from './feeds.js';
 import { recentMeetings, leagueRow, isPastLeague, knownLeague, listedLeagues } from './team-history.js';
@@ -347,7 +347,9 @@ function recentRows(live, games = completedMaps()) {
     for (const series of league.rows) {
       if (series.status !== 'finished') continue;
       const time = series.time || series.gameIds.map((id) => maps.get(id)?.time).find(Boolean);
-      if (!time || time < since || time > anchor) continue;
+      if (!time || time < since || time > anchor || !confirmedPair(series) ||
+          series.gameIds.some(id => covered.has(id)) || reported.has(series.reportSeries) ||
+          seriesIds.has(series.leagueId + '/' + series.seriesId)) continue;
       rows.push({ ...series, time, savedAsOf: league.state === 'snapshot' ? league.asOf : null,
         disagreement: series.gameIds.some(id => disputed.has(id)),
         reportedAsOf: series.gameIds.every(id => reportsByMap.has(id)) ? reportsByMap.get(series.gameIds[0]) : null });
@@ -360,22 +362,26 @@ function recentRows(live, games = completedMaps()) {
     }
   }
   // A publisher can know the series and round before Steam assigns its maps a public ID.
-  const finished = [...rows];
+  const pending = matchResults(games);
   for (const game of games) {
     if (!game.reportSeries || reported.has(game.reportSeries) || !game.stage || !game.time) continue;
-    const candidates = finished.filter(s => Math.abs(s.time-game.time) <= 12*3600 && roundKey(s.stage) === roundKey(game.stage) &&
+    const candidates = rows.filter(s => Math.abs(s.time-game.time) <= 12*3600 && roundKey(s.stage) === roundKey(game.stage) &&
       sameTournament(s,game) && teamOrder(s,game));
     if (candidates.length === 1) reported.add(game.reportSeries);
   }
+  const identified = [...rows,...pending.filter(r => r.seriesId && r.gameIds &&
+    !r.gameIds.some(id => covered.has(id)))];
   for (const id of new Set(games.filter(g => !g.matchId && g.reportSeries && !reported.has(g.reportSeries)).map(g => g.reportSeries))) {
     const temporary = games.filter(g => g.reportSeries === id).reverse();
     if (temporary.length >= 2 && temporary.every(g => !g.matchId) &&
-        finished.filter(s => coversTemporaryMaps(s,temporary,maps,reports.matches)).length === 1) reported.add(id);
+        identified.filter(s => coversTemporaryMaps(s,temporary,maps,reports.matches)).length === 1) reported.add(id);
   }
-  for (const game of games) {
-    if (!covered.has(game.matchId) && !reported.has(game.reportSeries) &&
-        !seriesIds.has(game.leagueId + '/' + game.seriesId) && game.time >= since && game.time <= anchor)
-      rows.push({ ...game, players: state.featured?.games?.[game.matchId]?.players || game.players });
+  for (const game of pending) {
+    const ids = game.gameIds || [game.matchId];
+    if (ids.some(id => covered.has(id)) || reported.has(game.reportSeries) ||
+        seriesIds.has(game.leagueId + '/' + game.seriesId) || !(game.time >= since && game.time <= anchor)) continue;
+    const players = ids.flatMap(id => state.featured?.games?.[id]?.players || []);
+    rows.push(players.length ? {...game,players} : game);
   }
   return rows.sort((a, b) => b.time - a.time);
 }
@@ -669,7 +675,14 @@ export function liveDraft(row) {
       return draftSide(team, team.name, heroes, [], false);
     }).join('') + '</div></div>';
 }
+const matchesResult = (row,id) => resultKey(row) === id || row.reportSeries && 'reported-' + row.reportSeries === id;
 export function completedFixture(id) {
+  if (/^(maps-|reported-)/.test(id)) {
+    const ids = new Set(completedMaps().filter(r => matchesResult(r,id)).map(r => r.matchId).filter(Boolean));
+    const matches = [...leagueResults.values()].flatMap(l => l.rows).filter(r => r.status === 'finished' &&
+      (matchesResult(r,id) || r.gameIds.some(gid => ids.has(gid))));
+    return matches.length === 1 ? matches[0] : null;
+  }
   const game = /^(?:od|lobby)-(\d+)$/.exec(id);
   if (game) {
     const matchId = Number(game[1]);
@@ -724,7 +737,8 @@ export function observedLineups(row) {
 
 export function fixtureView(id) {
   const liveId = String(id).replace(/^schedule-/, 'live-series-');
-  const r = feedRows(true).find(x => x.id === id || x.id === liveId) || leagueLobbies().find(x => x.id === id) ||
+  const r = (/^(maps-|reported-)/.test(id) ? matchResults(completedMaps()).find(x => matchesResult(x,id)) :
+    feedRows(true).find(x => x.id === id || x.id === liveId)) || leagueLobbies().find(x => x.id === id) ||
     supplementaryMatches().find(x => x.id === id);
   if (!r)
     return (
@@ -754,6 +768,8 @@ export function fixtureView(id) {
       before:r.time || r.lastUpdate, games:[...(r.gameIds || []), r.matchId, r.currentMapId].filter(Boolean),
       seriesId:r.seriesId, reportSeries:r.reportSeries }) : '') +
     (r.gameTime != null ? '<p class="source-line">Game clock · ' + (r.gameTime < 0 ? 'Pregame' : duration(r.gameTime)) + '</p>' : '') +
+    (r.reportSeries && r.id.startsWith('reported-') ? '<p class="source-line">' +
+      external('https://spectateesports.live/series/' + r.reportSeries,'Series report') + '</p>' : '') +
     (r.href && r.observedAt ? '<p class="source-line">' + external(r.href,'Organizer match') + ' · Updated ' +
       e(stamp(r.observedAt)) + '</p>' : r.status === 'upcoming' ? scheduleNotice([r]) : '') + '</div>' +
     matchContext({ ...r, href:feedHref(r) }) + '</div>';

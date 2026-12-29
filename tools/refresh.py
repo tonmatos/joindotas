@@ -458,6 +458,20 @@ def ticket_teams(ticket):
     return [t for tid,t in teams.items() if tid not in disputed]
 
 
+def link_result_series(summary, league, game_series):
+    # The minimal Valve scoreboard lacks the series metadata on its own ticket.
+    for game,info in game_series.items():
+        row = summary.get(game)
+        if not row or row.get('leagueid') != league:
+            continue
+        sid, kind = info.get('series_id'), info.get('series_type')
+        sides = {info.get('team_id_1'), info.get('team_id_2')}
+        if (type(sid) is int and 0 < sid < 2**53 and type(kind) is int and kind in (0,1,2)
+                and len(sides)==2 and all(type(t) is int and t > 0 for t in sides)
+                and sides == {row.get('radiant_team_id'),row.get('dire_team_id')}):
+            row.update(series_id=sid,series_type=kind)
+
+
 def current_leagues(infos, recent, known, now, previous=None):
     # A ticket can span several seasons. Valve's start_timestamp filter drops
     # them, and most_recent_activity can predate even the latest completed map.
@@ -731,10 +745,10 @@ def main():
             series=sorted(raw.get('series_infos',[]),key=lambda v:v.get('start_time',0),reverse=True)
             game_series = {}
             for series_info in series:
-                if series_info.get('start_time',0) >= NOW-30*86400:
-                    for mid in reversed(series_info.get('match_ids') or []):
-                        if str(mid).isdigit():
-                            game_series.setdefault(int(mid),series_info)
+                recent_series = series_info.get('start_time',0) >= NOW-30*86400
+                for mid in reversed(series_info.get('match_ids') or []):
+                    if str(mid).isdigit() and (recent_series or int(mid) in summary):
+                        game_series.setdefault(int(mid),series_info)
             for game, info in game_series.items():
                 sides = {info.get('team_id_1'), info.get('team_id_2')}
                 if len(sides) == 2 and all(type(side) is int and side > 0 for side in sides):
@@ -753,6 +767,7 @@ def main():
                     summary[game].update(radiant_name=record['radiant_team']['name'],dire_name=record['dire_team']['name'],league_name=raw['info']['name'],observedAt=observed)
                 except (OSError,ValueError,TypeError,KeyError) as exc:
                     note(str(game),exc)
+            link_result_series(summary,league,game_series)
         except (OSError,ValueError,TypeError,KeyError) as exc:
             note(str(league),exc)
     if registry_rows:
