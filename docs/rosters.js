@@ -109,6 +109,12 @@ export function rosterBlock(leagueId, roster, compact = false) {
     group('Registered reserves', standby)
   );
 }
+export function registeredRoster(players, compact = false) {
+  const starters = players.filter(p => !p.substitute);
+  const reserves = players.filter(p => p.substitute);
+  return (starters.length ? rosterList(starters,null,compact) : '') +
+    (reserves.length ? '<h3 class="lineup-sub">Registered substitutes</h3>' + rosterList(reserves,null,compact) : '');
+}
 export function eventPlayer(league, accountId) {
   for (const t of Object.values(state.rosters?.leagues?.[league]?.teams || {})) {
     const p = [...t.starters, ...(t.substitutes || [])].find(

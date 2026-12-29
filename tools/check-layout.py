@@ -12,7 +12,7 @@ from pathlib import Path
 from threading import Thread
 from urllib.parse import urlsplit
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 
 SITE = Path(__file__).resolve().parents[1] / 'docs'
 PROJECT_PATH = urlsplit(os.environ.get('PAGES_URL', '/joindotas/')).path.rstrip('/') + '/'
@@ -97,6 +97,9 @@ def check_labels(page, path, width):
                 const [left, right] = [...teams].map(t => t.lastElementChild.getBoundingClientRect());
                 if (center.left - left.right < 9 || right.left - center.right < 9)
                     issues.push(['crowded ticker', row.innerText]);
+                const bounds = row.getBoundingClientRect();
+                if (Math.abs(center.left + center.right - bounds.left - bounds.right) > 2)
+                    issues.push(['off-center ticker', row.innerText]);
             }
             const score = row.querySelector('.row-score')?.getBoundingClientRect();
             if (score && link.getBoundingClientRect().left <= score.left + score.width / 2)
@@ -672,6 +675,61 @@ def check_discovery(page, base, visit):
     expect(page.locator('.match-secondary .filter-count')).to_be_empty()
 
 
+def check_coverage(engine, base, channel):
+    """Exercise real scheduled records, separately from the deterministic live replay."""
+    browser = engine.launch(**({'channel':channel} if channel else {}))
+    page = browser.new_page(viewport={'width':1440,'height':950})
+    errors, requested = [], set()
+    page.on('pageerror',lambda exc:errors.append(str(exc)))
+    page.on('request',lambda req:requested.add(req.url) if req.resource_type=='image' else None)
+    # Test the exact publication, not a newer live result. Unrelated external
+    # artwork (e.g. news thumbnails) shouldn't delay the hourly check.
+    data = base+'data/published/'
+    manifest = page.request.get(data+'index.json').json()
+    entry = manifest['routes']['/api/catalog/events']
+    events = page.request.get(data+entry['file']+'?v='+entry['sha256']).json()['rows']
+    sources = {str(m['id']):m for event in events for m in event.get('matches',[])}
+    logos = {m.get('team'+side+'Logo') for m in sources.values() for side in ('A','B')}
+    page.route('http**/*',lambda r:r.continue_() if r.request.url.startswith(base) or
+               r.request.url in logos else r.abort())
+    page.goto(base,wait_until='domcontentloaded')
+    expect(page.locator('.ticker')).to_be_visible(timeout=30000)
+    rows = page.locator('.ticker [data-pane=upcoming] .schedule-row')
+    if any(m['status']=='upcoming' and m['time'] > datetime.now(timezone.utc).timestamp()+60 for m in sources.values()):
+        expect(rows.first).to_be_visible()
+    try:
+        page.wait_for_function("""() => [...document.querySelectorAll('.ticker [data-pane=upcoming] img')]
+            .every(i => i.complete)""",timeout=15000)
+    except PlaywrightTimeoutError:
+        print('::warning::A remote team image did not finish loading before the coverage check.')
+    shown = rows.evaluate_all("""rows => rows.map(row => [row.dataset.matchId,
+        [...row.querySelectorAll('.table-team img')].map(i => i.naturalWidth ? i.src : '')])""")
+    expected = decoded = 0
+    loaded = {url for _,images in shown for url in images if url}
+    for match_id, images in shown:
+        match = sources.get(match_id)
+        if not match:
+            continue
+        assert len(images)==2, match_id
+        for side,src in zip(('A','B'),images):
+            logo = match.get('team'+side+'Logo')
+            if logo:
+                assert logo in requested, f'Published logo was not requested for {match_id}/{side}'
+                assert src == logo or logo not in loaded, f'Wrong team image for {match_id}/{side}'
+                expected += 1
+                decoded += src == logo
+    if shown and not expected and any(mid in sources for mid,_ in shown):
+        print('::warning::No organizer images were supplied for the published calendar matches.')
+    if decoded < expected:
+        print(f'::warning::Organizer images resolved for {decoded}/{expected} home logo slots; check the image provider.')
+    for width in (1440,1024,390,320):
+        page.set_viewport_size({'width':width,'height':950})
+        check_labels(page,'published home',width)
+    assert not errors,errors
+    print(f'Published home: {len(shown)} upcoming rows; {decoded}/{expected} organizer logo slots decoded; 4 widths.')
+    browser.close()
+
+
 def check(engine, base, channel, local_only):
     browser = engine.launch(**({'channel': channel} if channel else {}))
     context = browser.new_context(viewport={'width': 1440, 'height': 900}, reduced_motion='reduce')
@@ -1175,11 +1233,17 @@ if __name__ == '__main__':
     parser.add_argument('--browser', choices=('chromium','webkit','firefox'), default='chromium')
     parser.add_argument('--channel', help='Installed Chromium channel, such as chrome or msedge')
     parser.add_argument('--local-only', action='store_true', help='Simulate unavailable external publishers')
+    parser.add_argument('--coverage-only',action='store_true',help='Check the published homepage layout and scheduled team logos')
     args = parser.parse_args()
     with sync_playwright() as pw:
         engine = getattr(pw, args.browser)
+        def run(url):
+            if args.coverage_only:
+                check_coverage(engine,url,args.channel)
+            else:
+                check(engine,url,args.channel,args.local_only)
         if args.base_url:
-            check(engine, args.base_url.rstrip('/')+'/', args.channel, args.local_only)
+            run(args.base_url.rstrip('/')+'/')
         else:
             with local_site() as url:
-                check(engine, url, args.channel, args.local_only)
+                run(url)

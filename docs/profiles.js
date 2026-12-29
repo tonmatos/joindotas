@@ -1,13 +1,15 @@
-import { recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
-import { state, e, art, heroPic, teamMark, tName, tag, sect, crumb, empty, stamp, indexHeroes, searchKey } from './core.js';
+import { recentMeetings, rosterMoves, editionCutoff, listedLeagues } from './team-history.js';
+import { state, e, art, heroPic, teamMark, tName, tag, sect, crumb, empty, stamp, indexHeroes, searchKey, external } from './core.js';
 import { seriesList, teamCards, roster, countryRole } from './coverage.js';
-import { eventRoster, rosterBlock, rosterList, playerImage } from './rosters.js';
-import { teamTile, eventExtra } from './event-page.js';
-import { eventClubs, historicClubTile, archivePlayers } from './listings.js';
+import { eventRoster, rosterBlock, rosterList, playerImage, registeredRoster } from './rosters.js';
+import { teamTile, eventExtra, eventDates } from './event-page.js';
+import { eventClubs, historicClubTile, archivePlayers, eventRows } from './listings.js';
+import { discoveredTeams, matchesEntrant, teamProfileHref } from './entrants.js';
+import { calendarDetails } from './other-events.js';
 import { catalog, catalogStamp, directoryRows, knownCatalog } from './catalogs.js';
 import { dota, positiveId, read } from './providers.js';
 import { resolveTeamMark } from './marks.js';
-import { crest, meetingLink, pager, scoreSwitch } from './match-list.js';
+import { crest, meetingLink, pager, scoreSwitch, matchTable } from './match-list.js';
 import { resultMaps } from './feeds.js';
 
 export const directoryFilters = {
@@ -138,24 +140,54 @@ function editionDirectory(kind, f) {
       : empty('No entries match these filters.'))
   );
 }
+let teamSources = [], clubs = [];
+export function tournamentTeams(query) {
+  // Index the published snapshots once, not every time a visitor types.
+  const sources = [new Date(Date.now()).toISOString().slice(0,10), state.feeds, state.extras,
+    ...['teams','players','events','draws','tournaments'].map(k => knownCatalog(k)?.data.rows),
+    ...listedLeagues(false), ...listedLeagues(true)];
+  if (sources.length !== teamSources.length || sources.some((s,i) => s !== teamSources[i])) {
+    clubs = discoveredTeams(eventRows());
+    teamSources = sources;
+  }
+  const term = searchKey(query);
+  if (!term) return clubs;
+  return clubs.flatMap(club => {
+    const match = club.editions.find(t => t.keys.some(key => key.includes(term)));
+    return match ? [{...club,...match}] : [];
+  });
+}
+
+function tournamentDirectory(query, rows) {
+  const listed = new Set(rows.map(r => r.id));
+  const clubs = tournamentTeams(query).filter(t => !listed.has(t.id));
+  if (!clubs.length) return '';
+  const cards = clubs.sort((a,b) => a.name.localeCompare(b.name)).map(t =>
+    '<a class="entry-team" href="' + e(t.href) + '">' + crest(resolveTeamMark(t)) + '<span><span>' + e(t.name) +
+    '</span><small>' + e(t.league) + '</small></span></a>').join('');
+  return '<details class="coverage-disclosure participants"' + (query.trim() ? ' open' : '') +
+    '><summary>Tournament team entries (' + clubs.length + ')</summary><div class="entry-teams">' + cards + '</div></details>';
+}
+
 export function directoryContent(kind) {
   const f = directoryFilters[kind],
     q = searchKey(f.text);
   let body, count;
   if (kind !== 'heroes' && f.edition === 'current') {
     const feed = knownCatalog(kind);
-    if (!feed) return empty('The directory is currently unavailable.');
     const players = kind === 'players';
     const rows = directoryRows(kind, f.text);
     const size = 100;
     const page = Math.min(f.page || 1, Math.max(1, Math.ceil(rows.length / size)));
+    const additional = !players && page === 1 ? tournamentDirectory(f.text,rows) : '';
+    if (!feed || !rows.length && additional) return additional || empty('The directory is currently unavailable.');
     const start = (page - 1) * size;
     const entries = rows.slice(start, start + size).map(row => '<a href="#' + (players ? 'proplayer/' : 'proteam/') + row.id +
       '">' + (players ? playerImage(row, true, 'directory-photo') : crest(resolveTeamMark(row))) + '<span><strong>' + e(row.name) + '</strong><small>' +
       e(players ? row.team : row.tag) + '</small></span></a>');
     const range = rows.length > size ? (start + 1) + '–' + (start + entries.length) + ' of ' : '';
     const pages = position => pager(rows.length, page, kind, size, kind + ' pages · ' + position);
-    return '<div class="directory-summary"><p class="result-count" tabindex="-1" aria-live="polite">' +
+    return additional + '<div class="directory-summary"><p class="result-count" tabindex="-1" aria-live="polite">' +
       range + directoryCount(kind, rows.length) + ' · By last recorded match</p>' + pages('top') + '</div>' +
       (entries.length ? '<div class="list-links team-directory">' + entries.join('') + '</div>' + pages('bottom') : empty('No entries match this search.'));
   }
@@ -229,7 +261,7 @@ export async function directoryView(kind, edition = 'current') {
     title = kind[0].toUpperCase() + kind.slice(1);
   if (kind !== 'heroes') f.edition = edition;
   if (kind === 'heroes') await refreshHeroes();
-  else if (edition === 'current') await catalog(kind);
+  else if (edition === 'current') await Promise.all([catalog(kind),kind === 'teams' && catalog('players')]);
   const original = kind === 'heroes' || edition === '10749';
   const options =
     kind === 'heroes'
@@ -239,7 +271,7 @@ export async function directoryView(kind, edition = 'current') {
         : [...new Set(state.tour.teams.map((t) => t.region))].sort().map((s) => [s, s]);
   const category = kind === 'heroes' ? 'Attribute' : kind === 'players' ? 'Position' : 'Region';
   const hint = kind === 'heroes' ? 'Name, role or ID' : edition !== 'current' ? 'Search by name' :
-    kind === 'players' ? 'Name, team or ID' : 'Name, tag or ID';
+    kind === 'players' ? 'Name, team or ID' : 'Team, tag, ID, player or tournament';
   return (
     crumb([['Home', '#home'], [title]]) +
     '<h1>' +
@@ -302,16 +334,52 @@ export function historicalProfile(kind, value) {
     e(state.tour.endDate) + '</p>' + currentProfileLink(kind,value);
 }
 
-export async function currentTeamView(value) {
+function competitionCard(entry, linkTeam = false) {
+  const {event,roster} = entry;
+  const dates = eventDates(event.startDate,event.endDate);
+  const href = entry.leagueId && event.entrants.some(t => t.id === entry.id)
+    ? '#league/' + entry.leagueId + '/team/' + entry.id : teamProfileHref({...entry,id:null});
+  return '<div class="box"><h3><a href="' + e(event.href) + '">' + e(event.name) + '</a></h3>' +
+    '<p>' + e([dates,event.host,event.location].filter(Boolean).join(' · ')) + '</p>' +
+    (roster.length ? '<h3 class="lineup-sub">Tournament roster</h3>' + registeredRoster(roster) : '') +
+    (linkTeam && href ? '<p><a href="' + e(href) + '">Team at this tournament</a></p>' : '') +
+    (event.supplement?.url ? '<p class="section-source">' + external(event.supplement.url,'Tournament source') + '</p>' : '') +
+    '</div>';
+}
+
+function tournamentTeamView(clubs, scope, name) {
+  const entries = clubs.flatMap(club => club.editions).filter(t => scope && matchesEntrant(t,name,scope));
+  if (entries.length !== 1)
+    return crumb([['Teams','#teams'],['Tournament team']]) + '<h1>Tournament team</h1>' +
+      empty('This team could not be identified in the published tournament.') + '<a href="#teams">Browse teams</a>';
+  const entry = entries[0], {event} = entry;
+  const {matches} = calendarDetails(entry.league,entry.leagueId);
+  const rows = matches.filter(m => ['A','B'].some(side => {
+    const id = m['team'+side+'Id'];
+    return id && entry.id ? id === entry.id : matchesEntrant(entry,m['team'+side]);
+  }));
+  return crumb([['Teams','#teams'],[event.name,event.href],[entry.name]]) +
+    '<h1 class="team-title">' + crest(resolveTeamMark(entry),'mark',true) + e(entry.name) + '</h1>' +
+    competitionCard(entry) + currentProfileLink('team',entry.id) + sect('Tournament matches') +
+    (rows.length ? scoreSwitch() + matchTable(rows,r => r.href,'dated') : empty('No confirmed matches in this edition.'));
+}
+
+export async function currentTeamView(value, scope, name) {
+  if (value === 'event') {
+    await Promise.all([catalog('teams'),catalog('players')]);
+    return tournamentTeamView(tournamentTeams(),scope,name);
+  }
   const id = positiveId(value);
   if (!id) return empty('Invalid team number.');
   const [teams, players, results] = await Promise.all([catalog('teams'), catalog('players'),
     read(dota + 'teams/' + id + '/matches', 60).catch(() => null)]);
-  let team = teams?.data.rows.find(row => row.id === id);
+  const discovered = tournamentTeams().find(row => row.id === id);
+  let team = teams?.data.rows.find(row => row.id === id) || discovered;
   if (!team || !resolveTeamMark(team).src) {
     try {
       const direct = await read(dota + 'teams/' + id, 3600);
-      if (positiveId(direct.data.team_id) === id && direct.data.name) {
+      if (positiveId(direct.data.team_id) === id && direct.data.name &&
+          (!discovered || matchesEntrant(discovered,direct.data.name))) {
         team = { id, name: direct.data.name, tag: direct.data.tag, logo: direct.data.logo_url };
       }
     } catch { /* The team may be outside the published directory. */ }
@@ -347,6 +415,7 @@ export async function currentTeamView(value) {
   return crumb([['Teams','#teams'],[team?.name || 'Team profile']]) +
     '<h1 class="team-title">' + (team ? crest(resolveTeamMark(team), 'mark', true) : '') +
     e(team?.name || 'Team profile') + '</h1>' +
+    (discovered ? sect('Tournaments') + discovered.editions.map(t => competitionCard(t,true)).join('') : '') +
     sect(roster.length ? 'Tournament roster' : 'Players') +
     (shown.length ? memberList(shown) : empty('No player associations available.')) +
     (otherMembers.length ? '<details><summary>Other players</summary>' + memberList(otherMembers) + '</details>' : '') +

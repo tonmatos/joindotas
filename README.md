@@ -1,6 +1,6 @@
 # joindotas
 
-[Open the full site](https://joindotas.pages.dev/). Version 0.4.32, published edition for 2026-12-29 (America/Bogota).
+[Open the full site](https://joindotas.pages.dev/). Version 0.4.33, published edition for 2026-12-29 (America/Bogota).
 
 An independent, noncommercial reconstruction of joinDOTA’s 2019–2022 website. The original application powers the home page, matchticker, search, filters, tournament brackets, draft and scoreboard views, player and team profiles, hero directory and rankings. The [Archive](https://joindotas.pages.dev/archive/) holds the dated historical editions, separate from current news, matches and events. Live scores and completed results are hidden by default. It uses licensed editorial images and open fonts. [Credits](https://joindotas.pages.dev/credits/)
 
@@ -24,7 +24,9 @@ The homepage opens with Valve’s latest announcement. If the news request fails
 
 The refresh checks the full professional Valve registry for recent activity and completed maps, including seasons registered more than 90 days ago. A ticket may cover several tournaments. [Esports Schedule](https://esportsschedule.com/dota-2/tournaments/) adds source-linked editions and regional qualifiers before they appear in Valve or Spectate. Dates, tiers and roster names are adapted from [Liquipedia contributors](https://liquipedia.net/dota2/) via Esports Schedule under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
 
-The [ESL Pro Tour](https://pro.eslgaming.com/tour/dota2/season26-27/) calendar and [Esports Pro Circuit](https://epc-tournament.com/tournaments/) season directory are checked independently. EPC supplies its confirmed teams, match times and results. FACEIT registrations from [ePlayS](https://eplays.pro/API/) identify regional DreamLeague qualifiers within ESL's announced dates. A regional round with only a confirmed start does not inherit the end of the whole qualifying window. An empty or unavailable source does not erase previously checked events.
+The [BLAST](https://blast.tv/dota/tournaments) and [ESL Pro Tour](https://pro.eslgaming.com/tour/dota2/season26-27/) calendars, [Esports Pro Circuit](https://epc-tournament.com/tournaments/) season directory and [ePlayS](https://eplays.pro/API/) registrations are checked independently. The importer recognizes competitive five-player events on FACEIT and Challengermode. A regional round with only a confirmed start does not inherit the end of the whole qualifying window. An unavailable source does not erase previously checked events.
+
+EPC supplies confirmed teams, registration rosters, logos, match times and results. A registration is not proof of playing a particular map. Teams includes searchable tournament entrants from the calendar, match records and Valve standings without waiting for someone to open a bracket. A team without a reliable global identity gets a tournament-specific profile. The homepage groups fixtures by local day. Each publication runs `python tools/check-layout.py --channel chrome --coverage-only` to check the actual fixture layout and image requests; missing remote images produce warnings rather than blocking unrelated updates.
 
 New teams and events do not need a hand-written entry. The original archive, historical artwork and identity mappings, reviewed corrections to provider records, tier overrides, feed endpoints, fallback channels and site navigation remain curated. An unclassified event can still appear under All tiers.
 

@@ -8,10 +8,11 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 from urllib.parse import urljoin
 from pages import ORIGIN as BASE
-from refresh import complete_lineup, current_leagues, has_saved_draft, link_edition, merge_editions, opendota_scoreboard, verified_draft
+from refresh import complete_lineup, current_leagues, has_saved_draft, link_edition, merge_editions, opendota_scoreboard, ticket_teams, tournament_draws, verified_draft
 from catalogs import EPT, SCHEDULE, identify_maps, schedule_event, schedule_links, tour_events
 import epc
 import faceit
+import blast
 from catalogs import BLAST_ID, ESL, blast_pages, blast_team, draw_position, esl_team_images, latest_patch, merge_news, news, rss_news, steam_logo, tournament_stage
 
 SITE=Path(__file__).resolve().parents[1]/'docs'
@@ -121,6 +122,12 @@ def check_scoreboard_fallback():
 
 
 def check_discovery():
+    club = dict(team_id=10,team_name='Example',team_tag='E',team_logo_url='https://cdn.steamstatic.com/apps/dota2/images/teams/10.png')
+    field = [club,club,dict(club,team_id=11),dict(club,team_id=11,team_name='Other'),dict(club,team_id=-1),
+             dict(club,team_id=12,team_name='New',team_tag=None,team_logo_url='https://example.org/photo')]
+    assert ticket_teams(dict(node_groups=[dict(node_groups=[dict(team_standings=field)])])) == [
+        dict(id=10,name='Example',tag='E',logo=club['team_logo_url']),dict(id=12,name='New')]
+    assert ticket_teams(dict(node_groups=[dict(node_groups=1,team_standings=1)]))==[]
     now = 200*86400
     old = dict(league_id=1,name='Long season',tier=2,start_timestamp=10,end_timestamp=now+86400)
     new = dict(old,league_id=2,start_timestamp=now+3600)
@@ -131,6 +138,16 @@ def check_discovery():
     assert {row['league_id'] for row in selected} == set(ids) == {1,2,3,7}
     crowded = [dict(new,league_id=i) for i in range(10,41)] + [old]
     assert current_leagues(crowded,matches,[],now)[1] == [1,*range(10,29)]
+    checked = {}
+    for tick in range(4):
+        selected = current_leagues(crowded,matches,[],now,checked)[1]
+        assert len(selected) == 20 and selected[0] == 1
+        checked.update({lid:dict(ticketChecked=now+tick) for lid in selected})
+    assert set(checked) == {1,*range(10,41)}
+    saved = dict(id=1,name='Cup',endDate='2099-01-03',stages=[dict(id=7,checked=now)])
+    partial = dict(id=1,seoName='Cup',beginAt='2099-01-01',endAt=saved['endDate'],tournaments=[])
+    draws = tournament_draws(dict(game='dota',live=[],completed=[],upcoming=[partial]),[saved],{},None)
+    assert draws[0]['stages'] == saved['stages']
     games = [dict(id='_ps-4-1',seriesId=4,_tempId=True),dict(id='_ps-4-2',seriesId=4,_tempId=True)]
     identify_maps(games,4,dict(id=4,games=[dict(number=1,odMatchId='123'),dict(number=2,odMatchId='bad')]))
     assert games[0]['odMatchId']==123 and 'odMatchId' not in games[1]
@@ -182,6 +199,13 @@ def check_organizers():
     assert len(records)==4 and full in records and tour[2] not in records and tour[3] in records
     assert set(r['name'] for r in merge_editions({},tour,[regional],[],'2026-12-15')) == {r['name'] for r in records}
     assert merge_editions({'dated':full},[],[],[],'2026-12-15') == [full]
+    conflict = dict(regional,name=tour[1]['name'])
+    assert merge_editions({},[tour[1]],[conflict],[],'2026-12-15') == [tour[1]]
+    short = dict(regional,endDate=regional['startDate'],checked=110)
+    assert merge_editions({'regional':regional},[],[short],[],'2026-12-15') == [regional]
+    upcoming = dict(tour[1],source='BLAST.tv',url='blast',prizePool=100)
+    fresh = merge_editions({},[tour[1]],[],[],'2026-12-15',[upcoming])
+    assert len(fresh)==1 and fresh[0]['source']=='ESL Pro Tour' and fresh[0]['prizePool']==100
 
 
 def main():
@@ -189,6 +213,7 @@ def main():
     check_organizers()
     epc.check()
     faceit.check()
+    blast.check()
     check_scoreboard_fallback()
     stage = dict(id=41,name='Playoffs')
     game = dict(id=90,teamA='East',teamB='West',status='finished',scoreA=2,scoreB=1,winnerName='East',numberOfGames=3)
@@ -302,7 +327,10 @@ def main():
             schedule = re.escape(SCHEDULE)+r'events/[a-z0-9-]+/'
             tour = re.escape(EPT)+r'season\d\d-\d\d/#:~:text=[A-Za-z\d%,\-]+'
             assert (re.fullmatch(schedule+'|'+tour+r'|https://dotascore\.org/tournaments/[a-z0-9-]+',row['url'])
-                    or faceit.CHAMPIONSHIP.fullmatch(row['url']) or row['url']==epc.event_url(row['name']))
+                    or faceit.CHAMPIONSHIP.fullmatch(row['url']) or row['url']==epc.event_url(row['name'])
+                    or blast.EVENT.fullmatch(row['url']))
+            if epc.event_url(row['name']):
+                epc.check_media(row)
             assert row['name'].strip() and row['startDate'] <= row['endDate'] and 0 < row['checked'] <= entry['asOf']
             if 'tier' in row:
                 assert row['tier']['source']==row['url'] or re.fullmatch(schedule,row['tier']['source'])
@@ -340,6 +368,10 @@ def main():
         assert rows and len({row['id'] for row in rows})==len(rows)
         for row in rows:
             assert type(row['id']) is int and 0 < row['id'] < 2**32 and row['name'].strip()
+            entrants = row.get('teams',[])
+            assert len(entrants)==len({t['id'] for t in entrants})
+            assert all(0 < t['id'] < 2**32-1 and t['name'].strip() and
+                       ('logo' not in t or t['logo'] and t['logo']==steam_logo(t['logo'])) for t in entrants)
             assert row.get('startDate','') <= row.get('endDate','9999')
             assert row['ticket'] or (row['startDate'] and row['endDate'] and row['url'].startswith('https://'))
             if 'banner' in row:

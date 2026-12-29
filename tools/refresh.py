@@ -1,6 +1,7 @@
 """Refresh bounded public Valve records used by the static site; retain dated data on failure."""
 import json
 import hashlib
+import os
 import re
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -10,6 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 import catalogs
+import blast
 import epc
 import faceit
 from pages import ORIGIN
@@ -262,15 +264,18 @@ def tournament_draws(directory, previous, budget, note):
                     note('Stage '+str(sid),exc)
             if saved:
                 row['stages'].append(saved)
+        if not row['stages'] and old:
+            # The directory sometimes lists an edition before its stages load.
+            row['stages'] = list(old.values())
         rows[eid] = row
     if not rows:
         raise ValueError('No dated tournaments')
     return list((prior | rows).values())
 
 
-def merge_editions(rows, tour, qualifiers, seasons, cutoff):
+def merge_editions(rows, tour, qualifiers, seasons, cutoff, calendar=()):
     """Prefer the organizer's dates and specific regional events over umbrella windows."""
-    for event in [*tour, *qualifiers, *seasons]:
+    for event in [*calendar, *tour, *qualifiers, *seasons]:
         if event['endDate'] < cutoff:
             continue
         url = event['url']
@@ -278,21 +283,43 @@ def merge_editions(rows, tour, qualifiers, seasons, cutoff):
         saved = next((r for r in same if r['url'] == url),None)
         if saved and saved['checked'] > event['checked']:
             continue
-        # A dated regional listing is more precise than a start-only registration.
+        if event['source'] == 'BLAST.tv':
+            existing = next((r for r in same if r['url'] != url and
+                             r['startDate'] <= event['endDate'] and r['endDate'] >= event['startDate']),None)
+            if existing:
+                for key in ('location','teamCount','host','prizePool'):
+                    if key in event:
+                        existing.setdefault(key,event[key])
+                rows.pop(url,None)
+            else:
+                rows[url] = event
+            continue
+        # A registration title cannot override an organizer. Losing the tour
+        # feed must not shorten an already corroborated qualifier window.
+        if event['source'] == 'ePlayS':
+            if any(r['source'] != 'ePlayS' for r in same):
+                for row in same:
+                    if row['source'] == 'ePlayS':
+                        rows.pop(row['url'],None)
+                continue
+            if (saved and saved['startDate']==event['startDate'] and event.get('startOnly')
+                    and (not saved.get('startOnly') or saved['endDate'] > event['endDate'])):
+                continue
+            rows[url] = event
+            continue
         detailed = next((r for r in same if r['source'] in ('Esports Schedule','DotaScore')
                          and r['startDate'] == event['startDate'] and not r.get('startOnly')),None)
-        if detailed and event['source'] == 'ePlayS':
-            for row in same:
-                if row is not detailed:
-                    rows.pop(row['url'],None)
-            continue
         for row in same:
+            if row['source']=='ePlayS':
+                continue
             if row.get('matches') and (not event.get('matches') or
                     row.get('matchesChecked',0) > event.get('matchesChecked',0)):
                 event = row
                 break
             # Keep independently sourced facts, including each tier's attribution.
             event = {**{k:row[k] for k in ('tier','teams','teamCount','location','prizePool') if k in row},**event}
+            if epc.event_url(event['name']):
+                epc.keep_media(event,row)
         if detailed and detailed['endDate'] == event['endDate']:
             event = dict(event,url=detailed['url'],source=detailed['source'],checked=detailed['checked'])
         for row in same:
@@ -312,7 +339,7 @@ def merge_editions(rows, tour, qualifiers, seasons, cutoff):
     return list(rows.values())
 
 
-def scheduled_events(previous, budget, note):
+def scheduled_events(previous, budget, note, calendar=()):
     cutoff = datetime.fromtimestamp(NOW-30*86400, timezone.utc).date().isoformat()
     today = datetime.fromtimestamp(NOW, timezone.utc).date().isoformat()
     rows = {r['url']:r for r in previous if r['endDate'] >= cutoff}
@@ -346,6 +373,7 @@ def scheduled_events(previous, budget, note):
                         queue.extend(link for link in catalogs.schedule_links(tr) if link not in queue)
             if all(saved.get(k) == row[k] for k in ('name','startDate','endDate')) and saved.get('matches'):
                 row.update(teams=saved['teams'],teamCount=len(saved['teams']),matches=saved['matches'],matchesChecked=saved['matchesChecked'])
+                row.update({key:saved[key] for key in ('teamImages','rosters','participantIds') if key in saved})
             rows[url] = row
         except (OSError, ValueError, TypeError, KeyError) as exc:
             note(url,exc)
@@ -359,12 +387,11 @@ def scheduled_events(previous, budget, note):
         tour = catalogs.tour_events(url,*fetch(url,budget,text=True))
     except (OSError, ValueError, TypeError, KeyError) as exc:
         note('ESL Pro Tour',exc)
-    if tour:
-        try:
-            feed, at = fetch(faceit.URL,budget)
-            qualifiers = faceit.qualifiers(feed,tour,at)
-        except (OSError, ValueError, TypeError, KeyError) as exc:
-            note('ePlayS qualifiers',exc)
+    try:
+        feed, at = fetch(faceit.URL,budget)
+        qualifiers = faceit.qualifiers(feed,tour,at)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        note('ePlayS calendar',exc)
 
     saved = {link:r for r in rows.values() if (link := epc.event_url(r['name']))}
     try:
@@ -375,21 +402,63 @@ def scheduled_events(previous, budget, note):
     except (OSError, ValueError) as exc:
         note('EPC directory',exc)
         links = []
-    # Check up to two latest seasons, falling back to known ones if the index fails.
-    recent = sorted(saved,key=lambda u:saved[u]['endDate'],reverse=True)
-    for url in list(dict.fromkeys(links+recent))[:2]:
+    # Walk back through all overlapping editions, not just the two newest.
+    # Still refresh known seasons when the directory omits them or fails.
+    archived = False
+    deadline = time()+60
+    for url in dict.fromkeys([*links,*saved]):
         row = saved.get(url)
-        if row and row.get('matchesChecked',0) > datetime.fromisoformat(row['endDate']+'T00:00:00+00:00').timestamp()+2*86400:
+        if not row and archived:
             continue
+        if row and row.get('participantIds') and row.get('matchesChecked',0) > datetime.fromisoformat(row['endDate']+'T00:00:00+00:00').timestamp()+2*86400:
+            continue
+        if time() >= deadline:
+            note('EPC directory',ValueError('Season refresh time budget reached'))
+            break
         try:
-            seasons.append(epc.season_event(url,*fetch(url,budget,text=True)))
+            edition = epc.season_event(url,*fetch(url,budget,text=True))
+            if edition['endDate'] < cutoff:
+                archived = True
+            else:
+                seasons.append(edition)
         except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
             note(url,exc)
-    print(f'Discovery: {len(tour)} ESL dates, {len(qualifiers)} FACEIT qualifiers, {len(seasons)} EPC seasons checked')
-    return merge_editions(rows,tour,qualifiers,seasons,cutoff)
+    print(f'Discovery: {len(calendar)} BLAST dates, {len(tour)} ESL dates, {len(qualifiers)} ePlayS competitions, {len(seasons)} EPC seasons checked')
+    if not calendar or not tour or not qualifiers or (not seasons and any(r['endDate'] >= today for r in saved.values())):
+        print('::warning::A tournament feed returned no usable updates. Check the discovery counts and provider errors.')
+    return merge_editions(rows,tour,qualifiers,seasons,cutoff,calendar)
 
 
-def current_leagues(infos, recent, known, now):
+def ticket_teams(ticket):
+    """Expose validated participants at startup, before a visitor opens a bracket."""
+    teams, disputed = {}, set()
+    pending = list(ticket['node_groups']) if isinstance(ticket.get('node_groups'),list) else []
+    while pending:
+        group = pending.pop()
+        if not isinstance(group,dict):
+            continue
+        if isinstance(group.get('node_groups'),list):
+            pending.extend(group['node_groups'])
+        if not isinstance(group.get('team_standings'),list):
+            continue
+        for row in group['team_standings']:
+            if not isinstance(row,dict):
+                continue
+            tid, name = row.get('team_id'), row.get('team_name')
+            if type(tid) != int or not 0 < tid < 2**32-1 or not isinstance(name,str) or not name.strip():
+                continue
+            team = teams.setdefault(tid,dict(id=tid,name=name.strip()))
+            if team['name'].casefold() != name.strip().casefold():
+                disputed.add(tid)
+            tag = row.get('team_tag')
+            if isinstance(tag,str) and tag.strip():
+                team['tag'] = tag.strip()
+            if logo := catalogs.steam_logo(row.get('team_logo_url')):
+                team['logo'] = logo
+    return [t for tid,t in teams.items() if tid not in disputed]
+
+
+def current_leagues(infos, recent, known, now, previous=None):
     # A ticket can span several seasons. Valve's start_timestamp filter drops
     # them, and most_recent_activity can predate even the latest completed map.
     cutoff = now - 30*86400
@@ -407,7 +476,12 @@ def current_leagues(infos, recent, known, now):
         rows.append(info)
         if played or 0 < start <= now+90*86400 and end >= cutoff:
             active.append((lid not in observed, end < now, abs(start-now), lid))
-    return rows, list(dict.fromkeys(entry[-1] for entry in sorted(active)))[:20]
+    ids = list(dict.fromkeys(entry[-1] for entry in sorted(active)))
+    if len(ids) > 20 and previous:
+        # Keep busy leagues hot, but don't starve a new ticket behind the
+        # same 20 registrations every hour. Stable ties preserve priority.
+        ids[16:] = sorted(ids[16:],key=lambda lid:previous.get(lid,{}).get('ticketChecked',0))
+    return rows, ids[:20]
 
 
 def link_edition(rows, events, ticket):
@@ -505,10 +579,11 @@ def main():
                 note('Valve patch notes', exc)
         dates = {key:checks.get(key) or previous.get(key) for key in ('steamAt','valveAt')}
         publish_catalog('news', rows, max(checks.values()), **dates)
-    blast_html = ''
+    blast_html, calendar = '', []
     try:
-        blast_html, _ = fetch(catalogs.TOURNAMENTS,budget,text=True)
-    except (OSError, ValueError, TypeError, KeyError) as exc:
+        blast_html, at = fetch(catalogs.TOURNAMENTS,budget,text=True)
+        calendar = blast.events(blast_html,at)
+    except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
         note('BLAST tournament directory',exc)
     prior_event = load(OUT/'organizer-blast.json', {})
     directory = {str(p['id']):p for p in load(OUT/'players.json', {}).get('rows', [])}
@@ -560,7 +635,7 @@ def main():
     except (OSError, ValueError, TypeError, KeyError) as exc:
         note('Tournament draws',exc)
 
-    events = scheduled_events(load(OUT/'events.json',{}).get('rows',[]),budget,note)
+    events = scheduled_events(load(OUT/'events.json',{}).get('rows',[]),budget,note,calendar)
     if events:
         publish_catalog('events',events,max(max(r['checked'],r.get('matchesChecked',0)) for r in events))
 
@@ -621,9 +696,10 @@ def main():
     recent = load(DATA/'feeds.json',{}).get('recent',{}).get('matches',[])
     known = load(OUT/'valve-results.json',{'games':[]})['games']
     registry_rows = []
+    previous = {r['id']:r for r in load(OUT/'tournaments.json',{}).get('rows',[])}
     try:
         registry, registry_at = fetch(VALVE+'IDOTA2DPC/GetLeagueInfoList/v001?min_tier=2',budget)
-        infos, leagues = current_leagues(registry['infos'],recent,known,NOW)
+        infos, leagues = current_leagues(registry['infos'],recent,known,NOW,previous)
         registry_rows = catalogs.tournaments(infos,blast_html,blast_pages,load(OUT/'organizer-esl.json',{}))
         if leagues:
             publish('/api/recent-leagues','recent-leagues.json',leagues,registry_at)
@@ -681,6 +757,18 @@ def main():
             note(str(league),exc)
     if registry_rows:
         link_edition(registry_rows,events,load(OUT/'league-19635.json',{}))
+        for row in registry_rows:
+            key = '/api/league/'+str(row['id'])
+            saved = previous.get(row['id'])
+            if saved and saved['name'] == row['name'] and saved.get('startDate') == row.get('startDate'):
+                row.update({k:saved[k] for k in ('ticketChecked','teams') if k in saved})
+            if key in routes and row['id'] in tickets:
+                ticket = load(OUT/routes[key]['file'],{})
+                row['ticketChecked'] = routes[key]['asOf']
+                if field := ticket_teams(ticket):
+                    row['teams'] = field
+                elif ticket.get('node_groups'):
+                    row.pop('teams',None)
         publish_catalog('tournaments',registry_rows,registry_at)
     rows=sorted(summary.values(),key=lambda row:row['start_time'],reverse=True)[:100]
     if rows:
@@ -727,6 +815,26 @@ def main():
         save(file,load(file,None))
         entry['sha256']=hashlib.sha256(file.read_bytes()).hexdigest()
     save(OUT/'index.json',manifest)
+    editions = load(OUT/'events.json',{}).get('rows',[])
+    registrations = load(OUT/'tournaments.json',{}).get('rows',[])
+    field = [t for r in registrations for t in r.get('teams',[])]
+    epc_rows = [r for r in editions if epc.event_url(r['name'])]
+    entrants = sum(len(r.get('teams',[])) for r in epc_rows)
+    logos = sum(len(r.get('teamImages',{})) for r in epc_rows)
+    rosters = sum(len(r.get('rosters',{})) for r in epc_rows)
+    upcoming = sum(m['status']=='upcoming' and m['time']>NOW for r in editions for m in r.get('matches',[]))
+    coverage = (f'{len(editions)} calendar entries, {len(registrations)} Valve registrations, '
+                f'{len(field)} ticket entrants, {upcoming} upcoming calendar series, '
+                f'{logos}/{entrants} EPC team logos, {rosters}/{entrants} EPC rosters. '
+                f'{len(errors)} provider errors logged.')
+    print('Coverage:',coverage)
+    if summary_path := os.getenv('GITHUB_STEP_SUMMARY'):
+        with open(summary_path,'a',encoding='utf-8') as report:
+            print('### Tournament and team coverage\n\n'+coverage,file=report)
+    if logos < entrants or rosters < entrants or (registrations and not field):
+        print('::warning::Incomplete team coverage. Check the published entrant, logo and roster counts.')
+    if errors:
+        print('::warning::Some providers did not refresh. See the errors and retained records in the refresh log.')
     print(datetime.now(timezone.utc).isoformat(),len(boards),'boards,',len(leagues),'active leagues,',len(rows),'Valve scoreboards,',len(supplemental),'supplemental OpenDota scoreboards')
     for message in errors:print(message)
     if not all(k in boards for k in (*REGIONS,'teams')) or not leagues:

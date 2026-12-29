@@ -415,14 +415,32 @@ export function matchWidget() {
     const more = rows.length > limit ? '<button class="show-all" data-expand-pane="' + key + '" aria-expanded="' + open + '">' +
       (open ? 'Show fewer matches' : key === 'recent' ? 'Show more results' : 'Show all upcoming matches') + '</button>' : '';
     const groups = new Map();
+    const days = new Map();
     for (const row of open ? rows : rows.slice(0, limit)) {
       const name = grouped ? tournamentRef(row).name : '';
       if (!groups.has(name)) groups.set(name, []);
       groups.get(name).push(row);
+      if (!grouped && key === 'upcoming') {
+        const day = dateKey(row.time), event = tournamentRef(row);
+        if (!days.has(day)) days.set(day,event);
+        else if (days.get(day)?.href !== event.href) days.set(day,null);
+      }
     }
-    const body = [...groups].map(([name, list]) =>
-      (name ? '<h4 class="ticker-event">' + e(name) + '</h4>' : '') +
-      list.map(row => inPlay(row) ? liveScorecard(row) : scheduleRow(row, feedHref(row), true)).join('')).join('');
+    const body = [...groups].map(([name, list]) => {
+      let day;
+      return (name ? '<h4 class="ticker-event">' + e(name) + '</h4>' : '') +
+        list.map(row => {
+          if (inPlay(row)) return liveScorecard(row);
+          let heading = '';
+          if (key === 'upcoming' && day !== dateKey(row.time)) {
+            day = dateKey(row.time);
+            const event = days.get(day);
+            heading = '<div class="ticker-day"><time datetime="' + day + '">' + e(stamp(row.time,'day')) + '</time>' +
+              (event?.href ? '<a href="' + e(event.href) + '">' + e(event.name) + '</a>' : '') + '</div>';
+          }
+          return heading + scheduleRow(row, feedHref(row), true);
+        }).join('');
+    }).join('');
     return `<section class="phase" data-pane="${key}">${phaseHeading(key,title)}${body}${more}</section>`;
   }
   return (

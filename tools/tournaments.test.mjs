@@ -199,8 +199,10 @@ test('a supplemental event is searchable by team and opens with its own dates, t
   assert.equal(tournamentInfo({name}).facts.startDate,'2030-01-22');
   toggleTier(1);
   assert.doesNotMatch(coverageResults(),/Open Cup 2030/);
+  assert.match(coverageResults(),/1 tournament hidden by your tier filter.*Show all tiers/);
   toggleTier(2);
   assert.match(coverageResults(),/Open Cup 2030/);
+  assert.doesNotMatch(coverageResults(),/hidden by your tier filter/);
   state.scores = false;
   const page = calendarView(name);
   assert.match(page,/22[^<]*27 Jan 2030/);
