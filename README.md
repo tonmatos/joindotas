@@ -1,6 +1,6 @@
 # joindotas
 
-[Open the full site](https://joindotas.pages.dev/). Version 0.4.31, published edition for 2026-12-29 (America/Bogota).
+[Open the full site](https://joindotas.pages.dev/). Version 0.4.32, published edition for 2026-12-29 (America/Bogota).
 
 An independent, noncommercial reconstruction of joinDOTA’s 2019–2022 website. The original application powers the home page, matchticker, search, filters, tournament brackets, draft and scoreboard views, player and team profiles, hero directory and rankings. The [Archive](https://joindotas.pages.dev/archive/) holds the dated historical editions, separate from current news, matches and events. Live scores and completed results are hidden by default. It uses licensed editorial images and open fonts. [Credits](https://joindotas.pages.dev/credits/)
 
