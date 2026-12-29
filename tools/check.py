@@ -8,7 +8,9 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 from urllib.parse import urljoin
 from pages import ORIGIN as BASE
-from refresh import complete_lineup, has_saved_draft, opendota_scoreboard, verified_draft
+from refresh import complete_lineup, current_leagues, has_saved_draft, link_edition, opendota_scoreboard, verified_draft
+from catalogs import SCHEDULE, identify_maps, schedule_event, schedule_links
+import epc
 from catalogs import BLAST_ID, ESL, blast_pages, blast_team, draw_position, esl_team_images, latest_patch, merge_news, news, rss_news, steam_logo, tournament_stage
 
 SITE=Path(__file__).resolve().parents[1]/'docs'
@@ -117,7 +119,50 @@ def check_scoreboard_fallback():
         raise AssertionError('Accepted an incomplete or conflicting map')
 
 
+def check_discovery():
+    now = 200*86400
+    old = dict(league_id=1,name='Long season',tier=2,start_timestamp=10,end_timestamp=now+86400)
+    new = dict(old,league_id=2,start_timestamp=now+3600)
+    entries = [old,new,dict(old,league_id=3,most_recent_activity=now-1),dict(old,league_id=4),
+               dict(old,league_id=5,tier=1),dict(old,league_id=6),dict(old,league_id=7)]
+    matches = [dict(leagueId=1,time=now),dict(leagueId=5,time=now),dict(leagueId=6,time=now-31*86400)]
+    selected, ids = current_leagues(entries,matches,[dict(leagueid=7,start_time=now)],now)
+    assert {row['league_id'] for row in selected} == set(ids) == {1,2,3,7}
+    crowded = [dict(new,league_id=i) for i in range(10,41)] + [old]
+    assert current_leagues(crowded,matches,[],now)[1] == [1,*range(10,29)]
+    games = [dict(id='_ps-4-1',seriesId=4,_tempId=True),dict(id='_ps-4-2',seriesId=4,_tempId=True)]
+    identify_maps(games,4,dict(id=4,games=[dict(number=1,odMatchId='123'),dict(number=2,odMatchId='bad')]))
+    assert games[0]['odMatchId']==123 and 'odMatchId' not in games[1]
+    battle = dict(name='CIS Battle 5',host='NarodCast',url=SCHEDULE+'events/narodcast-cis-battle-5/',
+                  startDate='2026-12-14',endDate='2026-12-29')
+    ticket = dict(series_infos=[dict(match_ids=['9176042671'],start_time=1798480822)])
+    row = dict(id=19635,name='PREMIER SERIES 2',ticket=True)
+    linked = row.copy()
+    link_edition([linked],[battle],ticket)
+    assert linked['name']==battle['name'] and linked['alias']==row['name'] and not linked['ticket']
+    ticket['series_infos'].append(dict(start_time=now))
+    link_edition([row],[battle],ticket)
+    assert row['name']=='PREMIER SERIES 2' and row['ticket']
+    url = SCHEDULE+'events/new-season/'
+    assert schedule_links(f'<a href="{url}"><a href="/dota-2/events/new-season/">'
+                          '<a href="https://example.com/dota-2/events/other/"><a href="/dota-2/events/../">') == [url]
+    info = {'@type':'SportsEvent','sport':'Dota 2','name':'Winter Cup','startDate':'2026-12-20','endDate':'2027-01-04'}
+    html = (f'<link rel="canonical" href="{url}"><script type="application/ld+json">{json.dumps(info)}</script>'
+            '<small>Tier</small>Tier 2</span><div class="roster"><h3><span>Red &amp; Blue</span></h3></div>'
+            '<div class="roster"><h3><span>TBD</span></h3></div>')
+    event = schedule_event(url,html,now)
+    assert event['teams'] == ['Red & Blue'] and event['tier']['tier'] == 2 and event['endDate']=='2027-01-04'
+    for invalid in [html.replace('Dota 2','Other'),html.replace(url,url+'2'),html.replace('2027','2025'),html+html]:
+        try:
+            schedule_event(url,invalid,now)
+        except ValueError:
+            continue
+        raise AssertionError('Accepted an unrelated, ambiguous or invalid event')
+
+
 def main():
+    check_discovery()
+    epc.check()
     check_scoreboard_fallback()
     stage = dict(id=41,name='Playoffs')
     game = dict(id=90,teamA='East',teamB='West',status='finished',scoreA=2,scoreB=1,winnerName='East',numberOfGames=3)
@@ -224,6 +269,25 @@ def main():
         if name=='teams':
             assert all(set(r)-{'logo'}=={'id','name','lastMatch','tag','rating'} and
                        ('logo' not in r or r['logo'] and r['logo']==steam_logo(r['logo'])) for r in rows)
+    if entry := manifest.get('/api/catalog/events'):
+        events = record('data/published/'+entry['file'])['rows']
+        assert events and len({row['url'] for row in events}) == len(events)
+        for row in events:
+            assert re.fullmatch(re.escape(SCHEDULE)+r'events/[a-z0-9-]+/|https://dotascore\.org/tournaments/[a-z0-9-]+',row['url'])
+            assert row['name'].strip() and row['startDate'] <= row['endDate'] and 0 < row['checked'] <= entry['asOf']
+            if 'tier' in row:
+                assert row['tier']['source'] == row['url'] and row['tier']['tier'] in (None,1,2,3)
+            matches = row.get('matches',[])
+            assert len({m['id'] for m in matches}) == len(matches)
+            for m in matches:
+                assert m['href'] == epc.event_url(row['name'])+'&match='+m['id']
+                assert m['league']==row['name'] and m['teamA'] != m['teamB'] and m['time']>0
+                assert 0 < m['observedAt'] == row['matchesChecked'] <= entry['asOf']
+                assert m['status'] in ('upcoming','finished')
+                if m['status']=='finished' and not m.get('forfeit'):
+                    assert m['scoreType']=='series' and max(m['scoreA'],m['scoreB'])==int(m['format'][2:])//2+1
+                else:
+                    assert 'scoreA' not in m and 'scoreB' not in m
     if entry := manifest.get('/api/catalog/draws'):
         draws = record('data/published/'+entry['file'])['rows']
         assert draws and len({r['id'] for r in draws}) == len(draws)

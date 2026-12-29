@@ -17,7 +17,7 @@ import {
 import { recentMeetings, rosterMoves, knownLeague } from './team-history.js';
 import { resolveTeamMark } from './marks.js';
 import { crest, inPlay, matchStatus, matchTable, playBadge, scoreSwitch, seriesStatus, startCountdown } from './match-list.js';
-import { tierFor, tierCredit, tierLabel, knownTournament } from './tiers.js';
+import { tierFor, tierCredit, tierLabel, knownTournament, supplementaryEvents } from './tiers.js';
 import { eventRoster, rosterBlock } from './rosters.js';
 
 import { knownCatalog } from './catalogs.js';
@@ -67,9 +67,10 @@ export function tournamentInfo(input) {
   const extra = eventExtra(leagueId);
   const calendar = state.feeds?.upcoming?.events?.find(c => leagueId
     ? (c.leagueId || knownTournament(c)?.id) === leagueId : c.name === input.name);
+  const supplement = !leagueId && !calendar && !input.startDate && supplementaryEvents().find(c => c.name === input.name);
   const reviewed = eventDetails[leagueId];
   const facts = { ...extra?.facts, ...input.facts };
-  for (const source of [record, reviewed && { ...reviewed, ticket:false }, league, !record?.ticket && record, input]) {
+  for (const source of [record, reviewed && { ...reviewed, ticket:false }, league, !record?.ticket && record, supplement, input]) {
     if (!source) continue;
     for (const key of ['host','location','startDate','endDate','ticket','prizePool','clubRewards','format','lastPlayed','schedule','teamCount'])
       if (source[key] != null && source[key] !== '') facts[key] = source[key];
@@ -78,13 +79,14 @@ export function tournamentInfo(input) {
     Object.assign(facts, { startDate:calendar.startDate, endDate:calendar.endDate, ticket:false });
   facts.type ||= facts.format;
   const title = extra?.title || record?.name || league?.name || input.name || input.title || input.league;
-  return { leagueId, title:title?.trim(),
+  return { leagueId, title:title?.trim(), tier:input.tier || supplement?.tier,
     banner:record?.banner || input.banner || league?.banner || extra?.banner || calendar?.banner, facts,
-    sourceUrl:extra?.sourceUrl || league?.url || record?.url || reviewed?.url || calendar?.url || league?.sourceUrl || input.url };
+    sourceUrl:extra?.sourceUrl || league?.url || record?.url || reviewed?.url || calendar?.url || league?.sourceUrl || input.url || supplement?.url };
 }
 
 export function eventEntrants(id, teams, report, matches) {
-  const named = [...new Map(teams.filter(t => teamKey(t.name)).map(t => [teamKey(t.name),t])).values()];
+  const entries = teams.map(t => typeof t === 'string' ? {name:t} : t);
+  const named = [...new Map(entries.filter(t => teamKey(t.name)).map(t => [teamKey(t.name),t])).values()];
   const reported = report?.stages.flatMap(s => s.teams) || [];
   const names = reported.length ? reported : matches.flatMap(r => [r.teamA,r.teamB]);
   // A complete ticket has the event's own spellings, tags and team IDs.
@@ -629,7 +631,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
       ['Tournaments', '#coverages'],
       [short]
     ]) +
-    eventLayout({item, tier:tierFor({leagueId:id, name:item.title}), count,
+    eventLayout({item, tier:tierFor({leagueId:id, name:item.title}) || item.tier, count,
       base, selected, menu, progress,
       body:sections.join('') + (selected === 'overview' ? teamTiles(id, [...item.teams].sort((a,b) => a.name.localeCompare(b.name))) : ''),
       aside:(selected === 'matches' ? coverageHead(item, false) : `<div class="widget hub-ticker"><div class="ticker-head"><h2>Matches</h2>${matchRows.length ? scoreSwitch() : ''}</div>${matchRows.length ? matchTable(matchRows, s => s.href, 'preview') : empty('No fixtures or results have been published yet.')}${matchRows.length ? '<a class="show-all" href="' + e(base + '/matches') + '">Show all matches</a>' : ''}</div>`) + (item.news?.length ? `<details class="widget news-ticker"><summary class="widget-title">News ticker</summary>${mediaList(item.news)}</details>` : ''),

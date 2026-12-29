@@ -156,7 +156,19 @@ def check_live(page, visit):
     pairs = ['Crystal City vs Inner Circle x Insanity', 'Sunset vs Sunrise', 'Ocean vs Mountain', 'Red vs Blue']
     pairs += ['Natus Vincere vs Team Spirit', 'Team Liquid vs Xtreme Gaming']
     pairs += [f'Northern Club {i} vs Southern Club {i}' for i in range(8)]
-    fixtures = [*pairs, 'Blue vs Red', 'TBD vs TBD', 'TBD vs TBD']
+    # Keep the synthetic schedule independent of real draws and organizer starts.
+    # The final confirmed pair must arrive through the checked organizer feed.
+    fixtures = [*pairs[:-1], 'Blue vs Red', 'TBD vs TBD', 'TBD vs TBD']
+    team_a, team_b = pairs[-1].split(' vs ')
+    organizer = dict(id='layout-start',league=live['tournament'],teamA=team_a,teamB=team_b,
+                     time=int(now.timestamp())+1800,status='upcoming',leagueId=None,stage='',format='',scoreType=None,
+                     href='https://example.org/fixture')
+    body = json.dumps(dict(rows=[dict(name=live['tournament'],matches=[organizer],startDate=now.date().isoformat(),
+                                      endDate=(now+timedelta(days=1)).date().isoformat())]))
+    entry = dict(file='layout-events.json',asOf=int(now.timestamp()),sha256=hashlib.sha256(body.encode()).hexdigest())
+    manifest = {'routes':{'/api/catalog/events':entry}}
+    page.route('**/data/published/index.json', lambda r: r.fulfill(json=manifest))
+    page.route('**/data/published/layout-events.json*', lambda r: r.fulfill(body=body))
     calendar = 'BEGIN:VCALENDAR\n' + ''.join(
         f'BEGIN:VEVENT\nUID:spectate-match-{9001848000+i}@spectateesports.live\nDTSTAMP:{now:%Y%m%dT%H%M%SZ}\n'
         f'DTSTART:{now+timedelta(minutes=30):%Y%m%dT%H%M%SZ}\nSUMMARY:{pair} - Layout Test Cup\n'
@@ -180,6 +192,7 @@ def check_live(page, visit):
     expand = home.get_by_role('button', name='Show all upcoming matches')
     expand.click()
     check_countdowns(preview, len(pairs))
+    expect(preview.filter(has_text=team_a)).to_contain_text(team_b)
     home.get_by_role('button', name='Show fewer matches').click()
     expect(preview).to_have_count(12)
     expect(expand).to_be_focused()
@@ -317,6 +330,8 @@ def check_live(page, visit):
     page.unroute(schedule)
     page.unroute(results)
     page.unroute(pattern)
+    page.unroute('**/data/published/layout-events.json*')
+    page.unroute('**/data/published/index.json')
 
 
 def check_countdowns(rows, count):

@@ -114,8 +114,9 @@ async function recentGames(which, refresh) {
 async function listedLobbies(live) {
   const { data, asOf } = await live;
   if (!Array.isArray(data) || now() - asOf > 300 || asOf > now() + 60) throw Error('Expired lobby list');
-  const active = data.filter(g => !g.deactivate_time && g.last_update_time >= now() - 300 && g.last_update_time <= now() + 60);
-  if (data.length && !active.length && !data.some(g => g.last_update_time >= now() - 300 && g.last_update_time <= now() + 60)) throw Error('Stale spectator feed');
+  const fresh = data.filter(g => g?.last_update_time >= now() - 300 && g.last_update_time <= now() + 60);
+  if (data.length && !fresh.length) throw Error('Stale spectator feed');
+  const active = fresh.filter(g => !g.deactivate_time);
   const matches = active.filter(g => positiveId(g.match_id) && positiveId(g.league_id)).map(g => ({
     id: 'lobby-' + g.match_id, matchId: Number(g.match_id), leagueId: Number(g.league_id), league: knownTournament({leagueId:g.league_id})?.name || 'League game',
     teamA: g.team_name_radiant || 'Unknown', teamB: g.team_name_dire || 'Unknown', time: null,
@@ -269,9 +270,13 @@ async function liveGames(recent, live) {
       positiveId(g.league_id) &&
       g.team_name_radiant &&
       g.team_name_dire
-  );
+  ).map(g => ({...g, league_id:Number(g.league_id)}));
   const recentGroup = await recent;
   const leagues = new Map(recentGroup.matches.map((g) => [g.leagueId, g.league]));
+  for (const game of active) {
+    const event = knownTournament({leagueId:game.league_id});
+    if (event) leagues.set(event.id, event.name);
+  }
   let incomplete = data.some(g => activeTime(g?.last_update_time) && !g.deactivate_time && positiveId(g.league_id) &&
     (!positiveId(g.match_id) || !g.team_name_radiant || !g.team_name_dire));
   if (active.some((g) => !leagues.has(g.league_id))) {
@@ -279,7 +284,7 @@ async function liveGames(recent, live) {
       const { data: registry } = await read(dota + 'leagues', 86400);
       if (!Array.isArray(registry)) throw Error('Invalid league registry');
       for (const league of registry) {
-        if (['premium', 'professional'].includes(league.tier)) leagues.set(league.leagueid, league.name);
+        if (['premium', 'professional'].includes(league.tier)) leagues.set(Number(league.leagueid), league.name);
       }
     } catch (error) {
       if (!active.some((g) => leagues.has(g.league_id))) throw error;
@@ -330,10 +335,17 @@ function fieldValue(value) {
 }
 
 async function upcomingSeries(refresh) {
-  const [response, esl, blast] = await Promise.all([read(calendar, 50, 'text', refresh).catch(async () => {
-    const stored = await readRelay('/api/spectate/calendar');
-    return { data:stored.data.calendar, saved:true };
-  }), organizer('esl'), organizer('blast'), catalog('tournaments')]);
+  const [response, esl, blast] = await Promise.all([read(calendar, 50, 'text', refresh).catch(() => null),
+    organizer('esl'), organizer('blast'), catalog('tournaments')]);
+  if (response) {
+    try { return parseCalendar(response, esl, blast); }
+    catch { /* Spectate can return HTTP 200 with no dated calendar entries. */ }
+  }
+  const stored = await readRelay('/api/spectate/calendar');
+  return parseCalendar({ data:stored.data.calendar, saved:true }, esl, blast);
+}
+
+function parseCalendar(response, esl, blast) {
   const { data } = response;
   const ics = data.replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '');
   if (!ics.startsWith('BEGIN:VCALENDAR') || !ics.includes('END:VCALENDAR')) throw Error('Invalid calendar');
@@ -346,7 +358,8 @@ async function upcomingSeries(refresh) {
       if (cut > 0) fields[line.slice(0, cut)] = fieldValue(line.slice(cut + 1));
     }
     const posted = utcStamp(fields.DTSTAMP);
-    issued = Math.max(issued, posted || 0);
+    if (!posted || posted > now() + 60) continue;
+    issued = Math.max(issued, posted);
     if (fields.STATUS === 'CANCELLED') continue;
     const tournamentId = /^spectate-series-(\d+)@spectateesports\.live$/.exec(fields.UID || '')?.[1];
     if (tournamentId && fields.SUMMARY?.endsWith(' - Dota 2')) {
@@ -384,6 +397,7 @@ async function upcomingSeries(refresh) {
     matches.push({
       id: 'schedule-' + id,
       reportSeries: Number(id),
+      observedAt: posted,
       matchId: null,
       time,
       teamA: teams[0],

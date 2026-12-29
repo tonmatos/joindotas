@@ -3,7 +3,7 @@ import { knownCatalog, newsImage, officialNews } from './catalogs.js';
 import { resultMaps } from './feeds.js';
 import { recentMeetings, leagueRow, isPastLeague, knownLeague, listedLeagues } from './team-history.js';
 import { archiveSeriesRow, draftSide } from './coverage.js';
-import { blastFinals } from './spectate.js';
+import { blastFinals, scheduledSeries } from './spectate.js';
 import { mapPlayer, eventRoster, lineupPair } from './rosters.js';
 import { seriesGameCards, coverageHead, tournamentInfo } from './event-page.js';
 import {
@@ -28,8 +28,8 @@ import {
   crumb
 } from './core.js';
 
-import { crest, entryTeam, tickerName, inPlay, inPlayScore, matchHeader, matchPane, matchResult, phaseHeading, schedulePane, scheduleRow, modeButtons, relatedMatches, scoreSwitch, startCountdown } from './match-list.js';
-import { rowTier, sameTournament, tierControl, matchesTier, tournamentRef } from './tiers.js';
+import { crest, entryTeam, tickerName, inPlay, inPlayScore, matchHeader, matchPane, matchResult, matchStatus, phaseHeading, schedulePane, scheduleRow, modeButtons, relatedMatches, scoreSwitch, startCountdown } from './match-list.js';
+import { rowTier, sameTournament, supplementaryMatches, tierControl, matchesTier, tournamentRef } from './tiers.js';
 
 const fields = { from: 'From', to: 'To', team1: 'Team 1', team2: 'Team 2', coverage: 'Tournament', player: 'Player' };
 export const tickerFilter = {
@@ -127,7 +127,7 @@ function liveRows(completed = completedMaps(), individualMaps = false) {
   const lobbies = [...(state.feeds?.live?.matches || [])].sort((a,b) => b.lastUpdate - a.lastUpdate || b.matchId - a.matchId);
   const seenMaps = new Set();
   for (const game of lobbies) {
-    if (!(game.lastUpdate >= since) || finished.has(game.matchId)) continue;
+    if (!(game.lastUpdate >= since && game.lastUpdate <= since + 360) || finished.has(game.matchId)) continue;
     if (seenMaps.has(game.matchId)) continue;
     seenMaps.add(game.matchId);
     const parents = series.filter(s => sameLiveMatch(game, s));
@@ -153,7 +153,9 @@ function completedMaps() {
 }
 function leagueLobbies() {
   const section = state.feeds?.lobbies;
-  return navigator.onLine && section?.asOf >= Date.now() / 1000 - 300 ? section.matches : [];
+  const since = Date.now() / 1000 - 300;
+  return navigator.onLine && section?.asOf >= since && section.asOf <= since + 360
+    ? section.matches.filter(g => g.lastUpdate >= since && g.lastUpdate <= since + 360) : [];
 }
 function otherLobbies(live, completed) {
   const listed = new Set([...completed, ...(state.feeds?.live?.matches || [])].map(r => r.matchId));
@@ -178,7 +180,8 @@ const schedules = new Map();
 export function upcomingRows() {
   const now = Date.now() / 1000;
   const recentSchedules = [...schedules.values()].filter(s => now - s.asOf <= 7200).flatMap(s => s.rows);
-  const published = (state.feeds?.upcoming?.matches || []).flatMap(row => {
+  const fixtures = [...scheduledSeries(state.feeds?.upcoming), ...supplementaryMatches().filter(r => r.status === 'upcoming')];
+  const published = fixtures.flatMap(row => {
     const schedule = schedules.get(row.leagueId);
     if (schedule?.started.has(row.leagueNodeId)) return [];
     const report = row.reportSeries || Number(/^schedule-(\d+)$/.exec(row.id)?.[1]);
@@ -286,6 +289,44 @@ export function indexMatchSeries(league) {
   if (league.state === 'results-only' && !rows.length && previous?.rows.length) previous.state = 'snapshot';
   else leagueResults.set(league.id, { rows, asOf: league.asOf, state: league.state });
 }
+
+// A temporary report can use a sponsor name different from the Steam ticket.
+// Require an earlier shared map ID in this event; never turn it into a global alias.
+function coversTemporaryMaps(series, rows, maps, reports) {
+  const [first] = rows;
+  if (!series.seriesId || series.reportSeries || series.disagreement || series.gameIds.length !== rows.length ||
+      !first.time || Math.abs(series.time-first.time) > 120 || first.leagueId && first.leagueId !== series.leagueId) return false;
+  const ids = new Map();
+  const other = side => side === 'A' ? 'B' : 'A';
+  for (const report of reports) {
+    if (!report.matchId || report.league !== first.league || !(report.time < first.time) ||
+        report.leagueId && report.leagueId !== series.leagueId) continue;
+    const map = maps.get(report.matchId);
+    if (!map || map.leagueId !== series.leagueId || map.reportSeries && map.reportSeries !== report.reportSeries ||
+        !map.teamAId || !map.teamBId || !map.winner || !report.winner ||
+        !confirmedPair(report) || !confirmedPair(map) || map.disputedWinner || map.disagreement ||
+        !(Math.abs(map.time-report.time) <= 120)) continue;
+    const sides = [[report.winner,map.winner],[other(report.winner),other(map.winner)]];
+    if (!sides.some(([a,b]) => sameTeam(report,a,map,b))) continue;
+    for (const [a,b] of sides) {
+      const key = teamKey(report['team'+a]), id = map['team'+b+'Id'];
+      ids.set(key, ids.has(key) && ids.get(key) !== id ? null : id);
+    }
+  }
+  const a = ids.get(teamKey(first.teamA)), b = ids.get(teamKey(first.teamB));
+  if ((!a && !b) || a === null || b === null) return false;
+  const pair = {...first,teamAId:a,teamBId:b};
+  if (!teamOrder(pair,series)) return false;
+  return rows.every((row,i) => {
+    const map = maps.get(series.gameIds[i]);
+    if (map?.seriesId !== series.seriesId || map.leagueId !== series.leagueId || map.reportSeries ||
+        row.league !== first.league || row.leagueId !== first.leagueId || !row.winner || !map.winner ||
+        !(Math.abs(row.time-map.time) <= 120)) return false;
+    const order = teamOrder(pair,row) * teamOrder(pair,map);
+    return order && (row.winner === map.winner) === (order === 1);
+  });
+}
+
 function recentRows(live, games = completedMaps()) {
   const feed = state.feeds?.recent, reports = state.feeds?.reports, circuit = state.feeds?.circuit;
   const leagues = [...leagueResults.values()];
@@ -294,7 +335,7 @@ function recentRows(live, games = completedMaps()) {
     ? Date.now() / 1000 : Math.max(feed?.asOf || 0, reports?.asOf || 0, circuit?.asOf || 0, ...leagues.map((l) => l.asOf || 0));
   const since = anchor - 30 * 86400;
   const active = live.filter(r => r.scoreType === 'series');
-  const gameTimes = new Map(games.map((g) => [g.matchId, g.time]));
+  const maps = new Map(games.filter(g => g.matchId).map(g => [g.matchId,g]));
   const disputed = new Set(games.filter(g => g.disagreement).map(g => g.matchId));
   const reportsByMap = new Map(games.filter(g => g.reportedAsOf).map(g => [g.matchId, g.reportedAsOf]));
   const reportSeriesByMap = new Map(games.filter(g => g.matchId && g.reportSeries).map(g => [g.matchId,g.reportSeries]));
@@ -305,7 +346,7 @@ function recentRows(live, games = completedMaps()) {
   for (const league of leagues) {
     for (const series of league.rows) {
       if (series.status !== 'finished') continue;
-      const time = series.time || series.gameIds.map((id) => gameTimes.get(id)).find(Boolean);
+      const time = series.time || series.gameIds.map((id) => maps.get(id)?.time).find(Boolean);
       if (!time || time < since || time > anchor) continue;
       rows.push({ ...series, time, savedAsOf: league.state === 'snapshot' ? league.asOf : null,
         disagreement: series.gameIds.some(id => disputed.has(id)),
@@ -326,6 +367,11 @@ function recentRows(live, games = completedMaps()) {
       sameTournament(s,game) && teamOrder(s,game));
     if (candidates.length === 1) reported.add(game.reportSeries);
   }
+  for (const id of new Set(games.filter(g => !g.matchId && g.reportSeries && !reported.has(g.reportSeries)).map(g => g.reportSeries))) {
+    const temporary = games.filter(g => g.reportSeries === id).reverse();
+    if (temporary.length >= 2 && temporary.every(g => !g.matchId) &&
+        finished.filter(s => coversTemporaryMaps(s,temporary,maps,reports.matches)).length === 1) reported.add(id);
+  }
   for (const game of games) {
     if (!covered.has(game.matchId) && !reported.has(game.reportSeries) &&
         !seriesIds.has(game.leagueId + '/' + game.seriesId) && game.time >= since && game.time <= anchor)
@@ -336,9 +382,8 @@ function recentRows(live, games = completedMaps()) {
 function feedTime(row) {
   if (row.status === 'listed') return '<strong data-heartbeat="' + Number(row.lastUpdate) + '">' +
     (row.advanced ? 'Clock advanced' : 'Lobby listed') + '</strong>';
-  if (inPlay(row)) return inPlayScore(row);
   if (row.status === 'upcoming') return '<strong class="upcoming">' + startCountdown(row.time) + '</strong>';
-  return '<strong>' + e(state.scores ? matchResult(row) || 'Finished' : 'vs.') + '</strong>';
+  return matchStatus(row,feedHref(row));
 }
 function liveScorecard(row) {
   const stage = [row.stage, row.format?.toUpperCase()].filter(Boolean).join(' · ');
@@ -393,7 +438,7 @@ export function matchWidget() {
     widgetRows('upcoming', 'Upcoming', upcoming, narrow ? 4 : 12) +
     widgetRows('recent', 'Recent results', recent, narrow ? 3 : 10) +
     (!live.length && !upcoming.length && !recent.length ? empty('No verified matches for the selected tiers.') : '') +
-    scheduleNotice() +
+    scheduleNotice(upcoming) +
     '<a class="show-all" href="#matches">Show all matches</a></aside>'
   );
 }
@@ -466,18 +511,22 @@ export function archiveRows() {
     }))
     .sort((a, b) => b.time - a.time);
 }
-export function scheduleNotice() {
+export function scheduleNotice(rows = []) {
   const calendar = state.feeds?.upcoming;
-  if (calendar?.state === 'unavailable') return '<p class="ticker-footnote">Schedule temporarily unavailable.</p>';
-  return calendar?.state === 'snapshot' && calendar.asOf
-    ? '<p class="ticker-footnote">Last schedule update · ' + e(stamp(calendar.asOf)) + '</p>' : '';
+  if (calendar?.state === 'current') return '';
+  const starts = rows.filter(r => r.status === 'upcoming');
+  const asOf = starts.length && starts.every(r => r.observedAt) ? Math.min(...starts.map(r => r.observedAt)) :
+    calendar?.state === 'snapshot' && calendar.asOf;
+  if (asOf) return '<p class="ticker-footnote">Last schedule update · ' + e(stamp(asOf)) + '</p>';
+  return calendar?.state === 'unavailable' && !starts.length ? '<p class="ticker-footnote">Schedule temporarily unavailable.</p>' : '';
 }
 
 function lobbyList() {
   const completed = completedMaps(), rows = otherLobbies(liveRows(completed), completed);
   if (!rows.length) return '';
   const open = document.querySelector('.league-lobbies[open]') ? ' open' : '';
-  return '<details class="league-lobbies" data-lobby-as-of="' + Number(state.feeds.lobbies.asOf) + '"' + open +
+  const checked = Math.min(state.feeds.lobbies.asOf, ...rows.map(row => row.lastUpdate));
+  return '<details class="league-lobbies" data-lobby-as-of="' + checked + '"' + open +
     '><summary>Other league lobbies</summary><ul>' +
     rows.map(r => '<li><a href="' + e(feedHref(r)) + '">' + e(r.league + ' · ' + (r.teamA === 'Unknown' && r.teamB === 'Unknown'
       ? 'Teams pending' : r.teamA + ' vs. ' + r.teamB)) + '</a></li>').join('') + '</ul></details>';
@@ -547,7 +596,7 @@ export function matchColumns(source = '', sets = matchSets(source)) {
       return a.includes(t1) && b.includes(t2) || b.includes(t1) && a.includes(t2);
     })
   );
-  if (!source) return scheduleNotice() + scheduleView(current, recent, notice) + lobbyList();
+  if (!source) return scheduleNotice(current) + scheduleView(current, recent, notice) + lobbyList();
   const pane = f.mobilePanes[source] || (current.length || !recent.length ? 'upcoming' : 'recent');
   const archive = source === '2022' ? '20 March 2022 archive' : 'TI9 archive';
   const upcomingEmpty = 'No matching fixtures in the ' + archive + '.';
@@ -657,7 +706,8 @@ export function observedLineups(row) {
 
 export function fixtureView(id) {
   const liveId = String(id).replace(/^schedule-/, 'live-series-');
-  const r = feedRows(true).find(x => x.id === id || x.id === liveId) || leagueLobbies().find(x => x.id === id);
+  const r = feedRows(true).find(x => x.id === id || x.id === liveId) || leagueLobbies().find(x => x.id === id) ||
+    supplementaryMatches().find(x => x.id === id);
   if (!r)
     return (
       '<h1>Match information</h1>' +
@@ -686,7 +736,8 @@ export function fixtureView(id) {
       before:r.time || r.lastUpdate, games:[...(r.gameIds || []), r.matchId, r.currentMapId].filter(Boolean),
       seriesId:r.seriesId, reportSeries:r.reportSeries }) : '') +
     (r.gameTime != null ? '<p class="source-line">Game clock · ' + (r.gameTime < 0 ? 'Pregame' : duration(r.gameTime)) + '</p>' : '') +
-    (r.status === 'upcoming' ? scheduleNotice() : '') + '</div>' +
+    (r.href && r.observedAt ? '<p class="source-line">' + external(r.href,'Organizer match') + ' · Updated ' +
+      e(stamp(r.observedAt)) + '</p>' : r.status === 'upcoming' ? scheduleNotice([r]) : '') + '</div>' +
     matchContext({ ...r, href:feedHref(r) }) + '</div>';
 }
 export function tickerClick(target) {

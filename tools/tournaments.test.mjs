@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { catalog } from '../docs/catalogs.js';
 import { coverageHead, eventImage, tournamentInfo, eventEntrants } from '../docs/event-page.js';
-import { drawSlots } from '../docs/other-events.js';
-import { coverageResults, coverageFilter } from '../docs/listings.js';
+import { calendarView, drawSlots, tournamentRows } from '../docs/other-events.js';
+import { coverageResults, coverageListing, coverageFilter } from '../docs/listings.js';
 import { leagueGroups, loadLeague, normalizeLeague, reconcileSeriesGames } from '../docs/league.js';
-import { knownTournament, loadTiers, tournamentRef } from '../docs/tiers.js';
+import { calendarMatches, knownTournament, loadTiers, tournamentRef, toggleTier } from '../docs/tiers.js';
 import { confirmedPair, state } from '../docs/core.js';
 import { indexMatchSeries, upcomingRows } from '../docs/ticker.js';
 
@@ -82,6 +82,15 @@ test('season aliases have to identify one edition, not a qualifier or another ye
   assert.equal(knownTournament({name:cup.name},[cup,{...cup,id:92}]),undefined);
   assert.equal(knownTournament({name:'Cup Season 4 2030'},[{...cup,name:'Cup IV'}]).id,cup.id);
   assert.equal(knownTournament({name:'Cup Season 4 2030'},[{...cup,name:'Cup IV Qualifier'}]),undefined);
+  assert.equal(knownTournament({league:'Cup S4'},[{...cup,name:'Cup Season 4 2030'}]).id,cup.id);
+  assert.equal(knownTournament({league:'Cup IV 2031'},[{...cup,name:'Cup Season 4 2030'}]),undefined);
+  assert.equal(knownTournament({name:'Cup IV'},[{...cup,alias:'Cup IV'}]).id,cup.id);
+});
+
+test('a stage ID resolves a shortened series label but cannot override conflicting league IDs', () => {
+  const event = {...cup,leagueId:cup.id,stages:[{fixtures:[{id:42}]}]};
+  const match = {league:'Winter',reportSeries:42};
+  assert.deepEqual(calendarMatches(event,[match,{...match,leagueId:cup.id+1}]),[match]);
 });
 
 test('playoff paths need a complete one-to-one match by round, format and position, not schedule order', () => {
@@ -110,6 +119,13 @@ test('new editions move through the tournament list and teams are searchable in 
     coverageFilter.layout = layout;
     assert.match(coverageResults(),/Upcoming tournaments[\s\S]*2 teams[\s\S]*North Star/);
   }
+  for (const [name,query] of [['DreamLeague S31 Qualifiers','dreamleague SEASON 31'],
+      ['DreamLeague Season 31 Qualifiers','DreamLeague s31']]) {
+    event.name = name;
+    coverageFilter.text = query;
+    assert.ok(coverageResults().includes(name));
+  }
+  event.name = cup.name;
   coverageFilter.text = cup.name;
   date.mock.mockImplementation(() => Date.parse('2030-02-01'));
   assert.match(coverageResults(),/Ongoing tournaments/);
@@ -154,6 +170,65 @@ test('a newly published tournament opens before any results and needs no bundled
   assert.equal(record.startDate,cup.startDate);
   assert.equal(record.ticket,false);
   assert.equal(record.series.length,0);
+});
+
+test('a supplemental event is searchable by team and opens with its own dates, tier and confirmed fixtures', async t => {
+  const saved = {feeds:state.feeds,extras:state.extras,scores:state.scores};
+  t.after(() => { Object.assign(state,saved); coverageFilter.text = ''; toggleTier(0); });
+  loadTiers({records:{}, matches:{}, leagues:{}, coverages:{}});
+  state.extras = {events:{}};
+  state.feeds = {upcoming:{events:[],matches:[]}};
+  t.mock.method(Date,'now',() => Date.parse('2030-01-23'));
+  const asOf = Date.now()/1000, name = 'Open Cup 2030', url = 'https://example.com/cup';
+  const pair = {id:'m1',league:name,teamA:'North Star',teamB:'Sunrise',status:'upcoming',time:asOf+2*86400,href:url+'/match',format:'Bo3'};
+  const result = {...pair,id:'m2',status:'finished',time:asOf-300,href:url+'/result',scoreType:'series',scoreA:2,scoreB:1};
+  const forfeit = {...pair,id:'m3',status:'finished',time:asOf-600,href:url+'/forfeit',forfeit:true};
+  const body = JSON.stringify({rows:[{name,host:'Cup League',startDate:'2030-01-22',endDate:'2030-01-27',url,checked:asOf,
+    teams:['North Star','Sunrise','Red'], tier:{tier:2,name,kind:'tournament',source:url,provider:'Esports Schedule'},
+    matches:[pair,result,forfeit,{...pair,id:'m4',time:asOf-1,href:url+'/old'},{...pair,id:'m5',teamB:'TBD',href:url+'/slot'},
+      {...result,id:'m6',scoreB:2,href:url+'/invalid'}, {...pair,id:'m7',href:'javascript:alert(1)'}]}]});
+  const entry = {file:'events.json', asOf, sha256:createHash('sha256').update(body).digest('hex')};
+  t.mock.method(globalThis,'fetch',async url => new URL(url).pathname.endsWith('/index.json')
+    ? Response.json({routes:{'/api/catalog/events':entry}}) : new Response(body));
+  assert.doesNotMatch(coverageListing().options,/Cup League/);
+  await catalog('events');
+  coverageFilter.text = 'Sunrise';
+  const listing = coverageListing();
+  assert.match(listing.options,/Cup League/);
+  assert.match(listing.body,/Ongoing tournaments[\s\S]*href="#calendar\/Open%20Cup%202030"[\s\S]*Tier 2[\s\S]*3 teams/);
+  assert.equal(tournamentInfo({name}).facts.startDate,'2030-01-22');
+  toggleTier(1);
+  assert.doesNotMatch(coverageResults(),/Open Cup 2030/);
+  toggleTier(2);
+  assert.match(coverageResults(),/Open Cup 2030/);
+  state.scores = false;
+  const page = calendarView(name);
+  assert.match(page,/22[^<]*27 Jan 2030/);
+  assert.match(page,/Last schedule update/);
+  assert.match(page,/Tier 2/);
+  assert.match(page,/href="https:\/\/example\.com\/cup"/);
+  assert.match(page,/href="https:\/\/example\.com\/cup\/match"/);
+  assert.equal(page.match(/class="match-row"/g).length,3);
+  assert.match(page,/>Forfeit</);
+  assert.doesNotMatch(page,/javascript:|\/cup\/(old|slot|invalid)|>2 : 1</);
+  assert.match(page,/>Show result</);
+  state.scores = true;
+  assert.match(calendarView(name),/>2 : 1</);
+  state.feeds.upcoming.events = [{name,startDate:'2030-01-22',endDate:'2030-01-27'}];
+  state.feeds.upcoming.matches = [{...pair,id:'schedule-123',time:pair.time+600,href:'#fixture/schedule-123'}];
+  const merged = calendarView(name);
+  assert.doesNotMatch(merged,/\/cup\/match/);
+  assert.match(merged,/>2 : 1</);
+  assert.equal(merged.match(/class="match-row"/g).length,3);
+});
+
+test('temporary maps without a Steam ID neither replace real maps nor duplicate a finished series', () => {
+  const map = {teamA:'Blue',teamB:'Red',reportSeries:12,status:'finished',scoreType:'kills'};
+  const maps = [{...map,id:'report-_ps-12-2'}, {...map,id:'report-77',matchId:77}];
+  assert.equal(tournamentRows(null,maps).length,2);
+  const final = {id:12,teamIds:['Blue','Red'],bestOf:3,status:'finished',score:[2,0]};
+  const report = {stages:[{id:5,rounds:[],fixtures:[final]}]};
+  assert.deepEqual(tournamentRows(report,maps).map(r => r.id), ['stage-12']);
 });
 
 test('calendar positions are not confirmed pairings until two different teams are named', () => {

@@ -72,7 +72,7 @@ export function matchStatus(row, key, mapLabel = true) {
   if (row.status === 'finished' || row.status === 'defwin') {
     if (row.disputedWinner) return 'Result pending';
     const result = matchResult(row);
-    if (!result) return 'Finished';
+    if (!result) return row.forfeit ? 'Forfeit' : 'Finished';
     const show = isRevealed(key);
     const kind = row.status === 'defwin' ? 'Walkover score' : seriesResult(row) ? 'Series score' : 'Map result';
     const displayValue = mapLabel && kind === 'Map result' ? result + ' · Map' : result;

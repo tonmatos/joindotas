@@ -1,4 +1,4 @@
-import { state, e, readPref, writePref } from './core.js';
+import { state, e, readPref, writePref, confirmedPair, validSeriesScore, safeURL } from './core.js';
 import { knownCatalog } from './catalogs.js';
 
 const selected = new Set(
@@ -14,6 +14,7 @@ const normalize = (name) =>
     .replace(/\p{M}/gu, '')
     .replace(/\bs(\d+)\b/g, 'season$1')
     .replace(/[^\p{L}\p{N}]/gu, '');
+export { normalize as tournamentKey };
 let names = new Map();
 
 export function loadTiers(data) {
@@ -26,7 +27,11 @@ export function loadTiers(data) {
 export function tierFor({ matchId, gameId, coverageId, leagueId, name, competition }) {
   const d = state.tiers;
   const exact = d.records[d.matches[matchId] || d.games?.[gameId]] || names.get(normalize(competition));
-  return exact || d.records[d.coverages[coverageId] || d.leagues[leagueId]] || names.get(normalize(name));
+  const curated = exact || d.records[d.coverages[coverageId] || d.leagues[leagueId]] || names.get(normalize(name));
+  if (curated || matchId || coverageId) return curated;
+  const ticket = leagueId && knownTournament({leagueId});
+  const scheduled = knownCatalog('events')?.data.rows;
+  return scheduled?.find(row => row.name === (ticket?.name || name) || row.name === ticket?.alias)?.tier;
 }
 // Never join two seasons or qualifiers by a partial title. Spectate may append the year.
 export function knownTournament({ leagueId, name, league }, rows = knownCatalog('tournaments')?.data.rows || []) {
@@ -35,9 +40,9 @@ export function knownTournament({ leagueId, name, league }, rows = knownCatalog(
   const key = normalize(label);
   if (!key) return;
   const matches = rows.filter(row => {
-    if (normalize(row.name) === key) return true;
+    if (normalize(row.name) === key || row.alias && normalize(row.alias) === key) return true;
     const year = row.startDate?.slice(0, 4);
-    if (!/^\d{4}$/.test(year) || !label.includes(year)) return false;
+    if (!row.name || !/^\d{4}$/.test(year) || !(label.includes(year) || row.name.includes(year))) return false;
     const edition = new RegExp('\\b' + year + '\\b');
     const title = text => normalize(text.replace(edition, '').replace(/\bseries\s+(?=\d+\s*$)/i,'season ')
       .replace(/\b(?=[XVI])(X{0,3})(IX|IV|V?I{0,3})\s*$/, (_,tens,units) =>
@@ -54,7 +59,7 @@ export function tournamentRef({ leagueId, league, name = league }) {
     name = event.name;
   }
   const tier = tierFor({ leagueId, name });
-  if (tier?.kind === 'tournament') {
+  if (tier?.kind === 'tournament' && !tier.provider) {
     name = tier.name;
     if (!leagueId) {
       const ids = Object.keys(state.tiers.leagues).filter(id => tierFor({leagueId:id}) === tier);
@@ -75,6 +80,26 @@ export function sameTournament(a, b) {
   return Boolean(record && record === tierFor({ leagueId:b.leagueId, name:b.league }));
 }
 
+export function supplementaryEvents() {
+  const draws = knownCatalog('draws')?.data.rows || [];
+  return (knownCatalog('events')?.data.rows || []).filter(event =>
+    !knownTournament(event,draws.filter(d => d.startDate <= event.endDate && d.endDate >= event.startDate)));
+}
+
+export function supplementaryMatches(events = supplementaryEvents()) {
+  const at = Date.now()/1000;
+  return events.flatMap(event => (event.matches || []).filter(r => {
+    if (!r.id || r.league !== event.name || !confirmedPair(r) || !safeURL(r.href) ||
+        !Number.isSafeInteger(r.time) || r.time <= 0) return false;
+    if (r.status === 'upcoming') return r.time > at;
+    if (r.status !== 'finished' || r.time > at) return false;
+    if (r.forfeit) return r.scoreA == null && r.scoreB == null && !r.winner;
+    const best = Number(/^Bo([13579])$/i.exec(r.format)?.[1]);
+    return r.scoreType === 'series' && validSeriesScore(r.scoreA,r.scoreB,best) &&
+      Math.max(r.scoreA,r.scoreB) === Math.ceil(best/2);
+  }));
+}
+
 // The calendar uses a shorter title than the stage directory. Prefer their shared event ID.
 export function reportedEvents() {
   const calendar = state.feeds?.upcoming?.events || [];
@@ -85,17 +110,21 @@ export function reportedEvents() {
   });
 }
 export function reportedEvent(leagueId, name) {
-  const rows = reportedEvents().filter(row => leagueId ? row.leagueId === leagueId :
-    !row.leagueId && (row.name === name || row.name === name + ' ' + row.startDate.slice(0,4)));
+  const rows = reportedEvents().filter(row => leagueId ? row.leagueId === Number(leagueId) : !row.leagueId);
+  if (!leagueId) return knownTournament({name},rows);
   if (rows.length === 1) return rows[0];
 }
 
 export function calendarMatches(event, rows) {
-  const title = {league:event.name};
+  const title = {league:event.name, leagueId:event.leagueId};
+  const series = new Set((event.stages || []).flatMap(s =>
+    [...(s.fixtures || []), ...(s.rounds || []).flatMap(r => r.matches)].map(m => m.id).filter(Boolean)));
+  const compatible = r => !event.leagueId || !r.leagueId || r.leagueId === event.leagueId;
+  const belongs = r => series.has(r.reportSeries) || sameTournament(r,title) ||
+    !r.leagueId && knownTournament({league:r.league},[event]);
   const reported = new Set((state.feeds?.reports?.matches || []).filter(r => r.matchId &&
-    sameTournament(r,title)).map(r => r.matchId));
-  return rows.filter(r => sameTournament(r,title) || r.league === event.name + ' ' + event.startDate?.slice(0,4) ||
-    reported.has(r.matchId) || r.gameIds?.some(id => reported.has(id)));
+    compatible(r) && belongs(r)).map(r => r.matchId));
+  return rows.filter(r => compatible(r) && (belongs(r) || reported.has(r.matchId) || r.gameIds?.some(id => reported.has(id))));
 }
 function levels(record) {
   if (record?.tier) return [record.tier];
@@ -150,7 +179,7 @@ export function tierCredit(record) {
   return unique
     .map(
       (r) =>
-        `<a class="event-tier" href="${e(r.source)}" target="_blank" rel="noopener noreferrer" title="${e(r.name)} · Liquipedia">${e(tierLabel(r))}</a>`
+        `<a class="event-tier" href="${e(r.source)}" target="_blank" rel="noopener noreferrer" title="${e(r.name)} · ${e(r.provider || 'Liquipedia')}">${e(tierLabel(r))}</a>`
     )
     .join('');
 }

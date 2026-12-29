@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 import catalogs
+import epc
 from pages import ORIGIN
 
 DATA = Path(__file__).resolve().parents[1] / 'docs/data'
@@ -266,6 +267,106 @@ def tournament_draws(directory, previous, budget, note):
     return list((prior | rows).values())
 
 
+def scheduled_events(previous, budget, note):
+    cutoff = datetime.fromtimestamp(NOW-30*86400, timezone.utc).date().isoformat()
+    today = datetime.fromtimestamp(NOW, timezone.utc).date().isoformat()
+    rows = {r['url']:r for r in previous if r['endDate'] >= cutoff}
+    links = {}
+    for index in ('schedule/', 'tournaments/'):
+        try:
+            html, _ = fetch(catalogs.SCHEDULE+index,budget,text=True)
+            links.update(dict.fromkeys(catalogs.schedule_links(html)))
+        except (OSError, ValueError) as exc:
+            note('Dota 2 '+index,exc)
+    # A qualifier or division can be linked only from the main edition.
+    # Keep this optional source bounded even when pages are slow or roll over.
+    queue = sorted(links,key=lambda url:rows.get(url,{}).get('checked',0))
+    deadline = time()+75
+    remaining = 32
+    for url in queue:
+        saved = rows.get(url,{})
+        if saved.get('checked',0) > NOW-6*3600:
+            continue
+        if not remaining or time() >= deadline:
+            break
+        remaining -= 1
+        try:
+            html, at = fetch(url,budget,text=True)
+            row = catalogs.schedule_event(url,html,at)
+            if row['endDate'] < cutoff or at < saved.get('checked',0):
+                continue
+            if row['endDate'] >= today and url in links:
+                for tr in re.findall(r'<tr>(.*?)</tr>',html,re.S):
+                    if '<td>Upcoming</td>' in tr:
+                        queue.extend(link for link in catalogs.schedule_links(tr) if link not in queue)
+            if all(saved.get(k) == row[k] for k in ('name','startDate','endDate')) and saved.get('matches'):
+                row.update(teams=saved['teams'],teamCount=len(saved['teams']),matches=saved['matches'],matchesChecked=saved['matchesChecked'])
+            rows[url] = row
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            note(url,exc)
+    # Don't let a missing or unfinished prior season block the current one.
+    attempts = 0
+    for row in sorted(rows.values(),key=lambda r:(r['endDate'] < today, r.get('matchesChecked',0))):
+        url = epc.event_url(row['name'])
+        if not url or row.get('matchesChecked',0) > datetime.fromisoformat(row['endDate']+'T00:00:00+00:00').timestamp()+2*86400:
+            continue
+        try:
+            html, at = fetch(url,budget,text=True)
+            teams, matches = epc.field_and_matches(row,html,at)
+            if matches and at >= row.get('matchesChecked',0):
+                row.update(teams=teams,teamCount=len(teams),matches=matches,matchesChecked=at)
+        except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+            note(url,exc)
+        attempts += 1
+        if attempts == 2:
+            break
+    if not links:
+        note('Dota 2 schedule',ValueError('No event links'))
+    return list(rows.values())
+
+
+def current_leagues(infos, recent, known, now):
+    # A ticket can span several seasons. Valve's start_timestamp filter drops
+    # them, and most_recent_activity can predate even the latest completed map.
+    cutoff = now - 30*86400
+    observed = {r.get('leagueId') for r in recent if cutoff <= r.get('time',0) <= now}
+    observed.update(r.get('leagueid') for r in known if cutoff <= r.get('start_time',0) <= now)
+    rows, active = [], []
+    for info in infos:
+        lid = info.get('league_id')
+        if type(lid) != int or not 0 < lid < 2**32 or info.get('tier',0) < 2 or not (info.get('name') or '').strip():
+            continue
+        start, end = info.get('start_timestamp',0), info.get('end_timestamp',0)
+        played = lid in observed or cutoff <= info.get('most_recent_activity',0) <= now+60
+        if not played and start < (now//86400-90)*86400:
+            continue
+        rows.append(info)
+        if played or 0 < start <= now+90*86400 and end >= cutoff:
+            active.append((lid not in observed, end < now, abs(start-now), lid))
+    return rows, list(dict.fromkeys(entry[-1] for entry in sorted(active)))[:20]
+
+
+def link_edition(rows, events, ticket):
+    for row in rows:
+        matches = [e for e in events if e.get('host') and e['name'].casefold()==row['name'].casefold()
+                   and row.get('startDate','9999') <= e['endDate'] and e['startDate'] <= row.get('endDate','')]
+        if len(matches)==1:
+            row.setdefault('host',matches[0]['host'])
+    # NarodCast used a season-wide Valve registration for CIS Battle 5.
+    # Stop applying the reviewed match link if the ticket gains another edition.
+    event = next((e for e in events if e['url'] == catalogs.SCHEDULE+'events/narodcast-cis-battle-5/'
+                  and e['name'] == 'CIS Battle 5' and e.get('host') == 'NarodCast'),None)
+    league = next((r for r in rows if r['id']==19635 and r['name']=='PREMIER SERIES 2'),None)
+    series = ticket.get('series_infos') or []
+    if not event or not league or not any('9176042671' in (s.get('match_ids') or []) for s in series):
+        return
+    start = datetime.fromisoformat(event['startDate']+'T00:00:00+00:00').timestamp()
+    end = datetime.fromisoformat(event['endDate']+'T00:00:00+00:00').timestamp()+86400
+    if all(type(s.get('start_time')) is int and start <= s['start_time'] < end for s in series):
+        league.update(alias=league['name'],ticket=False)
+        league.update({key:event[key] for key in ('name','host','url','startDate','endDate','prizePool') if key in event})
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     manifest = load(OUT/'index.json', {'routes':{},'retry':{}})
@@ -376,6 +477,15 @@ def main():
     try:
         listing, at = fetch(catalogs.SPECTATE+'recent-completed',budget)
         reports, posted = catalogs.recent_series(listing,NOW)
+        # Resolve temporary map IDs once for visitors who cannot reach the series page.
+        games = reports['games']
+        ids = dict.fromkeys(g['seriesId'] for g in games if g.get('_tempId') and type(g['seriesId']) is int and 0 < g['seriesId'] < 2**53)
+        for sid in list(ids)[:4]:
+            try:
+                page, _ = fetch(catalogs.SPECTATE+'series-page&id='+str(sid),budget)
+                catalogs.identify_maps(games,sid,page)
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                note('Series '+str(sid),exc)
         publish('/api/spectate/results','spectate-results.json',reports,min(posted,at))
     except (OSError, ValueError, TypeError, KeyError) as exc:
         note('Spectate results',exc)
@@ -385,6 +495,10 @@ def main():
         publish_catalog('draws',draws,at)
     except (OSError, ValueError, TypeError, KeyError) as exc:
         note('Tournament draws',exc)
+
+    events = scheduled_events(load(OUT/'events.json',{}).get('rows',[]),budget,note)
+    if events:
+        publish_catalog('events',events,max(max(r['checked'],r.get('matchesChecked',0)) for r in events))
 
     for key in REGIONS:
         try:
@@ -440,21 +554,18 @@ def main():
             save(DATA/'feeds.json',state)
     except (OSError,ValueError,TypeError,KeyError) as exc:
         note('recent maps',exc)
+    recent = load(DATA/'feeds.json',{}).get('recent',{}).get('matches',[])
+    known = load(OUT/'valve-results.json',{'games':[]})['games']
+    registry_rows = []
     try:
-        registry, at = fetch(VALVE+'IDOTA2DPC/GetLeagueInfoList/v001?start_timestamp='+str((NOW//86400-90)*86400)+'&min_tier=2',budget)
-        active = sorted((v for v in registry['infos'] if v.get('tier',0)>=2 and type(v.get('league_id')) is int and
-                         (NOW-30*86400 <= v.get('most_recent_activity',0) <= NOW+60 or
-                          0 < v.get('start_timestamp',0) <= NOW+90*86400 and v.get('end_timestamp',0) >= NOW-30*86400)),
-                        key=lambda v:(v.get('end_timestamp',0) < NOW, abs(v.get('start_timestamp',0)-NOW)))
-        leagues = list(dict.fromkeys(v['league_id'] for v in active))[:20]
+        registry, registry_at = fetch(VALVE+'IDOTA2DPC/GetLeagueInfoList/v001?min_tier=2',budget)
+        infos, leagues = current_leagues(registry['infos'],recent,known,NOW)
+        registry_rows = catalogs.tournaments(infos,blast_html,blast_pages,load(OUT/'organizer-esl.json',{}))
         if leagues:
-            publish('/api/recent-leagues','recent-leagues.json',leagues,at)
-        rows = catalogs.tournaments(registry['infos'],blast_html,blast_pages,load(OUT/'organizer-esl.json',{}))
-        publish_catalog('tournaments',rows,at)
+            publish('/api/recent-leagues','recent-leagues.json',leagues,registry_at)
     except (OSError, ValueError, TypeError, KeyError) as exc:
         note('registry',exc)
     leagues = load(OUT/'recent-leagues.json',[])
-    known = load(OUT/'valve-results.json',{'games':[]})['games']
     summary = {row['match_id']:row for row in known if row.get('start_time',0)>=NOW-30*86400}
     archived = {int(path.stem.split('-')[-1]) for path in DATA.glob('league-*.json')} | {10749}
     tickets = set(leagues) | archived
@@ -504,11 +615,13 @@ def main():
                     note(str(game),exc)
         except (OSError,ValueError,TypeError,KeyError) as exc:
             note(str(league),exc)
+    if registry_rows:
+        link_edition(registry_rows,events,load(OUT/'league-19635.json',{}))
+        publish_catalog('tournaments',registry_rows,registry_at)
     rows=sorted(summary.values(),key=lambda row:row['start_time'],reverse=True)[:100]
     if rows:
         publish('/api/valve-results','valve-results.json',{'games':rows,'listed':len(rows)},max(r['observedAt'] for r in rows))
     # Only request maps present in both a Valve ticket and OpenDota's completed results.
-    recent = load(DATA/'feeds.json',{}).get('recent',{}).get('matches',[])
     # Even a complete Valve scoreboard has no bans; corroborate the draft independently.
     recent_ticket_maps = sorted((r for r in recent if ticket_maps.get(r.get('matchId')) ==
                                 (r.get('leagueId'), {r.get('teamAId'),r.get('teamBId')})),
