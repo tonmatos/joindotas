@@ -58,7 +58,7 @@ def main():
     OUT.mkdir(exist_ok=True)
     with ThreadPoolExecutor(max_workers=4) as pool:old['routes'].update(dict(pool.map(restore,prior['routes'].items())))
     for key,until in prior.get('retry',{}).items():
-        if key in ('valve','opendota','api.steampowered.com','blast.tv','pro.eslgaming.com','spectateesports.live','esportsschedule.com','epc-tournament.com') and type(until) is int:old['retry'][key]=max(old['retry'].get(key,0),until)
+        if key in ('valve','opendota','api.steampowered.com','blast.tv','pro.eslgaming.com','spectateesports.live','esportsschedule.com','epc-tournament.com','eplays.pro') and type(until) is int:old['retry'][key]=max(old['retry'].get(key,0),until)
     save(OUT/'index.json',old)
     boards=load(DATA/'rankings.json',{})
     for key,board in json.loads(download('rankings.json')).items():

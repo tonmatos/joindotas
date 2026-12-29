@@ -14,18 +14,31 @@ def event_url(name):
         return BASE + 'season-' + edition[1] + '?tab=matches'
 
 
-def field_and_matches(event, html, checked):
+def season_links(html):
+    editions = re.findall(r'<a\b[^>]*\shref="(?:https://epc-tournament\.com)?/tournaments/season-([1-9][0-9]{0,2})/?(?:\?tab=matches)?"', html)
+    return [event_url('Esports Pro Circuit Season '+n) for n in sorted(set(editions),key=int,reverse=True)[:2]]
+
+
+def season_event(url, html, checked):
     # Next.js can split the public tournament view across several text chunks.
     scripts = re.findall(r'<script>self\.__next_f\.push\(([^<]+)\)</script>', html)
     body = ''.join(c[1] for c in map(json.loads, scripts) if isinstance(c, list) and len(c) == 2 and c[0] == 1)
     start = body.index('"view":{"meta":') + len('"view":')
     view = json.JSONDecoder().raw_decode(body, start)[0]
     meta = view['meta']
-    url = event_url(event['name'])
-    if (not url or meta['game'] != 'dota2' or meta['name'] != event['name']
+    if (not url or meta['game'] != 'dota2' or event_url(meta['name']) != url
             or BASE + meta['slug'] + '?tab=matches' != url
-            or meta['startsAt'][:10] != event['startDate'] or meta['endsAt'][:10] != event['endDate']):
+            or meta.get('status') not in ('UPCOMING','ONGOING','FINISHED')):
         raise ValueError('Wrong Esports Pro Circuit edition')
+    start, end = (datetime.fromisoformat(meta[key]) for key in ('startsAt','endsAt'))
+    if end < start:
+        raise ValueError('Invalid EPC season dates')
+    event = dict(name=meta['name'], startDate=start.date().isoformat(), endDate=end.date().isoformat(),
+                 url=url, source='Esports Pro Circuit', host='EPC', checked=checked)
+    if meta.get('currency') == 'USD' and type(meta.get('prizePool')) is int and meta['prizePool'] > 0:
+        event['prizePool'] = meta['prizePool']
+    if isinstance(meta.get('locationType'),str) and meta['locationType'].strip():
+        event['location'] = meta['locationType'].strip()
     entrants, series = view['participants'], view['matches']
     if not isinstance(entrants, list) or not isinstance(series, list) or len(entrants) > 128 or len(series) > 512:
         raise ValueError('Invalid EPC tournament field')
@@ -71,7 +84,11 @@ def field_and_matches(event, html, checked):
         else:
             continue
         rows[mid] = row
-    return [name for name in teams.values() if stage_team_key(name)], list(rows.values())
+    event.update(teams=[name for name in teams.values() if stage_team_key(name)],
+                 matches=list(rows.values()), matchesChecked=checked)
+    if teams and len(event['teams']) == len(teams):
+        event['teamCount'] = len(teams)
+    return event
 
 
 def check():
@@ -80,12 +97,28 @@ def check():
                   scheduledAt='2030-01-01T12:00:00Z', bestOf=3, winner='B', scoreA=1, scoreB=2,
                   a=dict(kind='team',participantId='a'), b=dict(kind='team',participantId='b'))
     ready = dict(series, id='match4', state='ready', winner=None, scoreA=None, scoreB=None, scheduledAt='2030-01-03T12:00:00Z')
-    view = dict(meta=dict(game='dota2', name=event['name'], slug='season-9', startsAt=event['startDate'], endsAt=event['endDate']),
+    view = dict(meta=dict(game='dota2', name=event['name'], slug='season-9', status='ONGOING',
+                          startsAt=event['startDate'], endsAt=event['endDate'], currency='USD',prizePool=50000),
                 participants=[dict(id='a',name='North'),dict(id='b',name='South')],
                 matches=[series, dict(series,id='match2',winner='A'), dict(series,id='match3',b=dict(kind='tbd')),
                          ready, dict(series,id='match5',resultType='FORFEIT',forfeitBy='A')])
-    chunk = json.dumps([1, json.dumps(dict(view=view),separators=(',',':'))])
-    teams, rows = field_and_matches(event, '<script>self.__next_f.push('+chunk+')</script>', 1893542400)
+    def page(**changes):
+        data = dict(view,meta=dict(view['meta'],**changes))
+        chunk = json.dumps([1, json.dumps(dict(view=data),separators=(',',':'))])
+        return '<script>self.__next_f.push('+chunk+')</script>'
+    url = event_url(event['name'])
+    links = ''.join('<a href="'+path+'"></a>' for path in ('/tournaments/season-9','/tournaments/season-9',
+                    BASE+'season-10','/tournaments/season-10-open-qualifier','https://example.com/tournaments/season-11'))
+    assert season_links(links) == [BASE+'season-10?tab=matches',url]
+    season = season_event(url,page(),1893542400)
+    assert season['teamCount']==2 and season['prizePool']==50000 and season['url']==url
+    for change in [dict(slug='season-8'),dict(game='other'),dict(status='CANCELLED'),dict(endsAt='2029-12-31')]:
+        try:
+            season_event(url,page(**change),1893542400)
+        except ValueError:
+            continue
+        raise AssertionError('Accepted wrong EPC season')
+    teams, rows = season['teams'], season['matches']
     assert teams == ['North','South']
     assert [(m['id'], m.get('scoreA'), m.get('scoreB')) for m in rows] == [
         ('match1', 1, 2), ('match4', None, None), ('match5', None, None)]

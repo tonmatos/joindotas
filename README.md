@@ -1,6 +1,6 @@
 # joindotas
 
-[Open the full site](https://joindotas.pages.dev/). Version 0.4.30, published edition for 2026-12-28 (America/Bogota).
+[Open the full site](https://joindotas.pages.dev/). Version 0.4.31, published edition for 2026-12-29 (America/Bogota).
 
 An independent, noncommercial reconstruction of joinDOTA’s 2019–2022 website. The original application powers the home page, matchticker, search, filters, tournament brackets, draft and scoreboard views, player and team profiles, hero directory and rankings. The [Archive](https://joindotas.pages.dev/archive/) holds the dated historical editions, separate from current news, matches and events. Live scores and completed results are hidden by default. It uses licensed editorial images and open fonts. [Credits](https://joindotas.pages.dev/credits/)
 
@@ -22,7 +22,9 @@ The homepage opens with Valve’s latest announcement. If the news request fails
 
 [Tournaments](https://joindotas.pages.dev/events/) separates ongoing events, upcoming editions and the last 30 days of recent tournaments. Search by tournament or team in either layout. The hourly refresh discovers editions, participants and elimination rounds from Valve and Spectate. Visible tournament pages check the current Spectate stages every 30 seconds, independently of the hourly publication. Confirmed pairings, live scores and finished results update the draw and match list together. A failed check keeps the last dated record. Numbered matches use Valve advancement paths only when the rounds, positions and series formats agree. Otherwise the rounds stand alone. Unannounced teams stay pending.
 
-The refresh checks the full professional Valve registry for recent activity and completed maps, including seasons registered more than 90 days ago. A ticket may cover several tournaments. [Esports Schedule](https://esportsschedule.com/dota-2/tournaments/) adds source-linked editions and regional qualifiers before they appear in Valve or Spectate. Dates, tiers and roster names are adapted from [Liquipedia contributors](https://liquipedia.net/dota2/) via Esports Schedule under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). [Esports Pro Circuit](https://epc-tournament.com/tournaments) supplies its confirmed teams, match times and results. An empty or unavailable source does not erase previously checked events.
+The refresh checks the full professional Valve registry for recent activity and completed maps, including seasons registered more than 90 days ago. A ticket may cover several tournaments. [Esports Schedule](https://esportsschedule.com/dota-2/tournaments/) adds source-linked editions and regional qualifiers before they appear in Valve or Spectate. Dates, tiers and roster names are adapted from [Liquipedia contributors](https://liquipedia.net/dota2/) via Esports Schedule under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+
+The [ESL Pro Tour](https://pro.eslgaming.com/tour/dota2/season26-27/) calendar and [Esports Pro Circuit](https://epc-tournament.com/tournaments/) season directory are checked independently. EPC supplies its confirmed teams, match times and results. FACEIT registrations from [ePlayS](https://eplays.pro/API/) identify regional DreamLeague qualifiers within ESL's announced dates. A regional round with only a confirmed start does not inherit the end of the whole qualifying window. An empty or unavailable source does not erase previously checked events.
 
 New teams and events do not need a hand-written entry. The original archive, historical artwork and identity mappings, reviewed corrections to provider records, tier overrides, feed endpoints, fallback channels and site navigation remain curated. An unclassified event can still appear under All tiers.
 

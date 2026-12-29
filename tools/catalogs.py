@@ -3,7 +3,7 @@ from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
 from html.parser import HTMLParser
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from xml.etree import ElementTree
 import json
 import re
@@ -19,6 +19,7 @@ PATCHES = 'https://www.dota2.com/datafeed/patchnoteslist?language=english'
 TOURNAMENTS = 'https://blast.tv/dota/tournaments'
 BLAST = TOURNAMENTS + '/blast-slam-ix/series'
 ESL = 'https://pro.eslgaming.com/dreamleague/'
+EPT = 'https://pro.eslgaming.com/tour/dota2/'
 SPECTATE = 'https://spectateesports.live/api/tournaments?mode='
 STAGE = 'https://spectateesports.live/api/tournament-detail?id='
 SCHEDULE = 'https://esportsschedule.com/dota-2/'
@@ -410,6 +411,64 @@ class EventPage(HTMLParser):
                 pass
         elif not self.section and text.strip():
             self.words.append(text.strip())
+
+
+def tour_url(day):
+    year = day.year - (day.month < 8)
+    return EPT + f'season{year%100:02}-{(year+1)%100:02}/'
+
+
+def tour_events(url, html, checked):
+    # The tour spans two years. The page's status badges can refer to the
+    # previous season; use the dated schedule, not a badge or the arena dates.
+    page = EventPage()
+    page.feed(html)
+    words = page.words
+    season = words and re.fullmatch(r'EPT Season (20\d\d)/(20\d\d) - Dota 2 - ESL Pro Tour',words[0])
+    if not season or int(season[2]) != int(season[1])+1 or tour_url(date(int(season[2]),1,1)) != url:
+        raise ValueError('Wrong ESL Pro Tour season')
+    first = int(season[1])
+    months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()
+
+    def dates(text):
+        span = re.fullmatch(r'([A-Z][a-z]{2}) (\d{1,2}) - (?:([A-Z][a-z]{2}) )?(\d{1,2})',text)
+        if not span:
+            raise ValueError('Missing ESL date range')
+        m, n = months.index(span[1])+1, months.index(span[3] or span[1])+1
+        start, end = date(first+(m<8),m,int(span[2])), date(first+(n<8),n,int(span[4]))
+        if not 0 <= (end-start).days <= 31:
+            raise ValueError('Wrong ESL date range')
+        return dict(startDate=start.isoformat(),endDate=end.isoformat())
+
+    rows = []
+    for i,label in enumerate(words[:-1]):
+        if re.fullmatch(r'Season \d{1,3}',label):
+            name = 'DreamLeague '+label
+        elif re.fullmatch(r'Series \d{1,3}',label):
+            name = 'DreamLeague Division 2 '+label
+        elif (label == 'EUROPE' and 'Munich 2027' in words and first == 2026
+              and 'https://www.esl-one.com/munich/' in html):
+            name = 'ESL One Munich 2027'
+        else:
+            continue
+        source = url+'#:~:text='+quote(label)
+        common = dict(host='ESL Gaming',source='ESL Pro Tour',checked=checked)
+        event = dict(name=name,url=source,**dates(words[i+1]),**common)
+        rows.append(event)
+        for fact in words[i+2:i+5]:
+            if field := re.fullmatch(r'(\d{1,3}) Teams',fact):
+                event['teamCount'] = int(field[1])
+            elif stage := re.fullmatch(r'((?:Open|Closed) Qualifiers): (.+)',fact):
+                title = name+' '+stage[1]
+                link = source+','+quote(fact)
+                window = dict(name=title,url=link,**dates(stage[2]),**common)
+                if window['endDate'] >= event['startDate']:
+                    raise ValueError('Overlapping ESL qualifier and main event')
+                window['tier'] = dict(name=title,kind='qualifier',tier=None,source=link,provider=common['source'])
+                rows.append(window)
+    if not rows or len({r['url'] for r in rows}) != len(rows):
+        raise ValueError('Missing or ambiguous ESL tour events')
+    return rows
 
 
 def schedule_links(html):

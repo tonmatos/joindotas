@@ -8,9 +8,10 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 from urllib.parse import urljoin
 from pages import ORIGIN as BASE
-from refresh import complete_lineup, current_leagues, has_saved_draft, link_edition, opendota_scoreboard, verified_draft
-from catalogs import SCHEDULE, identify_maps, schedule_event, schedule_links
+from refresh import complete_lineup, current_leagues, has_saved_draft, link_edition, merge_editions, opendota_scoreboard, verified_draft
+from catalogs import EPT, SCHEDULE, identify_maps, schedule_event, schedule_links, tour_events
 import epc
+import faceit
 from catalogs import BLAST_ID, ESL, blast_pages, blast_team, draw_position, esl_team_images, latest_patch, merge_news, news, rss_news, steam_logo, tournament_stage
 
 SITE=Path(__file__).resolve().parents[1]/'docs'
@@ -160,9 +161,34 @@ def check_discovery():
         raise AssertionError('Accepted an unrelated, ambiguous or invalid event')
 
 
+def check_organizers():
+    url = EPT+'season26-27/'
+    html = ('<title>EPT Season 2026/2027 - Dota 2 - ESL Pro Tour</title>'
+            '<h2>Season 30</h2><p>Dec 02 - 13</p><h2>Season 31</h2><p>Jan 20 - 31</p>'
+            '<p>16 Teams</p><p>Open Qualifiers: Jan 02 - 05</p><p>Closed Qualifiers: Jan 06 - 08</p>'
+            '<h2>Series 7</h2><p>Apr 26 - May 09</p>')
+    tour = tour_events(url,html,100)
+    assert [row['endDate'] for row in tour] == ['2026-12-13','2027-01-31','2027-01-05','2027-01-08','2027-05-09']
+    assert tour[1]['teamCount']==16 and tour[4]['name']=='DreamLeague Division 2 Series 7'
+    for invalid in (html.replace('Dota 2','CS2'),html.replace('Jan 02','Jan 12'),html.replace('Jan 06 - 08','Jan 06 - 21')):
+        try:
+            tour_events(url,invalid,100)
+        except ValueError:
+            continue
+        raise AssertionError('Invalid ESL calendar accepted')
+    regional = dict(tour[2],name='DreamLeague S31 SEA OQ1',source='ePlayS',url='regional',startOnly=True)
+    full = dict(regional,source='Esports Schedule',url='dated',endDate='2027-01-03',startOnly=False)
+    records = merge_editions({'dated':full},tour,[regional],[],'2026-12-15')
+    assert len(records)==4 and full in records and tour[2] not in records and tour[3] in records
+    assert set(r['name'] for r in merge_editions({},tour,[regional],[],'2026-12-15')) == {r['name'] for r in records}
+    assert merge_editions({'dated':full},[],[],[],'2026-12-15') == [full]
+
+
 def main():
     check_discovery()
+    check_organizers()
     epc.check()
+    faceit.check()
     check_scoreboard_fallback()
     stage = dict(id=41,name='Playoffs')
     game = dict(id=90,teamA='East',teamB='West',status='finished',scoreA=2,scoreB=1,winnerName='East',numberOfGames=3)
@@ -273,10 +299,14 @@ def main():
         events = record('data/published/'+entry['file'])['rows']
         assert events and len({row['url'] for row in events}) == len(events)
         for row in events:
-            assert re.fullmatch(re.escape(SCHEDULE)+r'events/[a-z0-9-]+/|https://dotascore\.org/tournaments/[a-z0-9-]+',row['url'])
+            schedule = re.escape(SCHEDULE)+r'events/[a-z0-9-]+/'
+            tour = re.escape(EPT)+r'season\d\d-\d\d/#:~:text=[A-Za-z\d%,\-]+'
+            assert (re.fullmatch(schedule+'|'+tour+r'|https://dotascore\.org/tournaments/[a-z0-9-]+',row['url'])
+                    or faceit.CHAMPIONSHIP.fullmatch(row['url']) or row['url']==epc.event_url(row['name']))
             assert row['name'].strip() and row['startDate'] <= row['endDate'] and 0 < row['checked'] <= entry['asOf']
             if 'tier' in row:
-                assert row['tier']['source'] == row['url'] and row['tier']['tier'] in (None,1,2,3)
+                assert row['tier']['source']==row['url'] or re.fullmatch(schedule,row['tier']['source'])
+                assert row['tier']['tier'] in (None,1,2,3)
             matches = row.get('matches',[])
             assert len({m['id'] for m in matches}) == len(matches)
             for m in matches:
