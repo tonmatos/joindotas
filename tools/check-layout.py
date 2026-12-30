@@ -17,7 +17,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, 
 SITE = Path(__file__).resolve().parents[1] / 'docs'
 PROJECT_PATH = urlsplit(os.environ.get('PAGES_URL', '/joindotas/')).path.rstrip('/') + '/'
 WIDTHS = (320, 390, 739, 740, 768, 990, 991, 1440)
-SCHEDULE_WIDTHS = (*WIDTHS, 430, 431, 900, 901, 1280)
+SCHEDULE_WIDTHS = (*WIDTHS, 360, 370, 430, 431, 520, 521, 900, 901, 1280)
 PAGES = (
     ('', '#features .current-feature'), ('news/', '#official-news'), ('events/', '#coverages-body'), ('?view=coverages/2022', '.cover-list'),
     ('events/20208/', '.participants'), ('events/13256/', '.participants'),
@@ -92,17 +92,35 @@ def check_labels(page, path, width):
                 issues.push(['missing team or details target', row.innerText]);
                 continue;
             }
-            if (row.matches('.ticker .schedule-row')) {
-                const center = row.querySelector('.match-center').getBoundingClientRect();
-                const [left, right] = [...teams].map(t => t.lastElementChild.getBoundingClientRect());
-                if (center.left - left.right < 9 || right.left - center.right < 9)
-                    issues.push(['crowded ticker', row.innerText]);
+            const [left, right] = [...teams].map(t => t.getBoundingClientRect());
+            if (row.matches('.schedule-row')) {
+                // The countdown replaces "vs" in the middle of narrow, single-event days.
+                let center = row.querySelector('.match-center').getBoundingClientRect();
+                if (!center.width) center = row.querySelector('.match-clock').getBoundingClientRect();
                 const bounds = row.getBoundingClientRect();
-                if (Math.abs(center.left + center.right - bounds.left - bounds.right) > 2)
-                    issues.push(['off-center ticker', row.innerText]);
+                const ticker = row.closest('.ticker');
+                if (Math.abs(left.top + left.bottom - right.top - right.bottom) > 2 ||
+                    Math.abs(center.left + center.right - left.left - right.right) > 2 ||
+                    (ticker || row.closest('.shared-event')) && Math.abs(center.left + center.right - bounds.left - bounds.right) > 2)
+                    issues.push(['misaligned schedule', row.innerText]);
+                const [a, b] = [...teams].map(t => t.lastElementChild.getBoundingClientRect());
+                if (ticker && (center.left - a.right < 9 || b.left - center.right < 9))
+                    issues.push(['crowded ticker', row.innerText]);
+                // Allow long names and scores to wrap, but keep ordinary fixtures compact.
+                if (Math.max(a.height, b.height) <= 20 && center.height <= 36 &&
+                    (ticker && bounds.height > 40 || row.matches('.shared-event .schedule-row:has(.versus)') && bounds.height > 46))
+                    issues.push(['oversized fixture', bounds.height, row.innerText]);
+            }
+            if (row.matches('.match-tile')) {
+                const status = row.querySelector(':scope > div').getBoundingClientRect();
+                if (Math.max(left.bottom, right.bottom, status.bottom) > row.querySelector('footer').getBoundingClientRect().top + 1)
+                    issues.push(['overlapping match footer', row.innerText]);
             }
             const score = row.querySelector('.row-score')?.getBoundingClientRect();
-            if (score && link.getBoundingClientRect().left <= score.left + score.width / 2)
+            const target = link.getBoundingClientRect();
+            if (Math.min(target.width, target.height) < 24 || score && Math.min(score.width, score.height) < 24)
+                issues.push(['small match control', row.innerText]);
+            if (score && target.left <= score.left + score.width / 2)
                 issues.push(['details in score column', row.innerText]);
         }
         return issues.slice(0, 5);
@@ -214,7 +232,7 @@ def check_live(page, visit):
         # Refreshes can replace the card while WebKit is measuring it.
         height = page.wait_for_function("""team => [...document.querySelectorAll('.live-scorecard')]
             .find(el => el.textContent.includes(team))?.getBoundingClientRect().height""", arg=live['teamA']).json_value()
-        assert 0 < height <= 100, (width, 'live match height', height)
+        assert 0 < height <= 80, (width, 'live match height', height)
         check_labels(page, 'live home', width)
         # A refresh can detach the ticker between locating and measuring it.
         narrow = page.wait_for_function("() => document.querySelector('.ticker')?.getBoundingClientRect().width").json_value() <= 440
