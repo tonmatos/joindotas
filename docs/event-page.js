@@ -18,8 +18,9 @@ import { recentMeetings, rosterMoves, knownLeague } from './team-history.js';
 import { resolveTeamMark } from './marks.js';
 import { crest, inPlay, matchStatus, matchTable, playBadge, scoreSwitch, seriesStatus, startCountdown } from './match-list.js';
 import { tierFor, tierCredit, tierLabel, knownTournament, supplementaryEvents } from './tiers.js';
-import { eventRoster, rosterBlock, registeredRoster } from './rosters.js';
-import { teamProfileHref } from './entrants.js';
+import { eventRoster, rosterBlock, registeredRoster, rosterList, participantLineup } from './rosters.js';
+import { entrant, teamProfileHref } from './entrants.js';
+import { qualificationPath } from './qualification.js';
 
 import { knownCatalog } from './catalogs.js';
 import { eventDetails } from './league.js';
@@ -99,23 +100,39 @@ export function tournamentInfo(input) {
     sourceUrl:extra?.sourceUrl || league?.url || record?.url || reviewed?.url || calendar?.url || league?.sourceUrl || input.url || supplement?.url };
 }
 
-export function eventEntrants(id, teams, report, matches) {
-  const entries = teams.map(t => typeof t === 'string' ? {name:t} : t);
+export function eventParticipant(id, team, supplement) {
+  const ticket = id && knownTournament({leagueId:id});
+  const saved = ticket?.teams?.find(row => row.id === team.id && teamKey(row.name) === teamKey(team.name));
+  if (saved?.observed) team = {...team,observedMap:saved.observedMap,observed:saved.observed};
+  return supplement ? entrant(team,supplement) : team;
+}
+export function eventEntrants(id, teams, report, matches, supplement) {
+  if (supplement?.solo) return [];
+  const supplied = supplement?.teams || [];
+  const field = supplement?.completeField || !teams.length ? supplied : teams;
+  const entries = field.map(t => typeof t === 'string' ? {name:t} : t);
   const named = [...new Map(entries.filter(t => teamKey(t.name)).map(t => [teamKey(t.name),t])).values()];
   const reported = report?.stages.flatMap(s => s.teams) || [];
-  const names = reported.length ? reported : matches.flatMap(r => [r.teamA,r.teamB]);
+  const names = reported.length ? [...reported] : matches.flatMap(r => [r.teamA,r.teamB]);
+  if (supplied.length > named.length) names.push(...supplied.map(t => t.name || t));
   // A complete ticket has the event's own spellings, tags and team IDs.
-  if (named.length && named.length === teams.length && named.length >= new Set(names).size) return named;
+  const complete = supplement?.completeField || named.length && named.length === field.length && named.length >= new Set(names).size;
   const entrants = [...named];
-  for (const name of new Set(names)) {
+  const limit = Math.max(supplement?.teamCount || 0, new Set(reported).size, named.length);
+  for (const name of complete ? [] : new Set(names)) {
+    if (supplement?.teamCount && entrants.length >= limit) break;
     if (!teamKey(name) || entrants.some(t => sameTeam({leagueId:id,teamAId:t.id,teamA:t.name,tagA:t.tag},'A',{teamB:name},'B'))) continue;
     entrants.push({name});
   }
-  return entrants;
+  return entrants.map(t => eventParticipant(id,t,supplement));
 }
 
 export function teamPreview(c) {
   if (!c.entrants) return '';
+  if (c.supplement?.solo) return '<span class="tile-teams"><strong>' + c.supplement.solo.length + ' players</strong></span>';
+  const registration = c.supplement?.registration;
+  if (registration?.filled && !c.entrants.length && registration.start > Date.now()/1000)
+    return '<span class="tile-teams"><strong>' + e(registration.filled) + ' / ' + e(registration.capacity) + ' slots filled</strong></span>';
   const count = c.entrants.length;
   const size = Math.max(count, c.teamCount || 0);
   if (!size) return '';
@@ -210,30 +227,41 @@ export function coverageHead(item, related = true) {
   if (!facts) return (related ? tournamentMedia(item) : '') + empty('Tournament dates and prize money are not available in this record.');
   return `<div class="event-card coverage-head">${related ? tournamentMedia(item) : ''}<dl class="facts">${facts}</dl></div>`;
 }
-export function teamTile(id, t, urlFor) {
+export function lineupNote(lineup) {
+  const link = lineup.href && (lineup.href.startsWith('#proteam/') ? 'Club profile' : lineup.note);
+  return '<p class="lineup-note">' + (lineup.note && link !== lineup.note ? e(lineup.note) + ' ' : '') +
+    (link ? '<a href="' + e(lineup.href) + '">' + e(link) + '</a>' : '') + '</p>';
+}
+export function teamTile(id, t, urlFor, fallback, expanded = false) {
   const mark = eventTeamMark(id, t);
   const url = urlFor ? urlFor(t) : id && t.id ? teamLink(id, t.id) : teamProfileHref({...t,leagueId:id});
-  if (!url) return '<div class="entry-team">' + crest(mark) + '<span>' + e(mark.name) + '</span></div>';
   const roster = !urlFor && id && t.id && eventRoster(id, t.id);
   const detail = t.country || t.region || (!urlFor && t.qualification);
-  const card = `<a class="entry-team" href="${e(url)}">${crest(mark)}<span><span>${e(mark.name)}</span>${detail ? '<small>' + e(detail) + '</small>' : ''}</span></a>`;
-  if (!t.roster?.length && !roster) return card;
-  const subs = t.roster?.length ? t.roster.filter(p => p.substitute).length : roster.substitutes?.length || 0;
-  const starters = t.roster?.length ? t.roster.length - subs : roster.starters.length;
+  const identity = `${crest(mark)}<span><span>${e(mark.name)}</span>${detail ? '<small>' + e(detail) + '</small>' : ''}</span>`;
+  const card = url ? `<a class="entry-team" href="${e(url)}">${identity}</a>` : '<div class="entry-team">' + identity + '</div>';
+  if (!t.roster?.length && !roster && !fallback) return card;
+  const subs = t.roster?.length ? t.roster.filter(p => p.substitute).length : roster?.substitutes?.length || 0;
+  const starters = t.roster?.length ? t.roster.length - subs : fallback?.players.length || roster.starters.length;
   const count = starters + (subs ? ' + ' + subs + (subs === 1 ? ' sub' : ' subs') : '');
-  const lineup = t.roster?.length ? registeredRoster(t.roster,true) : rosterBlock(id, roster, true);
-  return `<article class="roster-tile">${card}<details><summary>Roster<span class="sr-only"> for ${e(mark.name)}</span> <span>${count}</span></summary>${lineup}</details></article>`;
+  const lineup = fallback ? rosterList(fallback.players,null,true) + lineupNote(fallback) :
+    t.roster?.length ? registeredRoster(t.roster,true) : rosterBlock(id, roster, true);
+  const label = fallback?.label || t.rosterLabel || 'Roster';
+  return `<article class="roster-tile">${card}<details${expanded ? ' open' : ''}><summary>${e(label)}<span class="sr-only"> for ${e(mark.name)}</span> <span>${count}</span></summary>${lineup}</details></article>`;
 }
-export function participantGrid(cards) {
+export function participantGrid(cards, expanded = false, note = '') {
   if (!cards) return empty('No participating teams are listed in this record.');
-  const control = cards.includes('<details>') ? '<button type="button" class="roster-control" data-rosters aria-expanded="false">Show rosters</button>' :
+  const control = cards.includes('<details') ? '<button type="button" class="roster-control" data-rosters aria-expanded="' + expanded + '">' + (expanded ? 'Compact view' : 'Show rosters') + '</button>' :
     '';
   return '<div class="participants"><header><h3>Participating teams</h3>' + control +
-    '</header><div class="entry-teams">' + cards + '</div></div>';
+    '</header>' + (note ? '<p class="field-note">' + e(note) + '</p>' : '') +
+    '<div class="entry-teams">' + cards + '</div></div>';
 }
-export function teamTiles(id, teams, urlFor) {
-  const cards = teams.map(t => teamTile(id, t, urlFor)).join('');
-  return urlFor ? '<div class="entry-teams">' + cards + '</div>' : participantGrid(cards);
+export function teamTiles(id, teams, urlFor, expanded = false) {
+  const references = teams.map(t => t.lineup).filter(l => l?.href?.startsWith('#proteam/'));
+  const shared = references.length > 1 && references.every(l => l.note === references[0].note) && references[0].note;
+  const cards = teams.map(t => teamTile(id, t, urlFor,
+    shared && references.includes(t.lineup) ? {...t.lineup,note:''} : t.lineup,expanded)).join('');
+  return urlFor ? '<div class="entry-teams">' + cards + '</div>' : participantGrid(cards,expanded,shared && 'Club rosters: ' + shared);
 }
 export function stageProgress(rows, base, bracketKey, groups = [], bracketSize) {
   const bracket = rows.filter(r => r.bracket);
@@ -572,6 +600,10 @@ export function eventLayout({item, tier, count, base, selected, menu, progress, 
 export function tournamentPage(item, getBracket, matchRows, groupsOverride, requested = 'overview', sourceNote = '') {
   const id = item.leagueId,
     teams = new Map(item.teams.filter(t => t.id).map((t) => [Number(t.id), t]));
+  const field = item.teams.map(t => ({...t,lineup:participantLineup(item,t,matchRows)}))
+    .sort((a,b) => a.name.localeCompare(b.name));
+  const hasLineups = field.some(t => t.lineup || t.roster?.length || (id && t.id && eventRoster(id,t.id)));
+  const teamLabel = hasLineups ? 'Teams & rosters' : 'Teams';
   const sections = [];
   const hasRecipients = item.prizes?.some(p => p.teamId);
   const hasPercent = item.prizes?.some((p) => p.percent != null),
@@ -584,11 +616,13 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
   if (matchRows.length || archivedTicker) menu.push(['matches', 'Matches']);
   if (groups.length) menu.push(['groups', 'Groups']);
   if (sources.some((s) => s.id === 'playoffs')) menu.push(['playoffs', 'Bracket']);
-  if (item.teams.length) menu.push(['teams', id ? 'Teams & rosters' : 'Teams']);
+  if (field.length) menu.push(['teams', teamLabel]);
   if (item.prizes?.length) menu.push(['prizes', 'Prize money']);
   if (item.qualifiers?.length) menu.push(['qualifiers', 'Qualifiers']);
   if (item.vods?.length || item.streams?.length) menu.push(['media', [item.streams?.length && 'Streams', item.vods?.length && 'VODs'].filter(Boolean).join(' & ')]);
   const selected = menu.some(([key]) => key === requested) ? requested : 'overview';
+  const paths = selected === 'overview' || selected === 'teams' ? qualificationPath(item,eventDates) : '';
+  const participants = expanded => (field.length ? teamTiles(id,field,null,expanded) : '') + paths;
   const visible = (key) =>
     key === selected ||
     (selected === 'overview' && ['groups', 'playoffs'].includes(key)) ||
@@ -614,11 +648,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
     else if (key === 'vods' && item.vods?.length) content = mediaList(item.vods);
     else if (key === 'streams' && item.streams?.length)
       content = `<div class="coverage-streams">${item.streams.map((v) => external(v.url, v.label || v.name)).join('')}</div>`;
-    else if (key === 'teams')
-      content = teamTiles(
-        id,
-        [...item.teams].sort((a, b) => a.name.localeCompare(b.name))
-      );
+    else if (key === 'teams') content = participants(true);
     else if (key === 'groups' && groups.length) {
       content = (item.groupFormat ? '<p class="stage-format">' + e(item.groupFormat) + '</p>' : '') + groupTables(id, groups, teams, undefined, matchRows, item.title);
       for (const [title,pattern] of [['Seeding matches', /^Seeding match/i], ['Last chance qualifier', /^Last chance qualifier match/i]]) {
@@ -634,7 +664,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
     }
     if (content)
       sections.push(
-        `<section class="coverage-section" data-section="${e(key)}">${key === 'vods' ? '<h2 class="sr-only">VODs</h2>' : sect(key === 'teams' && id ? 'Teams & rosters' : label)}${content}</section>`
+        `<section class="coverage-section" data-section="${e(key)}">${key === 'vods' || key === 'teams' ? '<h2 class="sr-only">' + e(key === 'teams' ? teamLabel : 'VODs') + '</h2>' : sect(label)}${content}</section>`
       );
   }
   const progress = selected === 'overview' ? stageProgress(item.drawMatches || matchRows, base, 'playoffs', groups, item.bracketSize) : '';
@@ -661,8 +691,14 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
   }
   const short = item.shortName || (Number(id) === 10749 ? 'TI9' : Number(id) === 13256 ? 'TI10' : eventTitle(item.title,item.facts));
   const guests = item.teams.filter(t => t.qualification === 'Showmatch').length;
-  const count = guests ? (item.teams.length - guests) + ' competitors · ' + guests + ' showmatch teams'
-    : item.facts.teamCount ? item.facts.teamCount + ' teams' : item.teams.length && item.teams.length + ' teams';
+  const count = item.supplement?.solo ? item.supplement.solo.length + ' players' :
+    guests ? (item.teams.length - guests) + ' competitors · ' + guests + ' showmatch teams'
+    : item.facts.teamCount || field.length ? Math.max(item.facts.teamCount || 0,field.length) + ' teams' : '';
+  const {fieldNote,fieldSource,url} = item.supplement || {};
+  if (fieldSource || url && url !== item.sourceUrl && field.length) {
+    const links = [fieldSource && external(fieldSource,'Participant list'),url && url !== item.sourceUrl && external(url,'Event listing')];
+    sourceNote += '<p class="source-line">' + [e(fieldNote || ''),...links].filter(Boolean).join(' · ') + '</p>';
+  }
   const ticker = selected !== 'matches' && matchRows.length ? '<div class="widget hub-ticker"><div class="ticker-head"><h2>Matches</h2>' +
     scoreSwitch() + '</div>' + matchTable(matchRows, s => s.href, 'preview') +
     '<a class="show-all" href="' + e(base + '/matches') + '">Show all matches</a></div>' : '';
@@ -673,7 +709,7 @@ export function tournamentPage(item, getBracket, matchRows, groupsOverride, requ
     ]) +
     eventLayout({item, tier:tierFor({leagueId:id, name:item.title}) || item.tier, count,
       base, selected, menu, progress,
-      body:sections.join('') + (selected === 'overview' && item.teams.length ? teamTiles(id, [...item.teams].sort((a,b) => a.name.localeCompare(b.name))) : ''),
+      body:sections.join('') + (selected === 'overview' ? participants(false) : ''),
       aside:(selected === 'matches' ? coverageHead(item, false) : ticker) + (item.news?.length ? `<details class="widget news-ticker"><summary class="widget-title">News ticker</summary>${mediaList(item.news)}</details>` : ''),
       source:sourceNote + `<p class="source-line">${external(item.sourceUrl, 'Tournament source')}${[19102,20208].includes(id) ? ' · ' + external('https://liquipedia.net/dota2/BLAST/Slam/' + (id === 19102 ? 8 : 9), 'Prize breakdown') : ''}${Number.isFinite(item.facts.archivePrizePool) && item.facts.archivePrizePool !== item.facts.prizePool && Number.isFinite(item.facts.prizePool) ? ' · Earlier archived prize pool ' + e(money(item.facts.archivePrizePool)) : ''}</p>`})
   );

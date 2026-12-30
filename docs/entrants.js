@@ -4,6 +4,7 @@ import { positiveId } from './providers.js';
 
 const label = text => String(text || '').normalize('NFKC').trim().toLowerCase();
 const steam = id => positiveId(id) && Number(id) < 4294967295 ? Number(id) : null;
+export { steam as steamId };
 const byId = new WeakMap();
 function directory(key) {
   const rows = knownCatalog(key)?.data.rows;
@@ -26,13 +27,43 @@ export function teamProfileHref({id,name,leagueId,league}) {
   return scope ? '#proteam/event/' + encodeURIComponent(scope) + '/' + encodeURIComponent(name) : '';
 }
 
+export function fiveAccounts(players, key) {
+  return Array.isArray(players) && players.length === 5 && players.every(p => steam(p?.[key])) &&
+    new Set(players.map(p => Number(p[key]))).size === 5;
+}
+
+// Never match a handle on its own. The same team's recorded map must
+// corroborate every name in the five, without a stand-in or ambiguity.
+function mapAccounts(team, people) {
+  if (!steam(team.id) || !positiveId(team.observedMap) || !fiveAccounts(team.observed,'id') ||
+      !Array.isArray(people) || people.length !== 5 || people.some(p => p.id != null || p.substitute)) return;
+  const accounts = new Map(team.observed.map(p => [label(p.name),Number(p.id)]));
+  const names = new Set(people.map(p => label(p.name)));
+  if (names.size === 5 && [...names].every(name => name && accounts.has(name))) return accounts;
+}
+
 export function entrant(team, event) {
-  const key = label(team.name);
+  let key = label(team.name);
+  // Only reconcile punctuation on this edition, never across the club directory.
+  const fields = [event?.rosters,event?.teamImages,event?.qualifications,event?.rosterLabels].filter(Boolean);
+  if (fields.length && !fields.some(field => Object.hasOwn(field,key))) {
+    const normalized = teamKey(key);
+    const keys = new Set(fields.flatMap(Object.keys));
+    for (const t of event.teams || []) keys.add(label(t.name || t));
+    const variants = [...keys].filter(k => normalized && teamKey(k) === normalized);
+    if (variants.length === 1) key = variants[0];
+  }
   const people = event?.rosters?.[key];
-  const roster = Array.isArray(people) ? people.map(p => ({
-    ...p, countryCode:p.country, country:null, href:steam(p.id) ? '#proplayer/' + p.id : ''
-  })) : [];
-  return {...team, league:event?.name, logo:team.logo || event?.teamImages?.[key], roster};
+  const accounts = mapAccounts(team,people);
+  const roster = Array.isArray(people) ? people.map(p => {
+    const accountId = steam(p.id) || accounts?.get(label(p.name));
+    return {...p, accountId, countryCode:p.country, country:null, href:accountId ? '#proplayer/' + accountId : ''};
+  }) : team.roster || [];
+  return {...team, league:event?.name, logo:team.logo || event?.teamImages?.[key], roster,
+    qualification:event?.qualifications?.[key] || team.qualification,
+    // An Esports Schedule listing can also carry EPC's own registrations.
+    rosterLabel:event?.rosterLabels?.[key] || (event?.source === 'Esports Schedule' && !event.participantIds?.[key]
+      ? 'Listed roster' : team.rosterLabel)};
 }
 
 function rosterTeam(team, players) {
@@ -50,6 +81,36 @@ function rosterTeam(team, players) {
     const [id,accounts] = votes.entries().next().value;
     if (accounts.size >= 2) return id;
   }
+}
+
+// A reference does not establish the entrant's ID or change its profile link.
+export function clubReference(team) {
+  const name = label(team.name), clubs = knownCatalog('organizer/blast')?.data.clubs || {};
+  const teams = directory('teams'), players = directory('players');
+  let id = steam(team.id);
+  if (team.id != null && !id || !teamKey(name)) return;
+  if (!id) {
+    const candidates = new Set();
+    for (const row of teams?.values() || []) if (label(row.name) === name) candidates.add(steam(row.id));
+    for (const [key,club] of Object.entries(clubs)) if (label(club.name) === name) candidates.add(steam(key));
+    if (candidates.size !== 1) return;
+    [id] = candidates;
+  }
+  if (!id || !registeredName(id,name)) return;
+  const club = clubs[id];
+  if (club && label(club.name) !== name) return;
+  if (club) {
+    const roster = Object.entries(club.players || {}).map(([account,p]) => ({id:steam(account),name:p.name}));
+    // Some organizer clubs aren't in the team registry yet. Corroborate their
+    // identity from the players instead of trusting a shared display name.
+    if (!team.id && !teams?.has(id) && rosterTeam({name,roster},players) !== id) return;
+    if (roster.length && roster.every(p => p.id && p.name) && new Set(roster.map(p => p.id)).size === roster.length)
+      return {id, players:roster, source:'BLAST', checked:club.checked};
+  }
+  const listed = (knownCatalog('players')?.data.rows || []).filter(p =>
+    steam(p.id) && p.name && p.teamId === id && label(p.team) === name);
+  if (listed.length >= 2 && new Set(listed.map(p => p.id)).size === listed.length)
+    return {id, players:listed, source:'OpenDota', checked:knownCatalog('players').asOf};
 }
 
 export function discoveredTeams(events) {
@@ -86,7 +147,7 @@ export function discoveredTeams(events) {
     const href = teamProfileHref(entry);
     if (!href) continue;
     entry.keys = [entry.name,entry.tag,entry.id,entry.league,entry.event.host,entry.event.alias,
-      ...entry.roster.flatMap(p => [p.name,p.id])].filter(Boolean).map(searchKey);
+      ...entry.roster.concat(entry.observed || []).flatMap(p => [p.name,p.id])].filter(Boolean).map(searchKey);
     if (!rows.has(href)) rows.set(href,{...entry,href,editions:[]});
     rows.get(href).editions.push(entry);
   }

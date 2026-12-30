@@ -3,6 +3,7 @@ from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
 from html.parser import HTMLParser
+from unicodedata import normalize
 from urllib.parse import quote, urlsplit
 from xml.etree import ElementTree
 import json
@@ -23,6 +24,8 @@ EPT = 'https://pro.eslgaming.com/tour/dota2/'
 SPECTATE = 'https://spectateesports.live/api/tournaments?mode='
 STAGE = 'https://spectateesports.live/api/tournament-detail?id='
 SCHEDULE = 'https://esportsschedule.com/dota-2/'
+SCHEDULE_LOGO = re.compile(r'https://esportsschedule\.com/wp-content/uploads/ess-logos/teams/dota-2/'
+                           r'[a-z0-9_-]{1,150}\.png(?:\?v=[0-9]{1,12})?')
 
 
 def stage_team_key(name):
@@ -477,7 +480,39 @@ def schedule_links(html):
     return list(dict.fromkeys(SCHEDULE+'events/'+slug+'/' for slug in slugs))
 
 
-def schedule_event(url, html, checked):
+def schedule_field(html):
+    # Results can include qualifiers played outside the edition's dates.
+    # Only use names, logos and numbered positions from the same roster card.
+    teams, images, rosters = {}, {}, {}
+    for card in html.split('<div class="roster">')[1:]:
+        match = re.match(r'\s*<h3>(.*?)</h3>\s*(?:<p>(.*?)</p>\s*)?</div>',card,re.S)
+        if not match or not (label := re.search(r'<span>([^<>]+)</span>',match[1])):
+            continue
+        team = unescape(label[1]).strip()
+        if len(team) > 160 or not stage_team_key(team):
+            continue
+        key = normalize('NFKC',team).strip().lower()
+        if key in teams:
+            images.pop(key,None)
+            rosters.pop(key,None)
+            continue
+        teams[key] = team
+        logo = re.search(r'<img\b[^>]*\bclass="tlg"[^>]*\bsrc="([^"]+)"[^>]*\balt="([^"]+)"',match[1])
+        if logo and SCHEDULE_LOGO.fullmatch(logo[1]) and unescape(logo[2]) == team+' logo':
+            images[key] = logo[1]
+        # Initials, coaches and staff aren't player names. A missing position
+        # must not shift the remaining players, even in a partial registration.
+        players = []
+        for raw,pos in re.findall(r'<span>([^<>]+)</span></(?:span|a)>\s*<small>([1-5])</small>',match[2] or ''):
+            name = unescape(raw).strip()
+            if 0 < len(name) <= 100 and stage_team_key(name):
+                players.append(dict(name=name,position=int(pos),id=None,country=None,substitute=False))
+        if players and len({p['position'] for p in players}) == len({p['name'].casefold() for p in players}) == len(players):
+            rosters[key] = sorted(players,key=lambda p:p['position'])
+    return {k:v for k,v in (('teams',list(teams.values())),('teamImages',images),('rosters',rosters)) if v}
+
+
+def schedule_event(url, html, checked, saved=None):
     page = EventPage()
     page.feed(html)
     events = [e for e in page.structured if e.get('@type') == 'SportsEvent' and e.get('sport') == 'Dota 2']
@@ -502,17 +537,20 @@ def schedule_event(url, html, checked):
         qualifier = level[1] == 'Qualifier'
         row['tier'] = dict(name=row['name'],kind='qualifier' if qualifier else 'tournament',
                            tier=None if qualifier else int(level[2]),source=url,provider=row['source'])
-    # Only roster headings identify entrants; related links and the next match do not.
-    teams = []
-    for heading in re.findall(r'<div class="roster"><h3>(.*?)</h3>',html,re.S):
-        if label := re.search(r'<span>([^<>]+)</span>',heading):
-            team = unescape(label[1]).strip()
-            if stage_team_key(team) and team not in teams:
-                teams.append(team)
-    if teams:
-        row['teams'] = teams
-    if re.fullmatch(r'\d{1,3}',facts.get('Teams','')) and int(facts['Teams']) >= max(2,len(teams)):
+    row.update(schedule_field(html))
+    if re.fullmatch(r'\d{1,3}',facts.get('Teams','')) and int(facts['Teams']) >= max(2,len(row.get('teams',[]))):
         row['teamCount'] = int(facts['Teams'])
+    if saved and all(saved.get(k) == row[k] for k in ('name','url','startDate','endDate')):
+        if saved.get('registration'):
+            row['registration'] = saved['registration']
+        if saved.get('teams') and not row.get('teams') and '<div class="roster">' not in html:
+            raise ValueError('Missing event roster section')
+        # Keep official EPC observations separate from the directory's field.
+        if saved.get('matches') or saved.get('participantIds'):
+            for key in ('teams','teamCount','teamImages','rosters','participantIds','matches','matchesChecked'):
+                row.pop(key,None)
+                if key in saved:
+                    row[key] = saved[key]
     return row
 
 

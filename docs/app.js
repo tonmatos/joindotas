@@ -210,6 +210,11 @@ async function render({ navigate = false } = {}) {
   let html;
   try {
     const directory = page === 'players' || page === 'teams';
+    if ((page === 'calendar' || page === 'league' && !['series','player'].includes(b)) &&
+        (!knownCatalog('players') || !knownCatalog('teams'))) {
+      await Promise.all([catalog('teams'),catalog('players')]);
+      if (token !== epoch) return;
+    }
     const march = page === 'history' || (page === 'matches' || page === 'coverages') && a === '2022' ||
       directory && a?.startsWith('march-') || page === 'game' && marchMaps.has(Number(a));
     if ((march || directory) && !state.march) {

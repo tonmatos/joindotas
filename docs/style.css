@@ -3226,7 +3226,7 @@ dialog[open]:has(#global-search) {
 .overview .event-content:has(> .coverage-section) { display: contents; }
 .overview .event-content > .coverage-section { min-width: 0; margin-top: 0; }
 .overview .event-content > [data-section="groups"] { grid-area: content; }
-.overview .event-content > :is([data-section="playoffs"], [data-section="bracket"], .participants) { grid-column: 1 / -1; }
+.overview .event-content > :is([data-section="playoffs"], [data-section="bracket"], .participants, .qualification-path) { grid-column: 1 / -1; }
 .event-hub.overview:has([data-section="playoffs"], [data-section="bracket"]):not(:has([data-section="groups"])) {
   grid-template-areas: 'summary ticker';
   grid-template-rows: auto;
@@ -3278,6 +3278,7 @@ dialog[open]:has(#global-search) {
   border-top: 1px solid var(--rule);
 }
 .roster-tile summary {
+  display: flow-root list-item;
   color: var(--gold);
   padding: 9px 10px;
   cursor: pointer;
@@ -3484,6 +3485,45 @@ dialog[open]:has(#global-search) {
 
 /* Team and match coverage */
 .participants { min-width: 0; }
+.lineup-note, .qualification-path p { color: #c5c9d1; font-size: 13px; line-height: 1.5; margin: 5px 0 0; }
+.field-note { color: #c5c9d1; font-size: 13px; margin: 0 0 12px; }
+.roster-tile .lineup-note { font-size: 12px; padding: 6px 10px 10px; border-top: 1px solid var(--rule); }
+.lineup-note a, .qualification-path p a { color: var(--gold); text-decoration: underline; text-underline-offset: 2px; }
+.qualification-path { min-width: 0; background: var(--black); padding: 16px; border-radius: 8px; container-type: inline-size; }
+.participants + .qualification-path { margin-top: 18px; }
+.qualification-path header, .field-watch ul, .field-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.qualification-path header { align-items: center; justify-content: space-between; }
+.qualification-path h3 { margin: 0; font: 600 16px/22px var(--heading); }
+.qualification-path header strong { font-size: 13px; color: var(--gold); }
+.field-registration { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin: 12px 0 0; font-size: 14px; }
+.field-registration progress { accent-color: var(--red); height: 9px; flex: 1 1 100px; max-width: 260px; }
+.field-registration small { flex-basis: 100%; color: #c5c9d1; }
+.field-registration a { color: var(--gold); text-decoration: underline; }
+.qualification-path .event-lineup { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.field-links, .field-watch ul { list-style: none; margin: 12px 0 0; padding: 0; }
+.field-row { flex: 1 1 100%; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; }
+.field-links > :not(.field-row) { flex: 1 1 160px; }
+.field-links :is(a, span, .field-row > div), .field-watch li > * {
+  display: flex; gap: 8px; align-items: center; padding: 9px 12px; border-radius: 5px;
+  font-size: 13px; background: var(--panel); overflow-wrap: anywhere;
+}
+.field-links :is(a, span, .field-row > div) { flex-direction: column; gap: 3px; align-items: start; justify-content: center; }
+.field-links .field-row > div { background: none; }
+.field-links small { font-size: 12px; color: #c5c9d1; }
+.field-links a b { color: var(--gold); }
+.field-links [aria-current] { box-shadow: inset 3px 0 var(--red); }
+.field-watch { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--rule); }
+.field-watch .mark { width: 26px; height: 26px; }
+.qualification-path :is(.field-watch, .field-links) a:is(:hover,:focus-visible) { background: var(--match-hover); }
+@container (max-width: 650px) {
+  .field-row { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .field-links .field-row > div { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
+}
+@container (max-width: 405px) {
+  .field-row { grid-template-columns: 1fr; }
+  .field-row :is(a,span) { flex-direction: row; align-items: center; justify-content: space-between; }
+  .field-row > div { flex-wrap: wrap; }
+}
 .participants header, .stage-progress, .stage-progress > div {
   display: flex;
   align-items: center;
