@@ -8,7 +8,7 @@ import { teamOrder } from '../docs/core.js';
 import { rememberLeague } from '../docs/team-history.js';
 import { playerImage, registeredRoster, rosterList } from '../docs/rosters.js';
 import { crest } from '../docs/match-list.js';
-import { lightMark, marchArtwork, verifiedMark } from '../docs/public-media.js';
+import { availableImages, lightMark, marchArtwork, verifiedMark } from '../docs/public-media.js';
 
 test('an open catalog keeps its verified bytes and date through a publication change', async t => {
   let time = Math.floor(Date.now() / 1000);
@@ -90,6 +90,20 @@ test('March artwork honors period marks, handles generic thumbnails and supplies
   assert.ok(lightMark(verifiedMark(marchArtwork(529)).url));
   assert.ok(lightMark('https://cdn-api.pandascore.co/images/team/image/136531/109px_team_lynx_lightmode.png'));
   assert.ok(!lightMark('https://cdn-api.pandascore.co/images/team/image/136140/1121px_team_tidebound_allmode.png'));
+});
+
+test('contrast and generic crest fallbacks only apply to the checked artwork versions', () => {
+  const base = 'https://esportsschedule.com/wp-content/uploads/ess-logos/teams/dota-2/';
+  const dark = base + 'team-spirit-academy.png?v=1795919644';
+  const updated = base + 'team-spirit-academy.png?v=1795919645';
+  assert.ok(lightMark(dark));
+  assert.ok(!lightMark(updated));
+  const generic = [base + 'nmodus.png?v=1797436947', base + 'nlegends-gaming.png?v=1795921702'];
+  const replacement = base + 'nmodus.png?v=1797436948';
+  assert.deepEqual(availableImages([...generic, replacement]), [replacement]);
+  const badges = ['MODUS', 'Legends Gaming'].map((name, i) => crest({name, src:generic[i]}).match(/src="([^"]+)"/)[1]);
+  for (const badge of badges) assert.match(badge, /^data:image\/svg\+xml/);
+  assert.notEqual(badges[0], badges[1]);
 });
 
 test('unlisted teams and players are discoverable only by verified current IDs', () => {
