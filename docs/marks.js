@@ -3,6 +3,7 @@ import { data, loadTeamAliases } from './core.js';
 import { artworkUrl, availableImages, lightMark, steamAvatar, teamArtwork } from './public-media.js';
 import { catalog as loadCatalog, knownCatalog, organizer } from './catalogs.js';
 import { knownLeague } from './team-history.js';
+import { fieldMark } from './fields.js';
 
 let catalog = [];
 let loading;
@@ -112,7 +113,7 @@ export function resolveTeamMark({ leagueId, league, id, name, tag, logo, preferC
     .filter(row => (!explicit || row.id === explicit) && normal(row.name) === normal(name)));
   const teamId = explicit || numberId(entrant?.id);
   const tbd = !teamId && unknown;
-  const calendar = !historical && !unknown && calendarMark(league,name,logo);
+  const calendar = !historical && !unknown && (calendarMark(league,name,logo) || !explicit && fieldMark(league,name));
   let record = null;
   if (!tbd) {
     if (teamId) {

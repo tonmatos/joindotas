@@ -13,6 +13,44 @@ const direct = ['Team Liquid','Team Yandex','1win','DO KONCA','Natus Vincere','T
 const epl = 'EPL Masters Season 4 2026';
 const playIn = 'EPL Masters Play-In season 4 2026';
 
+// The EPL IV play-in and main draw use two names for V. Keep the
+// original spelling in match results, but use a single participant profile.
+export function participantName(league,name) {
+  if (league === epl && name === 'Dawn Bulls') return ''; // withdrew
+  return (league === epl || league === playIn) && name === 'CasinOK' ? 'V' : name;
+}
+
+// Esports Schedule's result cards carry marks even when the roster cards
+// are empty. These are checked image keys, not inferred slugs or team IDs.
+const marks = new Map([
+  ['Cloud Rising','ncloud-rising.png?v=1795919622'],
+  ['Novus Gaming','nnovus-gaming.png?v=1795920819'],
+  ['Resp Gaming','nresp-gaming.png?v=1795921123'],
+  ['Yakult Brothers.QuestionMark','nyb-questionmark.png?v=1797436358'],
+  ['Froglings','nfroglings.png?v=1797436357'],
+  ['Inner Circle x Insanity','inner-circle-x-insanity.png?v=1795919646'],
+  ['InterActive Philippines','ninteractive-philippines.png?v=1795919125'],
+  ['Kalmychata','nkalmychata.png?v=1795921125'],
+  ['Legends Gaming','nlegends-gaming.png?v=1795921702'],
+  ['MODUS','nmodus.png?v=1797436947'],
+  ['PuckChamp','puckchamp.png?v=1795919900'],
+  ['Red John','nred-john.png?v=1795921695'],
+  ['Spirit Academy','team-spirit-academy.png?v=1795919644'],
+  ['Team Lynx','team-lynx.png?v=1795919921'],
+  ['Team Synapse','nteam-synapse.png?v=1795919126'],
+  ['V','nv.png?v=1795921701'],
+  ['Yellow Submarine','yellow-submarine.png?v=1795919113'],
+  ['Zero Tenacity','zero-tenacity.png?v=1795919642']
+]);
+export function fieldMark(league,team) {
+  if (![china,epl,playIn].includes(league)) return '';
+  const name = participantName(league,team);
+  if (!Object.hasOwn(fields.get(league).lineups,name)) return '';
+  // Valve team 10348482, also verified on the December ticket.
+  if (name === 'RISE') return 'https://cdn.steamusercontent.com/ugc/17962831887479274263/36E9886B8A32CC0CF29B87C307FF7E6FA25D88A8/';
+  return marks.has(name) ? 'https://esportsschedule.com/wp-content/uploads/ess-logos/teams/dota-2/' + marks.get(name) : '';
+}
+
 const fields = new Map([
   ['CIS Battle 5', {
     date:'2026-12-14', source:'https://dofrag.com/dota2/cis-battle-5', partial:true,
