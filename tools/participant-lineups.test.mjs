@@ -3,12 +3,26 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { catalog, organizer } from '../docs/catalogs.js';
 import { state } from '../docs/core.js';
+import { remoteGameContent } from '../docs/coverage.js';
 import { discoveredTeams, entrant } from '../docs/entrants.js';
 import { participantLineup, savedSide } from '../docs/rosters.js';
 
 const team = {id:27,name:'North'};
 const event = {leagueId:701,facts:{endDate:'2020-02-01'}};
 const players = Array.from({length:5},(_,i) => ({id:101+i,name:'Player ' + i}));
+
+test('map picks follow the scoreboard roles without inventing bans or anonymous profiles', () => {
+  const map = { id:88, leagueId:701, valveSource:'Valve', players:[
+    {id:102,name:'Second',heroId:2,side:0}, {id:101,name:'First',heroId:1,side:0},
+    {id:4294967295,name:'<Anonymous>',heroId:3,side:1}
+  ], lineup:[{accountId:102,name:'Mid',position:2},{accountId:101,name:'Carry',position:1}] };
+  const html = remoteGameContent(map,['North','South']);
+  const picks = html.split('<details')[0];
+  assert.match(picks, /#proplayer\/101\/88\/701">Carry<.*Pos 1.*#proplayer\/102\/88\/701">Mid<.*Pos 2/);
+  assert.match(picks, /&lt;Anonymous&gt;/);
+  assert.doesNotMatch(html, /#proplayer\/4294967295|ban-line|Not reported/);
+  assert.equal(html.match(/Bans and draft order unavailable/g)?.length,1);
+});
 
 test('edition metadata only follows an unambiguous punctuation variant', () => {
   const club = {id:17,name:'North_West'};

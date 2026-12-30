@@ -19,7 +19,7 @@ PROJECT_PATH = urlsplit(os.environ.get('PAGES_URL', '/joindotas/')).path.rstrip(
 WIDTHS = (320, 390, 739, 740, 768, 990, 991, 1440)
 SCHEDULE_WIDTHS = (*WIDTHS, 430, 431, 900, 901, 1280)
 PAGES = (
-    ('', '#features .current-feature'), ('news/', '#official-news'), ('events/', '#coverages-body'), ('?view=coverages/2022', '.coverage-tile'),
+    ('', '#features .current-feature'), ('news/', '#official-news'), ('events/', '#coverages-body'), ('?view=coverages/2022', '.cover-list'),
     ('events/20208/', '.participants'), ('events/13256/', '.participants'),
     ('?view=calendar/DreamLeague%20Season%2030', '.event-summary'),
     ('?view=league/20208/matches', '.coverage-section .match-row'),
@@ -71,7 +71,7 @@ def check_labels(page, path, width):
             .scorecard-team, .scorecard-team strong, .scorecard-event span, .pairing > *, .pair-meta span,
             .entry-team, .entry-team > span:last-child, .bracket-card b, .qualifier-results a > span,
             .round-series > span, .side-head, .team-link, .draft-side h3 > span, .coverage-tile h3,
-            .event-heading h1, .facts dd`);
+            .event-heading h1, .facts dd, .cover-list td, .field-rounds tbody :is(th,td), .picks .hero-cell`);
         for (const el of labels) {
             if (el.clientWidth && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1))
                 issues.push(['clipped', el.className || el.parentElement.className, el.textContent.trim()]);
@@ -601,7 +601,7 @@ def check_discovery(page, base, visit):
     expect(map_link).to_have_accessible_name(re.compile(r'^Open game [1-9]$'))
     expect(map_link).to_have_attribute('href', base + 'partidas/6481083229/')
 
-    visit('archive/march-2022/events/', '.coverage-tile')
+    visit('archive/march-2022/events/', '.cover-list')
     page.locator('[data-filter-toggle]').click()
     page.locator('#coverage-search').fill('Dota Pro Circuit')
     page.locator('[data-filter-toggle]').click()
@@ -821,6 +821,9 @@ def check(engine, base, channel, local_only):
             draft = page.locator('.draft-pair').first
             expect(draft.locator('.draft-side h4')).to_have_text(['Picks', 'Bans', 'Picks', 'Bans'])
             expect(draft.locator('.picks .hero-cell b')).to_have_count(10)
+            expect(draft.locator('.picks a[data-app-route^="hero/"]')).to_have_count(10)
+            if path == 'series/gf-1/':
+                expect(draft.locator('.picks small a[data-app-route^="player/"]')).to_have_count(10)
         if path == '':
             expect(page.locator('#home-events a[data-app-route="league/20208"]')).to_have_count(0)
             expect(page.locator('.current-feature h2')).to_be_visible()
@@ -877,6 +880,26 @@ def check(engine, base, channel, local_only):
                     return a.right > b.left + 1 || a.left < 0 || b.right > innerWidth + 1 || Math.abs(a.top - b.top) > 1;
                 }).map(pair => pair.className)""")
             assert not misplaced, (path, width, 'opponents not visible side by side', misplaced)
+        if path in ('events/', '?view=coverages/2022'):
+            expect(page.locator('[data-mode="list"]')).to_have_attribute('aria-pressed', 'true')
+            links = page.locator('#coverages-body a[data-app-route]')
+            urls = links.evaluate_all('links => links.map(a => a.href)')
+            if path == 'events/' and urls:
+                statuses = page.locator('[data-event-phase]')
+                counts = [int(n) for n in statuses.locator('span').all_text_contents()]
+                assert counts[0] == sum(counts[1:]) == len(urls), counts
+                status = statuses.nth(next(i for i,n in enumerate(counts) if i and n))
+                status.press('Enter')
+                expect(status).to_be_focused()
+                expect(status).to_have_attribute('aria-pressed','true')
+                expect(links).to_have_count(int(status.locator('span').inner_text()))
+                statuses.first.click()
+            page.locator('[data-mode="grid"]').click()
+            assert links.evaluate_all('links => links.map(a => a.href)') == urls, path
+            for width in WIDTHS:
+                page.set_viewport_size({'width': width, 'height': 900})
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (path, width, 'grid overflow')
+                check_labels(page, path, width)
         if local_only and path in ('events/', '?view=coverages/2022', 'archive/'):
             cards = page.locator('main .coverage-tile').evaluate_all("""links => links.map(a => [
                 a.href, a.querySelector('h3').textContent, a.querySelector('.tile-dates')?.textContent,
@@ -1070,7 +1093,7 @@ def check(engine, base, channel, local_only):
     expect(recovered.nth(0).locator('.picks b')).to_have_text(
         ['Grimstroke', 'Spiritbreaker', 'Ember Spirit', 'Weaver', 'Luna', 'Razor', 'Mars', 'Puck', 'Wraith King', 'Snapfire'])
     for panel in recovered.all():
-        expect(panel.locator('.picks a small')).to_have_count(10)
+        expect(panel.locator('.picks .hero-cell small')).to_have_count(10)
         expect(panel.locator('.ban-line a')).to_have_count(14)
     expect(recovered.nth(1).locator('.picks small').first).to_have_text('INSaNIA')
     for path, route, value in [('matches/archive/490843/', 'history/match/490843', '2:0'),
@@ -1194,7 +1217,8 @@ def check(engine, base, channel, local_only):
     visit('?view=fixture/od-9111239590', '.draft-log')
     expect(page.locator('.draft-log li')).to_have_count(24)
 
-    visit('?view=coverages/2022', '.coverage-tile')
+    visit('?view=coverages/2022', '.cover-list')
+    page.locator('[data-mode="grid"]').click()
     field = page.locator('#coverage-search')
     field.fill('Dota Pro Circuit')
     expect(page.locator('.coverage-tile h3').first).to_contain_text('Dota Pro Circuit')
