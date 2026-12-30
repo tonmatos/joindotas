@@ -1,6 +1,7 @@
 import { teamKey, searchKey } from './core.js';
 import { knownCatalog } from './catalogs.js';
 import { positiveId } from './providers.js';
+import { participantName } from './fields.js';
 
 const label = text => String(text || '').normalize('NFKC').trim().toLowerCase();
 const steam = id => positiveId(id) && Number(id) < 4294967295 ? Number(id) : null;
@@ -21,6 +22,7 @@ export function registeredName(id,name) {
 // A display name is not a global team ID. Keep unregistered names scoped to
 // their edition, including when two unrelated clubs share the same spelling.
 export function teamProfileHref({id,name,leagueId,league}) {
+  if (!id && !leagueId) name = participantName(league,name);
   if (!teamKey(name)) return '';
   if (steam(id) && registeredName(id,name)) return '#proteam/' + Number(id);
   const scope = steam(leagueId) ? 'league:' + Number(leagueId) : league;

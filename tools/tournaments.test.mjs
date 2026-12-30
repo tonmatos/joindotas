@@ -13,6 +13,8 @@ import { broadcastChannels, indexMatchSeries, upcomingRows } from '../docs/ticke
 import { rememberLeague } from '../docs/team-history.js';
 import { reviewedField } from '../docs/fields.js';
 import { qualificationPath } from '../docs/qualification.js';
+import { resolveTeamMark } from '../docs/marks.js';
+import { teamProfileHref } from '../docs/entrants.js';
 
 const cup = {id:31900, name:'Winter Cup Season 18', startDate:'2030-01-30', endDate:'2030-02-06',
   banner:'https://assets.blast.tv/images/tournament/winter-cup-season-18', ticket:false,
@@ -52,6 +54,15 @@ test('a play-in, main event and shared ticket keep distinct players and exclude 
   const solo = reviewedField({name:'Aurora Gaming 1x1 Solo Mid Cup',startDate:'2026-12-20'});
   assert.equal(solo.solo.length,7);
   assert.equal(eventEntrants(null,[],null,[],solo).length,0);
+  const mark = (league,name) => resolveTeamMark({league,name}).src;
+  assert.match(mark(play.name,'Red John'),/nred-john\.png/);
+  assert.equal(mark(main.name,'Red John'),'');
+  assert.equal(mark('EPL Masters Season 5 2027','PuckChamp'),'');
+  assert.match(mark('ESL Challenger China Season 4','Yakult Brothers.QuestionMark'),/nyb-questionmark\.png/);
+  assert.equal(mark(main.name,'CasinOK'),mark(main.name,'V'));
+  assert.equal(teamProfileHref({league:main.name,name:'Dawn Bulls'}),'');
+  assert.equal(teamProfileHref({league:main.name,name:'CasinOK'}),teamProfileHref({league:main.name,name:'V'}));
+  assert.match(teamProfileHref({league:'Other league',name:'CasinOK'}),/CasinOK$/);
 });
 
 test('group tables keep official tied ranks, count Bo2 draws and exclude the playoffs', () => {
