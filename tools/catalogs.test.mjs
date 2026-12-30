@@ -6,7 +6,7 @@ import { catalog, newsImage } from '../docs/catalogs.js';
 import { loadTeamMarks, resolveTeamMark } from '../docs/marks.js';
 import { teamOrder } from '../docs/core.js';
 import { rememberLeague } from '../docs/team-history.js';
-import { playerImage, rosterList } from '../docs/rosters.js';
+import { playerImage, registeredRoster, rosterList } from '../docs/rosters.js';
 import { crest } from '../docs/match-list.js';
 import { lightMark, marchArtwork, verifiedMark } from '../docs/public-media.js';
 
@@ -97,7 +97,7 @@ test('unlisted teams and players are discoverable only by verified current IDs',
   const account = {accountId:12345678, name:'First appearance'};
   assert.match(crest(resolveTeamMark(team)), /data-team-id="1234001"/);
   assert.doesNotMatch(crest(resolveTeamMark({...team,leagueId:10725})), /data-team-id/);
-  assert.match(rosterList([account],team.leagueId), /data-player-id="12345678"/);
+  assert.match(playerImage(account,true), /data-player-id="12345678"/);
   assert.doesNotMatch(rosterList([account],13256), /data-player-id/);
   assert.doesNotMatch(playerImage({...account,accountId:4294967295},true), /data-player-id/);
   assert.equal(resolveTeamMark({leagueId:20208,id:15,name:'Unrelated club'}).src, '');
@@ -108,6 +108,22 @@ test('unlisted teams and players are discoverable only by verified current IDs',
   for (const logo of ['https://steamcdn-a.akamaihd.net/elsewhere', 'https://attacker@cdn.steamstatic.com/a',
     'https://cdn.steamstatic.com:8443/a', 'https://steamusercontent-a.akamaihd.net.evil.example/ugc/a/b/'])
     assert.equal(resolveTeamMark({...team,logo}).src,'');
+});
+
+test('rosters order known positions, separate substitutes and use tournament portraits, not avatars', () => {
+  const avatar = 'https://avatars.steamstatic.com/12345678.jpg';
+  const players = [
+    {id:102,name:'Reserve',substitute:true,avatar},
+    {id:103,name:'Five',position:5,avatar,href:'#proplayer/103'},
+    {id:171262902,name:'watson',position:1,countryCode:'KZ',href:'#proplayer/171262902'}
+  ];
+  for (const compact of [true,false]) {
+    const html = registeredRoster(players,compact);
+    assert.match(html, /href="#proplayer\/171262902".*Carry · .*Kazakhstan.*\/players\/171262902\.png.*Five.*Hard support.*Registered substitutes.*Reserve/s);
+    assert.doesNotMatch(html, /steamstatic\.com\/12345678|data-player-id|data-avatar|unverified/i);
+  }
+  assert.doesNotMatch(rosterList(players,90001), /avatars\.|data-player-id/);
+  assert.ok(playerImage(players[0],true).includes(avatar));
 });
 
 test('the primary artwork keeps a separate delivery host and current players can use a verified account portrait', () => {

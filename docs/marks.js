@@ -96,7 +96,7 @@ function calendarMark(league, name, logo) {
   return marks.size === 1 ? marks.values().next().value : '';
 }
 
-export function resolveTeamMark({ leagueId, league, id, name, tag, logo } = {}) {
+export function resolveTeamMark({ leagueId, league, id, name, tag, logo, preferClub = false } = {}) {
   const scope = numberId(leagueId);
   const edition = editions[scope] || scope;
   const scoped = catalog.filter(row => row.leagueId === scope || (row.leagueId === edition && named(row, name)));
@@ -128,11 +128,12 @@ export function resolveTeamMark({ leagueId, league, id, name, tag, logo } = {}) 
   const event = knownCatalog('organizer/blast')?.data;
   const club = event?.clubs?.[teamId || record?.id];
   const current = !historical && !tbd;
-  const sources = [calendar];
+  // Across results from different tournaments, prefer one verified club crest.
+  const editionMark = current && organizerMark(scope, explicit, name);
+  const clubMark = current && club && (unknown || named(club,name) || record && named(record,name) && named(record,club.name)) &&
+    'https://assets.blast.tv/images/teams/' + club.id + '?width=80&format=webp';
+  const sources = preferClub ? [calendar, clubMark, editionMark] : [calendar, editionMark, clubMark];
   let lookupId = teamId;
-  if (current) sources.push(organizerMark(scope, explicit, name));
-  if (current && club && (unknown || named(club,name) || record && named(record,name) && named(record,club.name)))
-    sources.push('https://assets.blast.tv/images/teams/' + club.id + '?width=80&format=webp');
   if (current) {
     const rows = knownCatalog('teams')?.data.rows || [];
     const registered = teamId ? rows.find(row => row.id === teamId && (unknown || named(row,name))) :

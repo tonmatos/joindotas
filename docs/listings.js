@@ -12,14 +12,14 @@ import {
 } from './core.js';
 import { entryTeam, crest, inPlay, seriesStatus, matchTable, modeButtons, scoreSwitch, relatedMatches } from './match-list.js';
 import { recentMeetings, editionCutoff, isPastLeague, listedLeagues, knownLeague, rosterMoves } from './team-history.js';
-import { mainEventLink, eventDates, eventExtra, eventLayout, coverageHead, tournamentInfo, tournamentBanner, tournamentCard, stageProgress, participantGrid, teamPreview, eventEntrants, prizeSummary } from './event-page.js';
+import { mainEventLink, eventDates, eventTitle, eventExtra, eventLayout, coverageHead, tournamentInfo, tournamentBanner, tournamentCard, tileArt, stageProgress, participantGrid, teamPreview, eventEntrants, prizeSummary } from './event-page.js';
 import { knownCatalog } from './catalogs.js';
 import { marchArtwork } from './public-media.js';
 import { tierFor, tierControl, tierLabel, matchesTier, tournamentKey, tournamentRef, reportedEvents, calendarMatches, supplementaryEvents } from './tiers.js';
 import { rosterList, playerCard } from './rosters.js';
 import { draftSide } from './coverage.js';
 import { renderApiGame } from './other-events.js';
-import { feedRows } from './ticker.js';
+import { feedRows, broadcastChannels } from './ticker.js';
 
 export const coverageFilter = { text: '', host: '', layout: 'grid', open: false };
 const originalTeamId = (url) => Number(String(url || '').match(/\/teams\/(\d+)(?:-|\/|$)/)?.[1]) || 0;
@@ -295,7 +295,10 @@ export function eventRows(source) {
     const pendingStart = c.supplement?.startTime ? c.supplement.startTime * 1000 > now : facts.startDate === today;
     const ended = isPastLeague(c.leagueId,today) || facts.endDate < today;
     if (facts.endDate && facts.endDate < since && !lastPlayed) continue;
-    const active = ended ? 'recent' : live ? 'ongoing' : facts.startDate > today ? 'upcoming' :
+    const registration = !live && !scheduled && !lastPlayed && !c.report && !c.calendar &&
+      (facts.ticket && !c.supplement || c.supplement?.source === 'ePlayS' && c.tier?.kind !== 'qualifier');
+    if (registration && (ended || facts.startOnly && !pendingStart)) continue;
+    const active = registration ? 'registration' : ended ? 'recent' : live ? 'ongoing' : facts.startDate > today ? 'upcoming' :
       facts.startOnly ? (scheduled || pendingStart ? 'upcoming' : 'recent') :
       facts.startDate || c.calendar || c.matches.some(r => r.status === 'listed') ? 'ongoing' :
       scheduled ? 'upcoming' : 'recent';
@@ -308,11 +311,21 @@ export function eventRows(source) {
   return rows;
 }
 export function homeEvents() {
-  const events = eventRows().filter(c => c.active !== 'recent')
+  const events = eventRows().filter(c => matchesTier(c.tier) &&
+    (c.active === 'ongoing' || c.active === 'upcoming' && c.tier?.kind !== 'qualifier'))
     .sort((a,b) => a.active.localeCompare(b.active) || (a.startDate || '').localeCompare(b.startDate || '')).slice(0, 4);
   return sect('Events', '#coverages', 'All tournaments') + (events.length
-    ? '<div class="coverage-tiles">' + events.map(tournamentCard).join('') + '</div>'
-    : empty('No upcoming tournaments in the published schedule.'));
+    ? '<div class="coverage-tiles">' + events.map(tournamentCard).join('') + '</div>' + broadcastChannels(events)
+    : empty('No current or upcoming main events for the selected tiers.'));
+}
+function tournamentList(rows) {
+  return '<div class="cover-list"><table><thead><tr><th>Tournament</th><th>Dates</th></tr></thead><tbody>' +
+    rows.map(c => {
+      const detail = [tierLabel(c.tier), c.host, c.location, prizeSummary(c), c.note].filter(Boolean).join(' · ');
+      return `<tr><td><a href="${e(c.href)}">${tileArt(c)}${e(eventTitle(c.name,c))}</a>
+        ${detail ? '<small class="coverage-status">' + e(detail) + '</small>' : ''}${teamPreview(c)}</td>
+        <td>${e(eventDates(c.startDate,c.endDate,c.startOnly && c.startTime) || '—')}</td></tr>`;
+    }).join('') + '</tbody></table></div>';
 }
 export function coverageResults(source, events = eventRows(source)) {
   const f = coverageFilter;
@@ -325,19 +338,18 @@ export function coverageResults(source, events = eventRows(source)) {
   if (!matches.length) return empty(f.text || f.host ? 'No tournaments match these filters.' : 'No tournaments are listed for this selection.');
   const items = matches.filter(c => matchesTier(c.tier));
   const hidden = matches.length - items.length;
-  const notice = hidden ? `<p class="tier-notice">${hidden} tournament${hidden === 1 ? '' : 's'} hidden by your tier filter. <button type="button" data-tier="0">Show all tiers</button></p>` : '';
+  const notice = hidden && !items.length ? `<p class="tier-notice">${hidden} tournament${hidden === 1 ? '' : 's'} hidden by your tier filter. <button type="button" data-tier="0">Show all tiers</button></p>` : '';
   const sections = source === '2022' ? [[true,'Live & upcoming on 20 March 2022'],[false,'Past tournaments']] :
-    [['ongoing','Ongoing tournaments'],['upcoming','Upcoming tournaments'],['recent','Recent tournaments']];
+    [['ongoing','Ongoing tournaments'],['upcoming','Upcoming tournaments'],['qualifiers','Upcoming qualifiers'],
+      ['recent','Recent tournaments'],['registration','League and cup registrations']];
   return notice + sections.map(([active, title]) => {
-      const rows = items.filter(c => (c.active || false) === active);
+      const rows = items.filter(c => (c.active === 'upcoming' && c.tier?.kind === 'qualifier' ? 'qualifiers' : c.active || false) === active);
       if (!rows.length) return '';
       if (source !== '2022') rows.sort((a,b) => active === 'recent'
         ? (b.endDate || '').localeCompare(a.endDate || '') || b.lastPlayed - a.lastPlayed
         : (a.startDate || '').localeCompare(b.startDate || ''));
-      const content =
-        f.layout === 'list'
-          ? `<div class="cover-list"><table><thead><tr><th>Tournament</th><th>Dates</th></tr></thead><tbody>${rows.map(c => `<tr><td><a href="${e(c.href)}">${e(c.name)}</a><small class="coverage-status">${e([tierLabel(c.tier),c.host,c.location,prizeSummary(c),c.note].filter(Boolean).join(' · '))}</small>${teamPreview(c)}</td><td>${e(eventDates(c.startDate,c.endDate) || 'Not listed')}</td></tr>`).join('')}</tbody></table></div>`
-          : `<div class="coverage-tiles">${rows.map(tournamentCard).join('')}</div>`;
+      const content = f.layout === 'list' || active === 'registration' ? tournamentList(rows)
+        : `<div class="coverage-tiles">${rows.map(tournamentCard).join('')}</div>`;
       return `<section class="coverage-list-section">${sect(title)}${content}</section>`;
     })
     .join('');
@@ -395,8 +407,7 @@ function historicPicks(match, boards = state.march.raw.maps) {
     if (board) {
       const teams = { ids: [board.radiant_team_id, board.dire_team_id], names: [board.radiant_team.name, board.dire_team.name] };
       const order = match.detail.mapTeamIds || [teams.ids[teams.names.indexOf(match.teamA)]];
-      content = renderApiGame(board, null, order, teams) +
-        '<a class="show-all" href="#game/' + Number(g.mapId) + '">Open game ' + e(g.number) + '</a>';
+      content = renderApiGame(board, null, order, teams);
       if (board.earlierSheetLobby && g.teams?.length)
         content += '<details class="game-stats earlier-lobby"><summary>Earlier lobby picks from the original match sheet</summary>' +
           preservedDraft(g, false) + '</details>';
@@ -404,7 +415,8 @@ function historicPicks(match, boards = state.march.raw.maps) {
       content = preservedDraft(g, true);
     } else content = empty(g.note || 'No map draft was preserved in this match sheet.');
     if (g.sourceUrl) content += '<p class="source-line">' + external(g.sourceUrl, g.note ? 'Original map ruling' : 'Map draft source') + '</p>';
-    return '<section class="series-game">' + sect('Game ' + g.number + ' Details') + '<div class="box game-detail">' + content + '</div></section>';
+    return '<section class="series-game">' + sect('Game ' + g.number, board && '#game/' + Number(g.mapId), 'Open game ' + g.number) +
+      '<div class="box game-detail">' + content + '</div></section>';
   }).join('');
 }
 export function eventClubs(id) {

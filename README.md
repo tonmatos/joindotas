@@ -1,6 +1,6 @@
 # joindotas
 
-[Open the full site](https://joindotas.pages.dev/). Version 0.4.34, published edition for 2026-12-29 (America/Bogota).
+[Open the full site](https://joindotas.pages.dev/). Version 0.4.35, published edition for 2026-12-30 (America/Bogota).
 
 An independent, noncommercial reconstruction of joinDOTA’s 2019–2022 website. The original application powers the home page, matchticker, search, filters, tournament brackets, draft and scoreboard views, player and team profiles, hero directory and rankings. The [Archive](https://joindotas.pages.dev/archive/) holds the dated historical editions, separate from current news, matches and events. Live scores and completed results are hidden by default. It uses licensed editorial images and open fonts. [Credits](https://joindotas.pages.dev/credits/)
 
@@ -30,7 +30,9 @@ The [BLAST](https://blast.tv/dota/tournaments) and [ESL Pro Tour](https://pro.es
 
 EPC supplies confirmed teams, registration rosters, logos, match times and results. A registration is not proof of playing a particular map. Teams includes searchable tournament entrants from the calendar, match records and Valve standings without waiting for someone to open a bracket. A team without a reliable global identity gets a tournament-specific profile. The homepage groups fixtures by local day. Each publication runs `python tools/check-layout.py --channel chrome --coverage-only` to check the actual fixture layout and image requests; missing remote images produce warnings rather than blocking unrelated updates.
 
-New teams and events do not need a hand-written entry. The original archive, historical artwork and identity mappings, reviewed corrections to provider records, tier overrides, feed endpoints, fallback channels and site navigation remain curated. An unclassified event can still appear under All tiers.
+The homepage follows your tier selection. Broadcast links belong to ongoing events shown there. Upcoming qualifiers and registration-only listings have separate sections under Tournaments. The viewer’s time zone applies to timed cups; their full UTC keys still distinguish links to different editions. Tournament cards use publisher or event-directory art when available and a trophy otherwise. A partial list of entrants does not replace the published field size.
+
+New teams and events do not need a hand-written entry. The original archive, historical artwork and identity mappings, reviewed corrections to provider records, tier overrides, feed endpoints and site navigation remain curated. An unclassified event can still appear under All tiers.
 
 Valve’s patch list and Steam announcements share a single entry for each patch version. Current coverage tries verified alternatives when an image fails, including publisher mirrors, team crests and portraits for the same Steam account. A failed image becomes eligible for another attempt after five minutes.
 

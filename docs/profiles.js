@@ -386,14 +386,17 @@ export async function currentTeamView(value, scope, name) {
     } catch { /* The team may be outside the published directory. */ }
   }
   const members = players?.data.rows.filter(row => row.teamId === id) || [];
-  const club = knownCatalog('organizer/blast')?.data.clubs?.[id];
+  const event = knownCatalog('organizer/blast')?.data;
+  const club = event?.clubs?.[id];
+  const starters = event && eventRoster(event.leagueId,id)?.starters;
   const roster = team && searchKey(club?.name) === searchKey(team.name) ?
-    Object.entries(club?.players || {}).map(([account,p]) => ({ id:Number(account), name:p.name })) : [];
+    Object.entries(club?.players || {}).map(([account,p]) => ({
+      ...starters?.find(s => s.accountId === Number(account)), id:Number(account), name:p.name
+    })) : [];
   const shown = roster.length ? roster : members;
   const otherMembers = roster.length ? members.filter(p => !Object.hasOwn(club.players,p.id)) : [];
-  const memberList = list => '<div class="list-links team-directory">' + list.map(p =>
-    '<a href="#proplayer/' + p.id + '">' + playerImage(p, true, 'directory-photo') + '<strong>' + e(p.name) +
-    '</strong></a>').join('') + '</div>';
+  const memberList = list => '<div class="team-members">' +
+    rosterList(list.map(p => ({...p,href:'#proplayer/' + p.id})),null,true) + '</div>';
   const matches = new Map(), maps = new Map();
   // The team endpoint lists individual games without their series IDs.
   // Don't put a map from a pending or already covered series back in results.
@@ -427,7 +430,7 @@ export async function currentTeamView(value, scope, name) {
     '<h1 class="team-title">' + (team ? crest(resolveTeamMark(team), 'mark', true) : '') +
     e(team?.name || 'Team profile') + '</h1>' +
     (discovered ? sect('Tournaments') + discovered.editions.map(t => competitionCard(t,true)).join('') : '') +
-    sect(roster.length ? 'Tournament roster' : 'Players') +
+    sect(roster.length ? 'Tournament roster' + (event.name ? ' · ' + event.name : '') : 'Players') +
     (shown.length ? memberList(shown) : empty('No player associations available.')) +
     (otherMembers.length ? '<details><summary>Other players</summary>' + memberList(otherMembers) + '</details>' : '') +
     (matches.size || maps.size ? '<div class="section-title"><h2>Recent matches</h2>' + scoreSwitch() + '</div>' : sect('Recent matches')) +

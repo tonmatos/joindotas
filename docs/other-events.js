@@ -280,7 +280,7 @@ function leagueBracket(d, nodes) {
   );
 }
 function gameLineup(game, leagueId, teamId) {
-  if (!game || !teamId || Number(game.leagueid) !== Number(leagueId)) return [];
+  if (!game?.players || !teamId || Number(game.leagueid) !== Number(leagueId)) return [];
   const radiant = Number(game.radiant_team_id || game.radiant_team?.team_id);
   const dire = Number(game.dire_team_id || game.dire_team?.team_id);
   if (!radiant || !dire || radiant === dire || ![radiant, dire].includes(Number(teamId))) return [];
@@ -489,10 +489,15 @@ export async function leagueView(id, mode = 'overview', sid) {
     ],
     streams: d.streams
   };
-  if (!x && (report || !item.teams.length)) {
-    const supplement = !item.teams.length && supplementaryEvents().find(row => tournamentRef(row).leagueId === d.id);
-    const entrants = eventEntrants(d.id,supplement?.teams || item.teams,report,mapped);
-    if (entrants.length) item.teams = supplement ? entrants.map(t => entrant(t,supplement)) : entrants;
+  if (!x) {
+    const supplement = supplementaryEvents().find(row => tournamentRef(row).leagueId === d.id);
+    item.supplement = supplement;
+    item.facts.teamCount ||= supplement?.teamCount;
+    if (!item.teams.length || report) {
+      const supplied = !item.teams.length && supplement;
+      const entrants = eventEntrants(d.id,supplied?.teams || item.teams,report,mapped);
+      if (entrants.length) item.teams = supplied ? entrants.map(t => entrant(t,supplied)) : entrants;
+    }
   }
   const draw = stageDraw(report,item.teams,mapped,playoffs);
   if (!item.groups?.length) item.groups = leagueGroups(d,report);
@@ -644,10 +649,11 @@ export function fillSeriesGames(main, disclosures, afterReady) {
     getGame(id, leagueId, true).then(game => {
       if (!panel.isConnected) return;
       const row = resultMaps(state.feeds).find(r => r.matchId === id);
-      const sides = parent && recordedSides(parent.league, teams, id, game);
+      const map = game && mapTeams(game, row);
+      const sides = parent && !map?.lineup && recordedSides(parent.league, teams, id, game);
       const roster = sides && completeSides(sides) ?
         lineupPair('Players on this map', sides, leagueId, '', false) : '';
-      panel.innerHTML = (game ? renderApiGame(game, row, teams) : empty('The scoreboard and draft for this map are not published in the available records.')) + roster;
+      panel.innerHTML = (game ? renderApiGame(game, row, teams, map) : empty('The scoreboard and draft for this map are not published in the available records.')) + roster;
       panel.querySelectorAll('details').forEach(detail => {
         const open = disclosures.get(id + '/' + detail.className);
         if (open != null) detail.open = open;
@@ -771,14 +777,13 @@ export async function remoteGameView(id, leagueId) {
   }, seriesForMap(id)?.league, item, eventHref);
   const seriesNames = qualifier?.series.teamNames || qualifier?.series.teamIds?.map(id => qualifier.group.teams.find(t => t.id === id)?.name || 'TBD');
   const order = ids[1] && seriesTeams?.[0] === ids[1] ? [1,0] : [0,1];
-  const sides = order.map(i => ({ name: names[i], players: gameLineup(match, lid, ids[i]) }));
-  const mapRoster = completeSides(sides) ? lineupPair('Players on this map', sides, lid)
+  const mapRoster = teams.lineup ? ''
     : empty(!ids[0] || !ids[1] ? 'Players are listed by faction in the scoreboard. The map record does not identify both teams.'
       : 'Players are listed in the scoreboard. A complete team lineup could not be verified.');
   const winner = radiantWinner(match, row, teams.order);
   const head = mapHeader({
     ...march, matchId:id, leagueId:lid, time:match.start_time, status:'finished', scoreType:'game result',
-    teamA:sides[0].name, teamB:sides[1].name, teamAId:ids[order[0]], teamBId:ids[order[1]],
+    teamA:names[order[0]], teamB:names[order[1]], teamAId:ids[order[0]], teamBId:ids[order[1]],
     teamALogo:match[order[0] ? 'dire_team' : 'radiant_team']?.logo_url,
     teamBLogo:match[order[1] ? 'dire_team' : 'radiant_team']?.logo_url,
     winner:typeof winner === 'boolean' ? (winner === (order[0] === 0) ? 'A' : 'B') : null,
@@ -813,7 +818,9 @@ function mapTeams(game, row) {
     (march && seriesTeams?.includes(ids[i]) && march[seriesTeams[0] === ids[i] ? 'teamA' : 'teamB']) ||
     (match && qualifier.group.teams.find(t => t.id === ids[i])?.name) || periodTeam(leagueId, ids[i])?.[0] ||
     eventRoster(leagueId, ids[i])?.name || team?.name || reported[i] || (i ? 'Dire' : 'Radiant'));
-  return { ids, names, order, seriesTeams, qualifier, march };
+  const sides = ids.map(id => ({ players: gameLineup(game, leagueId, id) }));
+  const lineup = completeSides(sides) ? sides.flatMap(s => s.players) : null;
+  return { ids, names, order, seriesTeams, qualifier, march, lineup };
 }
 export function renderApiGame(m, row, seriesTeams, teams = mapTeams(m, row)) {
   const { ids, names, order } = teams;
@@ -831,6 +838,7 @@ export function renderApiGame(m, row, seriesTeams, teams = mapTeams(m, row)) {
     duration: m.duration,
     radiantWin: winner, radiantScore: m.radiant_score, direScore: m.dire_score,
     radiantTeamId: ids[0], direTeamId: ids[1],
+    lineup: teams.lineup,
     logos: [m.radiant_team?.logo_url, m.dire_team?.logo_url],
     players: (m.players || []).map((p) => ({
       id: p.account_id,
