@@ -588,7 +588,7 @@ def check_discovery(page, base, visit):
     assert page.url == base + 'partidas/6481083229/'
     page.locator('main a[data-app-route="history/match/493103"]').first.click()
     map_link = page.locator('.series-game a[data-app-route="game/6481083229"]')
-    expect(map_link).to_have_text(re.compile(r'^Open game [1-9]$'))
+    expect(map_link).to_have_accessible_name(re.compile(r'^Open game [1-9]$'))
     expect(map_link).to_have_attribute('href', base + 'partidas/6481083229/')
 
     visit('archive/march-2022/events/', '.coverage-tile')
@@ -886,7 +886,15 @@ def check(engine, base, channel, local_only):
             assert head['width'] >= body['width'] * .95 and head['y'] + head['height'] <= body['y'] + 1, (head, body)
             history = page.locator('.meeting-list .pairing')
             expect(history.first).to_be_visible()
-            expect(history.first.locator('b')).to_have_text('vs')
+            result = history.first.locator('.row-score')
+            expect(result).to_have_text('Show result')
+            result.click()
+            expect(result).to_have_text(re.compile(r'^\d+ : \d+$'))
+            expect(page.locator('.series-score .row-score')).to_have_text('Show result')
+            result.press('Enter')
+            expect(result).to_be_focused()
+            expect(result).to_have_text('Show result')
+            check_concealed(page)
             for pair in history.all():
                 expect(pair.locator(':scope > span > span')).to_have_text(['Team Liquid', 'Team Yandex'])
             event = page.locator('a.related-event, .related-event a').first
@@ -948,6 +956,18 @@ def check(engine, base, channel, local_only):
     roster.click()
     expect(roster).to_have_attribute('aria-expanded','true')
     page.wait_for_function('count => (' + count_columns + ')() === count', arg=columns)
+    lineups = page.locator('.participants details[open] .event-lineup:first-of-type')
+    expect(lineups).to_have_count(16)
+    assert lineups.evaluate_all("""lists => lists.every(list => {
+        const positions = [...list.querySelectorAll('a .player-slot')];
+        return positions.length === 5 && positions.every((slot, i) => slot.textContent === 'Position ' + (i+1));
+    })""")
+    expect(page.locator('.participants .event-lineup img:is([data-avatar],[data-player-id],[src*="avatars."])')).to_have_count(0)
+    original = page.viewport_size
+    for width in (320, 390, original['width']):
+        page.set_viewport_size({**original, 'width':width})
+        assert page.locator('.participants :is(.player-label, li, summary)').evaluate_all(
+            "rows => rows.every(row => row.clientWidth && row.scrollWidth <= row.clientWidth + 1)")
     roster.click()
     check_stripes(page, '.hub-ticker tbody', 'tr.match-row')
     score = page.locator('.hub-ticker .row-score').first
@@ -1111,13 +1131,13 @@ def check(engine, base, channel, local_only):
         expect(panel.locator('.draft-log li')).to_have_count(24)
         expect(panel.locator('.draft-side h3')).to_have_text(
             ['Elephant' + ('Radiant' if index == 0 else 'Dire'), 'Team MagMa' + ('Dire' if index == 0 else 'Radiant')])
-    qualifiers.nth(1).locator('..').locator('a.show-all').click()
+    qualifiers.nth(1).locator('..').locator('.section-title a').click()
     expect(page.locator('main h1')).to_have_text('Elephant vs. Team MagMa')
     expect(page.locator('.draft-log li')).to_have_count(24)
     visit('?view=qualifier/10749/qualifier-southeast-asia/open-0-R03-M001', '.draft-log')
     expect(page.locator('[data-series-game] .draft-log li')).to_have_count(44)
-    expect(page.locator('.series-game a.show-all').first).to_have_attribute('data-app-route', 'game/4882743749')
-    page.locator('.series-game a.show-all').first.click()
+    expect(page.locator('.series-game .section-title a').first).to_have_attribute('data-app-route', 'game/4882743749')
+    page.locator('.series-game .section-title a').first.click()
     expect(page.locator('main h1')).to_have_text('Radiant vs. Dire')
     expect(page.locator('main')).to_contain_text('The map record does not identify both teams.')
     expect(page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Archive')).to_have_attribute('aria-current','location')
@@ -1126,6 +1146,11 @@ def check(engine, base, channel, local_only):
     visit('?view=fixture/schedule-1816502', '[data-series-game] .draft-log')
     expect(page.locator('[data-series-game]')).to_have_count(5)
     expect(page.locator('[data-series-game] .draft-log li')).to_have_count(120)
+    expect(page.locator('[data-series-game] .series-lineups')).to_have_count(0)
+    expect(page.locator('[data-series-game] .map-player')).to_have_count(50)
+    for i, panel in enumerate(page.locator('.series-game').all(), 1):
+        expect(panel.locator('.section-title a')).to_have_accessible_name(f'Open game {i}')
+        expect(panel.locator('.game-stats .map-role')).to_have_count(10)
     global_scores = page.locator('.listing-tools [data-scores]').first
     global_scores.focus()
     page.keyboard.press('Enter')

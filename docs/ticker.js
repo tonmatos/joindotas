@@ -1,7 +1,7 @@
 import { additionalLobbyRecords, matchResults, resultKey, roundKey } from './league.js';
 import { knownCatalog, newsImage, officialNews } from './catalogs.js';
 import { resultMaps } from './feeds.js';
-import { recentMeetings, leagueRow, isPastLeague, knownLeague, listedLeagues } from './team-history.js';
+import { recentMeetings, leagueRow, isPastLeague, knownLeague } from './team-history.js';
 import { archiveSeriesRow, draftSide } from './coverage.js';
 import { blastFinals, scheduledSeries } from './spectate.js';
 import { mapPlayer, eventRoster, lineupPair } from './rosters.js';
@@ -16,6 +16,7 @@ import {
   teamOrder,
   validSeriesScore,
   e,
+  safeURL,
   icon,
   art,
   sect,
@@ -484,18 +485,17 @@ export function feature() {
     '<a class="feature-action" href="' + e(url) + '">' + (item.patch ? 'Read patch notes' : 'Read announcement') +
     icon('next') + '</a></div></article>';
 }
-export function broadcastChannels() {
+export function broadcastChannels(events) {
   const channels = new Map();
-  for (const league of listedLeagues(false)) {
-    for (const stream of league.streams || []) {
-      if (stream.url) channels.set(stream.url, league.name + ' · ' + stream.name);
+  for (const event of events) {
+    if (event.active !== 'ongoing') continue;
+    for (const stream of knownLeague(event.leagueId)?.streams || []) {
+      const url = safeURL(stream.url);
+      if (url) channels.set(url, [event.name, stream.name].filter(Boolean).join(' · '));
     }
   }
-  if (!channels.size) {
-    channels.set('https://www.twitch.tv/dota2ti', 'The International · Dota 2');
-    channels.set('https://www.twitch.tv/blastdota', 'BLAST Dota');
-  }
-  return '<div class="split">' + [...channels].slice(0,6).map(([url, name]) => {
+  if (!channels.size) return '';
+  return sect('Broadcast channels') + '<div id="home-broadcasts">' + [...channels].slice(0,6).map(([url, name]) => {
     const platform = /^https:\/\/(?:www\.)?twitch\.tv\//i.test(url) ? 'twitch' :
       /^https:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)\//i.test(url) ? 'youtube' : '';
     const label = platform === 'twitch' ? 'Twitch' : platform ? 'YouTube' : '';
@@ -510,8 +510,7 @@ export function homeView(events) {
     '</div><div id="home-ticker">' +
     matchWidget() +
     '</div><section id="official-news">' + officialNews() + '</section>' +
-    '<section id="home-events">' + events + '</section></div>' +
-    sect('Broadcast channels') + '<div id="home-broadcasts">' + broadcastChannels() + '</div>'
+    '<section id="home-events">' + events + '</section></div>'
   );
 }
 export function storyView() {

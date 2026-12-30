@@ -3,13 +3,14 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { catalog } from '../docs/catalogs.js';
-import { coverageHead, eventImage, tournamentInfo, eventEntrants } from '../docs/event-page.js';
+import { coverageHead, eventImage, tournamentInfo, tournamentCard, eventEntrants } from '../docs/event-page.js';
 import { calendarView, drawSlots, tournamentRows } from '../docs/other-events.js';
-import { coverageResults, coverageListing, coverageFilter } from '../docs/listings.js';
+import { coverageResults, coverageListing, coverageFilter, homeEvents } from '../docs/listings.js';
 import { leagueGroups, loadLeague, normalizeLeague, reconcileSeriesGames } from '../docs/league.js';
 import { calendarMatches, knownTournament, loadTiers, tournamentRef, toggleTier } from '../docs/tiers.js';
 import { confirmedPair, state } from '../docs/core.js';
-import { indexMatchSeries, upcomingRows } from '../docs/ticker.js';
+import { broadcastChannels, indexMatchSeries, upcomingRows } from '../docs/ticker.js';
+import { rememberLeague } from '../docs/team-history.js';
 
 const cup = {id:31900, name:'Winter Cup Season 18', startDate:'2030-01-30', endDate:'2030-02-06',
   banner:'https://assets.blast.tv/images/tournament/winter-cup-season-18', ticket:false,
@@ -148,6 +149,20 @@ test('art is not limited to known IDs and an archived coverage keeps its own tic
   assert.doesNotMatch(archive,/33999/);
 });
 
+test('edition artwork and confirmed field sizes survive missing or partial entrants', () => {
+  const url = 'https://esportsschedule.com/dota-2/events/winter-cup-18/';
+  const event = {name:'Winter Cup', url, href:'#cup', teamCount:16, entrants:[{name:'Red'}, {name:'Blue'}]};
+  const card = tournamentCard(event);
+  assert.match(card,/ess-logos\/events\/dota-2\/winter-cup-18\.png/);
+  assert.match(card,/16 teams · 2 named/);
+  assert.match(tournamentCard({...event,entrants:[]}),/16 teams</);
+  assert.doesNotMatch(tournamentCard({...event,entrants:[],teamCount:null}),/tile-teams|pending|to be announced/);
+  assert.equal(eventImage({...event,url:url+'other/'}),'');
+  assert.match(eventImage({name:'DreamLeague Division 2 Series 6'}),/Division-2-Logo/);
+  assert.match(eventImage({name:'Esports Pro Circuit Season 5'}),/epc-tournament\.com/);
+  assert.doesNotMatch(eventImage({name:'Esports Pro Circuit Season 5 Fan Cup'}),/epc-tournament/);
+});
+
 test('a newly published tournament opens before any results and needs no bundled tier or ticket', async t => {
   loadTiers({records:{}, matches:{}, leagues:{}, coverages:{}});
   const body = JSON.stringify({rows:[cup]});
@@ -196,8 +211,10 @@ test('a supplemental event is searchable by team and opens with its own dates, t
   const listing = coverageListing();
   assert.match(listing.options,/Cup League/);
   assert.match(listing.body,/Ongoing tournaments[\s\S]*href="#calendar\/Open%20Cup%202030"[\s\S]*Tier 2[\s\S]*3 teams/);
+  assert.match(homeEvents(),/Open Cup 2030/);
   assert.equal(tournamentInfo({name}).facts.startDate,'2030-01-22');
   toggleTier(1);
+  assert.doesNotMatch(homeEvents(),/Open Cup 2030/);
   assert.doesNotMatch(coverageResults(),/Open Cup 2030/);
   assert.match(coverageResults(),/1 tournament hidden by your tier filter.*Show all tiers/);
   toggleTier(2);
@@ -248,6 +265,38 @@ test('a regional qualifier start does not inherit the entire qualification windo
   date.mock.mockImplementation(() => Date.parse('2030-02-03'));
   assert.match(coverageResults(),/Recent tournaments/);
   assert.doesNotMatch(coverageResults(),/Ongoing tournaments/);
+});
+
+test('the homepage excludes registration-only dates and unrelated streams, without losing daily cup links', async t => {
+  const saved = {feeds:state.feeds,extras:state.extras,zone:state.zone};
+  t.after(() => Object.assign(state,saved));
+  loadTiers({records:{},matches:{},leagues:{},coverages:{}});
+  state.extras = {events:{}};
+  state.feeds = {upcoming:{events:[],matches:[]}};
+  state.zone = 'America/Bogota';
+  t.mock.method(Date,'now',() => Date.parse('2030-03-01'));
+  const asOf = Date.now()/1000, day = '2030-03-02';
+  const name = 'Daily Cup · ' + day + ' 19:00 UTC';
+  const body = JSON.stringify({rows:[{name,source:'ePlayS',startOnly:true,startDate:day,endDate:day,
+    startTime:Date.parse(day+'T19:00Z')/1000, url:'https://example.com/daily',checked:asOf}]});
+  const entry = {file:'events.json',asOf,sha256:createHash('sha256').update(body).digest('hex')};
+  t.mock.method(globalThis,'fetch',async url => new URL(url).pathname.endsWith('/index.json')
+    ? Response.json({routes:{'/api/catalog/events':entry}}) : new Response(body));
+  await catalog('events');
+  const league = {id:87654, name:'Ticket Only', startDate:'2029-01-01', endDate:'2031-01-01',
+    ticket:true,series:[],streams:[{url:'https://www.twitch.tv/cup',name:'Main'},{url:'javascript:bad'}]};
+  rememberLeague(league);
+  assert.doesNotMatch(homeEvents(),/Ticket Only|Daily Cup|Broadcast channels/);
+  const listing = coverageResults();
+  assert.match(listing,/League and cup registrations[\s\S]*Ticket Only/);
+  assert.ok(listing.includes('#calendar/'+encodeURIComponent(name)));
+  assert.match(listing,/Daily Cup<\/a>[\s\S]*2030-03-02 14:00/);
+  assert.doesNotMatch(calendarView(name),/19:00 UTC|No participating teams|No fixtures/);
+  const event = {leagueId:league.id, name:'Cup',active:'upcoming'};
+  assert.equal(broadcastChannels([event]),'');
+  const channels = broadcastChannels([{...event,active:'ongoing'}]);
+  assert.match(channels,/Twitch · Cup · Main/);
+  assert.doesNotMatch(channels,/javascript|Ticket Only/);
 });
 
 test('temporary maps without a Steam ID neither replace real maps nor duplicate a finished series', () => {

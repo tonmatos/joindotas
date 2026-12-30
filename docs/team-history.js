@@ -52,7 +52,7 @@ export function leagueRow(d, s) {
     teamALogo: a?.logo, teamBLogo: b?.logo, scoreA: s.scoreA, scoreB: s.scoreB,
     status: s.status, label: s.status === 'unassigned' ? 'Unassigned' : '',
     lastUpdate: s.lastUpdate, scoreAsOf: s.scoreAsOf, scoreSource: s.scoreSource,
-    scoreType: s.scoreType, stage: s.roundLabel, stageId: s.stageId, bracket: s.bracket,
+    scoreType: s.scoreType, stage: s.roundLabel, stageId: s.stageId, bracket: s.bracket, bestOf: s.bestOf,
     gameIds: s.gameIds, seriesId: s.seriesId, reportSeries: s.reportSeries
   };
 }
@@ -68,7 +68,7 @@ function historyRows(archived) {
   const rows = Array.from(state.series.values(), s => ({
     href: '#series/' + s.id, time: s.startTime, league: state.tour.name, leagueId: state.tour.leagueId,
     teamAId: s.teamIds[0], teamBId: s.teamIds[1], teamA: tName(s.teamIds[0]), teamB: tName(s.teamIds[1]),
-    status: 'finished', scoreA: s.score[0], scoreB: s.score[1], gameIds: s.gameIds
+    status: 'finished', scoreA: s.score[0], scoreB: s.score[1], gameIds: s.gameIds, bestOf: s.bestOf
   }));
   for (const event of Object.values(state.extras.events)) {
     for (const q of event.qualifiers || []) {
@@ -77,7 +77,7 @@ function historyRows(archived) {
         href: '#qualifier/' + event.leagueId + '/' + encodeURIComponent(q.id) + '/' + encodeURIComponent(s.id),
         time: s.startTime || s.scheduledTime, league: event.title, leagueId: event.leagueId, stage: q.label,
         teamAId: s.teamIds[0], teamBId: s.teamIds[1], teamA: names.get(s.teamIds[0]), teamB: names.get(s.teamIds[1]),
-        status: s.status, scoreA: s.score?.[0], scoreB: s.score?.[1], gameIds: s.gameIds
+        status: s.status, scoreA: s.score?.[0], scoreB: s.score?.[1], gameIds: s.gameIds, bestOf: s.bestOf
       });
     }
   }

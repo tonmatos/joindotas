@@ -21,7 +21,7 @@ export function accountIdentity(id) {
   }
   return identity;
 }
-function country(p) {
+export function country(p) {
   return p.country || (/^[A-Z]{2}$/.test(p.countryCode || '') ? countries.of(p.countryCode) : '');
 }
 function blastPortrait(id) {
@@ -29,18 +29,18 @@ function blastPortrait(id) {
   const player = event?.portraits?.[id] || Object.values(event?.clubs || {}).find(c => c.players[id])?.players[id];
   return player?.id ? 'https://assets.blast.tv/images/players/' + player.id : '';
 }
-function pictures(p, current) {
+function pictures(p, current, allowAvatar = current) {
   const id = positiveId(p.accountId ?? p.id);
   const blast = current && id && blastPortrait(id);
   const organizerPhoto = blast && blast + '?width=256&format=webp';
-  const avatar = current && (steamAvatar(p.avatar) || steamAvatar(knownCatalog('players')?.data.rows.find(r => r.id === id)?.avatar));
+  const avatar = allowAvatar && (steamAvatar(p.avatar) || steamAvatar(knownCatalog('players')?.data.rows.find(r => r.id === id)?.avatar));
   const portrait = artworkUrl(p.portrait);
   const byAccount = id && artworkUrl('rosters/' + id + '.webp');
   const tiPhoto = id && artworkUrl('players/' + id + '.webp');
   const [src,...rest] = availableImages([organizerPhoto, portrait, byAccount, tiPhoto, avatar]);
   const label = src && (src === organizerPhoto ? 'Portrait by BLAST' : src === avatar ? 'Steam profile avatar' :
     src === portrait && p.portraitCredit || 'Tournament portrait');
-  return { src, rest, avatar, label, lookupId:current && id && id < 4294967295 && id,
+  return { src, rest, avatar, label, lookupId:allowAvatar && id && id < 4294967295 && id,
     credit:src === organizerPhoto ? blast : src === portrait && p.portraitSource || src };
 }
 export function photoCredit(p, current = false) {
@@ -48,7 +48,14 @@ export function photoCredit(p, current = false) {
   return credit ? external(credit,label) : '';
 }
 export function playerImage(p, current = false, className = '') {
-  const {src,rest,avatar,label,lookupId} = pictures(p,current);
+  return pictureMarkup(p, pictures(p,current), className);
+}
+// A Steam avatar is a profile image, not a verified tournament portrait.
+export function rosterPortrait(p, current) {
+  const photo = pictures(p,current,false);
+  return photo.src ? pictureMarkup(p,photo) : '';
+}
+function pictureMarkup(p, {src,rest,avatar,label,lookupId}, className = '') {
   return src || lookupId ? '<img class="' + e(className) + '" data-player-picture="' + e(p.name) + '" ' +
     (lookupId ? 'data-player-id="' + lookupId + '" ' : '') +
     (rest.length ? 'data-image-fallbacks="' + e(rest.join('\n')) + '" ' : '') + (avatar ? 'data-avatar="' + e(avatar) + '" ' : '') +
@@ -80,16 +87,24 @@ export function eventRoster(leagueId, teamId) {
 }
 export function rosterList(players, leagueId, compact = false) {
   const current = !isHistoricalLeague(leagueId) && (Boolean(leagueId) || players.some(p => p.href?.startsWith('#proplayer/')));
-  return `<ul class="event-lineup ${compact ? 'compact' : ''}">${players
+  return `<ul class="event-lineup ${compact ? 'compact' : ''}">${[...players]
+    .sort((a,b) => (a.position || 6) - (b.position || 6))
     .map((p) => {
-      const region = country(p),
-        role = playerRole(p) || 'Role unverified';
+      const role = positions[p.position - 1];
+      const slot = role ? '<span class="player-slot"><span class="sr-only">Position </span>' + e(p.position) + '</span>' : '';
       const href =
         p.href ||
         (p.accountId && leagueId ? '#league/' + Number(leagueId) + '/player/' + Number(p.accountId) : '');
-      const portrait = playerImage(p, current);
-      const detail = [p.realName, region].filter(Boolean).join(' · ');
-      const player = `${portrait}<span class="player-label"><strong>${e(p.name)}</strong>${detail ? '<small>' + e(detail) + '</small>' : ''}</span><span class="player-role">${e(role)}</span>`;
+      const region = e(country(p));
+      const location = compact && role && region && p.countryCode
+        ? '<span>' + region + '</span><abbr title="' + region + '" aria-label="' + region + '">' + e(p.countryCode) + '</abbr>'
+        : region;
+      const detail = [role, location].filter(Boolean).join(' · ');
+      const realName = p.realName && p.realName !== p.name ? p.realName : '';
+      const name = '<strong' + (compact && realName ? ' title="' + e(realName) + '"' : '') + '>' + e(p.name) + '</strong>';
+      const player = slot + '<span class="player-label">' + name +
+        (realName ? '<small' + (compact ? ' class="sr-only"' : '') + '>' + e(realName) + '</small>' : '') +
+        (detail ? '<small>' + detail + '</small>' : '') + '</span>' + rosterPortrait(p,current);
       return `<li>${href ? '<a href="' + e(href) + '">' + player + '</a>' : '<div>' + player + '</div>'}</li>`;
     })
     .join('')}</ul>`;
@@ -104,7 +119,7 @@ export function rosterBlock(leagueId, roster, compact = false) {
       ? '<h3 class="lineup-sub">' + label + '</h3>' + rosterList(players, leagueId, compact)
       : '';
   return (
-    '<h3 class="lineup-sub">Tournament starters</h3>' + rosterList(roster.starters, leagueId, compact) +
+    (compact ? '' : '<h3 class="lineup-sub">Tournament starters</h3>') + rosterList(roster.starters, leagueId, compact) +
     group('Stand-ins', played) +
     group('Registered reserves', standby)
   );

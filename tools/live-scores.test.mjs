@@ -343,7 +343,26 @@ test('related fixtures use each side’s nearest confirmed matches and never rep
     {...past, teamB:'Blue', teamBId:2}
   ]);
   assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(m => m[1]), ['#red','#blue','#later','#third','#previous']);
-  assert.doesNotMatch(html, /2 [×:] 1/);
+  assert.match(html, /data-row-score="#previous"[^>]+aria-pressed="false"[^>]*>Show result<\/button>/);
+  assert.doesNotMatch(html.replace(/data-value="[^"]*"/g, ''), /2 [×:] 1/);
+});
+
+test('recent opponents stay on the right and rematches use the head-to-head order', t => {
+  const { scores } = state;
+  t.after(() => { state.scores = scores; });
+  state.scores = true;
+  const current = {teamA:'Red',teamAId:1,teamB:'Blue',teamBId:2,league:'Cup',time:now,href:'#current'};
+  const match = {...current,teamA:'Yellow',teamAId:3,bestOf:3,stage:'Swiss',status:'finished',scoreA:2,scoreB:1};
+  const rows = [1,2,3,4].map(n => ({...match,time:now-n,href:'#previous'+n}));
+  rows[0] = {...rows[0],teamA:'Blue',teamAId:2,teamB:'Red',teamBId:1};
+  rows.push({...match,time:now-5,teamB:'Red',teamBId:1,league:'Other cup',href:'#other'});
+  const html = relatedMatches(current,rows);
+  assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(m => m[1]), ['#previous1','#previous2','#previous3','#other']);
+  assert.match(html, /Swiss · Bo3/);
+  assert.match(html, /<strong>Other cup<\/strong>/);
+  assert.doesNotMatch(html, /<strong>Cup<\/strong>/);
+  assert.match(html, /data-row-score="#previous1"[^>]+for Red vs. Blue"[^>]*>1 : 2<\/button>/);
+  assert.match(html, /data-row-score="#previous2"[^>]+for Blue vs. Yellow"[^>]*>1 : 2<\/button>/);
 });
 
 test('a delayed live report without map IDs can resolve to the finished series, but not a different meeting', () => {
@@ -388,7 +407,7 @@ test('a live map without a Steam ID stays inside its series, not in results or h
   assert.match(detail, /data-series-game="9137971943"/);
   const history = detail.split('class="meeting-list"')[1].split('</ul>')[0];
   assert.doesNotMatch(history, /9137971943/);
-  assert.match(history, /9011111111.*Team Yandex.*<b>0 : 1<\/b>.*Team Liquid/);
+  assert.match(history, /9011111111.*Team Yandex.*title="Map result">0 : 1<\/button>.*Team Liquid/);
   assert.deepEqual(series.matches[0].gameIds, []);
   for (const change of [{duration:100}, {winner:'A'}, {leagueId:12345}, {teamB:'Other'}]) {
     assert.ok(!resultMaps({series, recent:group([{...map,...change}])})[0].reportSeries);
@@ -416,10 +435,10 @@ test('head-to-head keeps the selected team on the left without leaking a score o
   const row = {time:now-1, href:'#history/match/42',teamA:'Blue',teamB:'Red',teamBId:77,scoreText:'2:*0'};
   state.scores = false;
   const hidden = meetingLink(row,77);
-  assert.match(hidden, /Red.*>vs<.*Blue/);
-  assert.doesNotMatch(hidden, /\*0/);
+  assert.match(hidden, /Red.*>Show result<.*Blue/);
+  assert.doesNotMatch(hidden.replace(/data-value="[^"]*"/g, ''), /\*0/);
   state.scores = true;
-  assert.match(meetingLink(row,77), /Red.*<b>\*0 : 2<\/b>.*Blue/);
+  assert.match(meetingLink(row,77), /Red.*>\*0 : 2<\/button>.*Blue/);
 });
 
 test('manual refresh rechecks a successful response but shares in-flight reads and respects Retry-After', async t => {

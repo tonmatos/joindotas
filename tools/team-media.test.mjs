@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { catalog } from '../docs/catalogs.js';
+import { catalog, organizer } from '../docs/catalogs.js';
+import { recheckPublication } from '../docs/providers.js';
+import { rememberLeague } from '../docs/team-history.js';
 import { resolveTeamMark, discoverMissingImage } from '../docs/marks.js';
-import { entryTeam } from '../docs/match-list.js';
+import { entryTeam, meetingLink } from '../docs/match-list.js';
 import { replaceMissingImage } from '../docs/public-media.js';
 
 const base = 'https://epc-tournament.com/media/teams/2030/01/';
@@ -67,4 +69,26 @@ test('season assets are scoped to the registered name, and failed team-directory
   assert.equal(resolveTeamMark({name:'Fresh',id:6}).src,fresh);
   assert.equal(resolveTeamMark({name:'Fresh'}).src,fresh);
   assert.deepEqual(lookups,['/api/teams/6']);
+});
+
+test('history uses one verified club mark and keeps the edition artwork as fallback', async t => {
+  const id = 63, leagueId = 153, name = 'Red', day = '2030-03-03';
+  const edition = 'https://pro.eslgaming.com/dreamleague/wp-content/uploads/2030/03/red.png';
+  const event = {id:leagueId,teamImages:{red:edition},startDate:day,endDate:day};
+  const files = {
+    'tournaments.json':JSON.stringify({rows:[event]}),
+    'blast.json':JSON.stringify({...event,url:'https://blast.tv/',clubs:{[id]:{id:'red',name}}})
+  };
+  const record = file => ({file,asOf:Math.floor(Date.now()/1000),sha256:createHash('sha256').update(files[file]).digest('hex')});
+  const routes = {'/api/catalog/tournaments':record('tournaments.json'),'/api/organizer/blast':record('blast.json')};
+  recheckPublication();
+  t.mock.method(globalThis,'fetch',async url => new URL(url).pathname.endsWith('/index.json') ?
+    Response.json({routes}) : new Response(files[new URL(url).pathname.split('/').pop()]));
+  await Promise.all([catalog('tournaments'),organizer('blast')]);
+  rememberLeague({...event,teams:[{id,name}],series:[]});
+  const row = {leagueId,teamA:name,teamAId:id,teamB:'Blue',status:'finished',time:12345,href:'#red'};
+  assert.equal(entryTeam(row,'A').src,edition);
+  assert.match(meetingLink(row), /data-image-fallbacks="https:\/\/pro\.eslgaming\.com[^"]+".*src="https:\/\/assets\.blast\.tv\/images\/teams\/red\?/);
+  assert.doesNotMatch(meetingLink({...row,leagueId:10749}), /assets\.blast\.tv|pro\.eslgaming\.com/);
+  assert.doesNotMatch(meetingLink({...row,teamA:'Different'}), /assets\.blast\.tv|pro\.eslgaming\.com/);
 });

@@ -23,7 +23,7 @@ import {
   matchColumns, matchChoices, matchSets, clearMatchFields,
   fixtureView, completedFixture,
   tickerFilter,
-  tickerClick, broadcastChannels,
+  tickerClick,
   indexMatchSeries, expireLeagueChecks
 } from './ticker.js';
 import { searchResults } from './search.js';
@@ -78,7 +78,10 @@ const sources = [
     'https://web.archive.org/web/20190904015054/http://www.dota2.com/international/overview/'
   ],
   ['Spectate Esports · Reported results and live series', 'https://spectateesports.live/about'],
-  ['Esports Schedule · Dota 2 tournament dates, tiers and entrants (adapted from Liquipedia)', 'https://esportsschedule.com/dota-2/tournaments/'],
+  ['Esports Schedule · Event logos, dates, tiers and entrants (data adapted from Liquipedia)', 'https://esportsschedule.com/dota-2/tournaments/'],
+  ['ESL One · Munich event artwork', 'https://www.esl-one.com/munich/'],
+  ['European Pro League · Organizer logo', 'https://eplesports.com/'],
+  ['International Esports Federation · Organizer logo via Wikimedia Commons', 'https://commons.wikimedia.org/wiki/File:Logo_of_the_International_Esports_Federation.svg'],
   ['Liquipedia contributors · Adapted tournament data licensed under CC BY-SA 3.0', 'https://creativecommons.org/licenses/by-sa/3.0/'],
   ['ESL Pro Tour · Dota 2 schedule and qualifying windows', 'https://pro.eslgaming.com/tour/dota2/season26-27/'],
   ['ePlayS · FACEIT and Challengermode tournament registrations', 'https://eplays.pro/API/'],
@@ -629,7 +632,6 @@ async function refresh(reason) {
     if (parts()[0] === 'teams' && !parts()[1] && $('#directory-list'))
       replaceCatalogLinks($('#directory-list'), directoryContent('teams'), $('#directory-search'));
     if ($('#home-events')) replaceCatalogLinks($('#home-events'), homeEvents(), null);
-    if ($('#home-broadcasts')) replaceCatalogLinks($('#home-broadcasts'), broadcastChannels(), null);
     if ($('#archive-tournaments')) replaceCatalogLinks($('#archive-tournaments'), archiveTournaments(), null);
     if (['fixture', 'calendar', 'rankings', 'game', 'proteam', 'proplayer', 'league'].includes(parts()[0])) await render();
   } finally {

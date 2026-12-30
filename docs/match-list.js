@@ -14,7 +14,7 @@ export function crest(team, className = 'mark', eager = false) {
   return `<img class="${e(className)}" data-team="${e(label)}"${lookup}${more}${lightMark(src) ? ' data-light-mark' : ''} src="${e(src || initialsImage(label, true))}" alt="" loading="${eager ? 'eager' : 'lazy'}">`;
 }
 
-export function entryTeam(row, side) {
+export function entryTeam(row, side, preferClub = false) {
   const name = row['team' + side] || 'TBD';
   if (row.historical) {
     const raw = row['mark' + side],
@@ -27,7 +27,7 @@ export function entryTeam(row, side) {
     league: row.league,
     id: row['team' + side + 'Id'],
     name,
-    logo: row['team' + side + 'Logo']
+    logo: row['team' + side + 'Logo'], preferClub
   });
   return { ...t, tag: row['tag' + side] || t.tag || t.name };
 }
@@ -62,6 +62,13 @@ export function inPlayScore(row) {
 export function startCountdown(time) {
   return time ? `<time datetime="${new Date(time * 1000).toISOString()}" data-due="${Number(time)}">${e(countdown(time))}</time>` : 'TBA';
 }
+function resultButton(row, key, result, mapLabel, reverse = false) {
+  const show = isRevealed(key);
+  const kind = row.status === 'defwin' ? 'Walkover score' : seriesResult(row) ? 'Series score' : 'Map result';
+  const displayValue = mapLabel && kind === 'Map result' ? result + ' · Map' : result;
+  const teams = reverse ? [row.teamB, row.teamA] : [row.teamA, row.teamB];
+  return `<button class="row-score" type="button" data-row-score="${e(key)}" data-value="${e(displayValue)}" aria-pressed="${show}" aria-description="${kind} for ${e(teams.join(' vs. '))}" title="${kind}">${show ? e(displayValue) : 'Show result'}</button>`;
+}
 export function matchStatus(row, key, mapLabel = true) {
   if (inPlay(row)) return inPlayScore(row);
   if (row.status === 'listed') return 'Lobby listed';
@@ -75,10 +82,7 @@ export function matchStatus(row, key, mapLabel = true) {
     if (row.disputedWinner) return 'Result pending';
     const result = matchResult(row);
     if (!result) return row.forfeit ? 'Forfeit' : 'Finished';
-    const show = isRevealed(key);
-    const kind = row.status === 'defwin' ? 'Walkover score' : seriesResult(row) ? 'Series score' : 'Map result';
-    const displayValue = mapLabel && kind === 'Map result' ? result + ' · Map' : result;
-    return `<button class="row-score" type="button" data-row-score="${e(key)}" data-value="${e(displayValue)}" aria-pressed="${show}" aria-description="${kind} for ${e(row.teamA)} vs. ${e(row.teamB)}" title="${kind}">${show ? e(displayValue) : 'Show result'}</button>`;
+    return resultButton(row, key, result, mapLabel);
   }
   if (row.historical && row.status === 'upcoming') {
     if (!row.time) return 'TBA';
@@ -197,20 +201,29 @@ export function matchTable(rows, hrefFor, layout = 'list', showEvent = false) {
 }
 
 // Keep names and scores in the same order even when the teams swapped sides last time.
-export function meetingLink(row, team) {
+export function meetingLink(row, team, sameEvent = false) {
   const upcoming = row.status === 'upcoming';
-  const score = !upcoming && state.scores && matchResult(row);
+  const score = !upcoming && matchResult(row);
   const parts = score && /^([*\d]+)\s*:\s*([*\d]+)$/.exec(score);
-  const reverse = team && row.teamBId === team && (!score || parts);
+  const reverse = Boolean(team && row.teamBId === team && (!score || parts));
   const value = parts ? (reverse ? parts[2] + ' : ' + parts[1] : parts[1] + ' : ' + parts[2]) : score;
-  const side = key => '<span>' + crest(entryTeam(row,key)) + '<span>' + e(row['team' + key]) + '</span></span>';
+  const [left, right] = reverse ? ['B','A'] : ['A','B'];
+  const side = key => '<span>' + crest(entryTeam(row,key,true)) + '<span>' + e(row['team' + key]) + '</span></span>';
+  const map = row.matchId && row.scoreType !== 'series';
+  const format = map ? 'Map' : row.bestOf ? 'Bo' + row.bestOf : row.format?.replace(/^best of /i, 'Bo');
   const time = upcoming ? startCountdown(row.time) :
-    '<time datetime="' + new Date(row.time * 1000).toISOString() + '">' + e(stamp(row.time, 'date')) +
-      (row.matchId ? ' · ' + e(stamp(row.time,'clock')) : '') + '</time>';
-  const context = [row.league, row.matchId ? 'Map' : row.stage].filter(Boolean).join(' · ');
-  return '<a href="' + e(row.href) + '"><small class="pair-meta">' + time + '<span>' + e(context) +
-    '</span></small><strong class="pairing">' + side(reverse ? 'B' : 'A') +
-    (value ? '<b>' + e(value) + '</b>' : '<b class="versus">vs</b>') + side(reverse ? 'A' : 'B') + '</strong></a>';
+    '<time datetime="' + new Date(row.time * 1000).toISOString() + '" title="' + e(stamp(row.time)) + '">' +
+      e(stamp(row.time, 'date')) + (map ? ' · ' + e(stamp(row.time,'clock')) : '') + '</time>';
+  const stage = [!map && row.stage, format].filter(Boolean).join(' · ');
+  const event = !sameEvent || !stage ? row.league : '';
+  const label = [map ? 'Map details' : 'Match details', row['team' + left] + ' vs. ' + row['team' + right],
+    stamp(row.time), row.league, stage].filter(Boolean).join(' · ');
+  const center = upcoming ? '<b class="versus">vs</b>' : value ? resultButton(row,row.href,value,false,reverse) :
+    '<b>' + matchStatus(row,row.href,false) + '</b>';
+  return '<div class="meeting"><div class="pair-meta">' + time +
+    '<a href="' + e(row.href) + '" aria-label="' + e(label) + '"><span>' +
+    (event ? '<strong>' + e(event) + '</strong>' : '') + e(stage) + '</span>' + icon('next') +
+    '</a></div><div class="pairing">' + side(left) + center + side(right) + '</div></div>';
 }
 
 // Include both sides’ schedules, without letting one busy team crowd out the other.
@@ -220,7 +233,7 @@ export function relatedMatches(current, rows) {
   const candidates = rows.filter(r => r.time && r.href && r.href !== current.href &&
     !(current.seriesId && r.seriesId === current.seriesId && r.leagueId === current.leagueId) &&
     !games.has(r.matchId) && !r.gameIds?.some(id => games.has(id)) && confirmedPair(r));
-  function section(label, list, limit = 1) {
+  function section(label, list) {
     const links = new Set();
     for (const side of ['A','B']) {
       const seen = new Set();
@@ -228,14 +241,17 @@ export function relatedMatches(current, rows) {
         if (!sameTeam(current, side, match, 'A') && !sameTeam(current, side, match, 'B')) continue;
         seen.add(match.href);
         links.add(match.href);
-        if (seen.size === limit) break;
+        if (seen.size === 3) break;
       }
     }
     if (!links.size) return '';
     return '<section class="related-matches"><h3>' + label + '</h3>' +
-      list.filter(r => links.delete(r.href)).map(r => meetingLink(r)).join('') + '</section>';
+      list.filter(r => links.delete(r.href)).map(r => {
+        const team = [current.teamAId, current.teamBId].find(id => id && (id === r.teamAId || id === r.teamBId));
+        return meetingLink(r, team, r.league === current.league);
+      }).join('') + '</section>';
   }
-  return section('Next matches', candidates.filter(r => r.status === 'upcoming' && r.time > now).sort((a,b) => a.time-b.time), 3) +
+  return section('Next matches', candidates.filter(r => r.status === 'upcoming' && r.time > now).sort((a,b) => a.time-b.time)) +
     section('Recent matches', candidates.filter(r => r.status === 'finished' && r.time < Math.min(current.time || now, now))
       .sort((a,b) => b.time-a.time));
 }
