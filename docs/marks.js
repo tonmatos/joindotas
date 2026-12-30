@@ -86,9 +86,12 @@ function calendarMark(league, name, logo) {
   for (const row of rows) {
     if (!row.teamImages || league && row.name !== league) continue;
     const src = row.teamImages[key];
-    // EPC graphics belong to an edition, not to every club with the same
+    // Calendar graphics belong to an edition, not to every club with the same
     // name. Outside that edition require the exact participant's supplied URL.
     if ((!league && src !== logo) || typeof src !== 'string') continue;
+    if (row.source === 'Esports Schedule' &&
+        /^https:\/\/esportsschedule\.com\/wp-content\/uploads\/ess-logos\/teams\/dota-2\/[a-z0-9_-]{1,150}\.png(?:\?v=[0-9]{1,12})?$/.test(src))
+      marks.add(src);
     if (/^Esports Pro Circuit Season [1-9]\d{0,2}$/.test(row.name) &&
         /^https:\/\/epc-tournament\.com\/media\/teams\/20\d{2}\/(?:0[1-9]|1[0-2])\/[a-zA-Z0-9_-]{1,128}\.(?:svg|png|jpe?g|webp)$/.test(src))
       marks.add(src);
@@ -132,7 +135,7 @@ export function resolveTeamMark({ leagueId, league, id, name, tag, logo, preferC
   const editionMark = current && organizerMark(scope, explicit, name);
   const clubMark = current && club && (unknown || named(club,name) || record && named(record,name) && named(record,club.name)) &&
     'https://assets.blast.tv/images/teams/' + club.id + '?width=80&format=webp';
-  const sources = preferClub ? [calendar, clubMark, editionMark] : [calendar, editionMark, clubMark];
+  const sources = preferClub ? [clubMark, editionMark, calendar] : [editionMark, clubMark, calendar];
   let lookupId = teamId;
   if (current) {
     const rows = knownCatalog('teams')?.data.rows || [];

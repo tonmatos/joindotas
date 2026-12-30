@@ -15,7 +15,7 @@ import { recentMeetings, editionCutoff, isPastLeague, listedLeagues, knownLeague
 import { mainEventLink, eventDates, eventTitle, eventExtra, eventLayout, coverageHead, tournamentInfo, tournamentBanner, tournamentCard, tileArt, stageProgress, participantGrid, teamPreview, eventEntrants, prizeSummary } from './event-page.js';
 import { knownCatalog } from './catalogs.js';
 import { marchArtwork } from './public-media.js';
-import { tierFor, tierControl, tierLabel, matchesTier, tournamentKey, tournamentRef, reportedEvents, calendarMatches, supplementaryEvents } from './tiers.js';
+import { tierFor, tierControl, tierLabel, matchesTier, tournamentKey, tournamentRef, reportedEvents, calendarMatches, supplementaryEvents, eventSupplement } from './tiers.js';
 import { rosterList, playerCard } from './rosters.js';
 import { draftSide } from './coverage.js';
 import { renderApiGame } from './other-events.js';
@@ -285,6 +285,7 @@ export function eventRows(source) {
   for (const c of events.values()) {
     const d = knownLeague(c.leagueId);
     const extra = eventExtra(c.leagueId);
+    if (!c.supplement && c.report) c.supplement = eventSupplement(c.report);
     const info = tournamentInfo(c);
     const facts = {...info.facts};
     if (!facts.startDate && c.report) Object.assign(facts,{startDate:c.report.startDate,endDate:c.report.endDate});
@@ -305,7 +306,7 @@ export function eventRows(source) {
     const note = live && !ended ? 'In progress' : facts.ticket ? 'Valve league window' :
       c.calendar && calendar.state === 'snapshot' ? 'Last schedule update · ' + stamp(calendar.asOf) :
       !facts.endDate && lastPlayed ? 'Recorded game · ' + stamp(lastPlayed) : '';
-    const entrants = eventEntrants(c.leagueId, d?.teams?.length ? d.teams : extra?.teams || c.teams || [], c.report, c.matches);
+    const entrants = eventEntrants(c.leagueId, d?.teams?.length ? d.teams : extra?.teams || c.teams || [], c.report, c.matches, c.supplement);
     rows.push({...c,...facts, name:info.title, banner:info.banner, entrants, active, note, lastPlayed});
   }
   return rows;
@@ -332,7 +333,8 @@ export function coverageResults(source, events = eventRows(source)) {
   const term = tournamentKey(f.text) || searchKey(f.text);
   const matches = events.filter(
     (c) =>
-      tournamentKey([c.name,c.alias,c.host,c.location,...(c.entrants || []).map(t => t.name)].filter(Boolean).join(' ')).includes(term) &&
+      tournamentKey([c.name,c.alias,c.host,c.location,...(c.supplement?.solo || []),...(c.entrants || []).flatMap(t =>
+        [t.name,...(t.roster?.length ? t.roster : t.observed || []).map(p => p.name)])].filter(Boolean).join(' ')).includes(term) &&
       (!f.host || c.host === f.host)
   );
   if (!matches.length) return empty(f.text || f.host ? 'No tournaments match these filters.' : 'No tournaments are listed for this selection.');
@@ -368,7 +370,7 @@ export function coveragesView(source = '') {
     <div class="original-list-bar${coverageFilter.open ? ' filters-open' : ''}">
       <button class="list-filter-toggle" data-filter-toggle aria-expanded="${coverageFilter.open}" aria-controls="tournament-filters">${icon('filter')}Filters <span class="filter-count"></span></button>
       <div class="original-filters" id="tournament-filters">
-        <label class="list-filter"><span class="sr-only">Search tournaments or teams</span><input id="coverage-search" type="search" placeholder="Search tournaments or teams" value="${e(coverageFilter.text)}"></label>
+        <label class="list-filter"><span class="sr-only">Search tournaments, teams or players</span><input id="coverage-search" type="search" placeholder="Tournament, team or player" value="${e(coverageFilter.text)}"></label>
         <label class="list-filter"><span class="sr-only">Host or series</span><select id="coverage-host">${options}</select></label>
       </div>${modeButtons(coverageFilter.layout, 'coverages')}
     </div><div id="coverages-body">${body}</div>
@@ -438,12 +440,12 @@ export function archivePlayers(players) {
 function clubMark(t) {
   return { name: t.name, tag: t.tag, src: marchArtwork(t.id, t.logo) };
 }
-export function historicClubTile(t) {
+export function historicClubTile(t, expanded = false) {
   const url = clubHref(t.coverageId, t.id),
     lineup = t.appearances[0]?.players;
   const card = `<a class="entry-team" href="${url}">${crest(clubMark(t))}<span><span>${e(t.name)}</span></span></a>`;
   return lineup
-    ? `<article class="roster-tile">${card}<details><summary>View lineup <span>${lineup.length}</span></summary>${rosterList(archivePlayers(lineup), null, true)}</details></article>`
+    ? `<article class="roster-tile">${card}<details${expanded === true ? ' open' : ''}><summary>Lineup <span>${lineup.length}</span></summary>${rosterList(archivePlayers(lineup), null, true)}</details></article>`
     : card;
 }
 function historicClub(coverageId, teamId) {
@@ -561,7 +563,8 @@ function historicalEvent(c, requested = 'overview') {
       displayPrize: d.prizePool
     }
   };
-  const cards = ['teams', 'overview'].includes(selected) ? participantGrid(teams.map(historicClubTile).join('')) : '';
+  const expanded = selected === 'teams';
+  const cards = expanded || selected === 'overview' ? participantGrid(teams.map(t => historicClubTile(t,expanded)).join(''),expanded) : '';
   let section = '';
   if (['overview','groups'].includes(selected) && groups.length)
     section += '<section class="coverage-section" data-section="groups">' + sect('Recorded group matches') +

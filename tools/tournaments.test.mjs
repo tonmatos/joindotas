@@ -11,10 +11,48 @@ import { calendarMatches, knownTournament, loadTiers, tournamentRef, toggleTier 
 import { confirmedPair, state } from '../docs/core.js';
 import { broadcastChannels, indexMatchSeries, upcomingRows } from '../docs/ticker.js';
 import { rememberLeague } from '../docs/team-history.js';
+import { reviewedField } from '../docs/fields.js';
+import { qualificationPath } from '../docs/qualification.js';
 
 const cup = {id:31900, name:'Winter Cup Season 18', startDate:'2030-01-30', endDate:'2030-02-06',
   banner:'https://assets.blast.tv/images/tournament/winter-cup-season-18', ticket:false,
   prizePool:65000, clubRewards:5000, host:'Winter League'};
+
+test('a reviewed invitation does not promote possible challengers or follow a different edition', t => {
+  t.mock.method(Date,'now',() => Date.parse('2026-12-30'));
+  const event = {name:'DreamLeague Season 31',startDate:'2027-01-20',teams:['1w Team']};
+  const supplement = reviewedField(event);
+  const teams = eventEntrants(null,[],null,[],supplement);
+  assert.equal(teams.length,7);
+  assert.equal(teams.filter(t => t.qualification === 'EPT invite').length,6);
+  assert.equal(teams.find(t => t.name === 'Xtreme Gaming').qualification,'China qualifier');
+  assert.equal(teams.find(t => t.name === 'Natus Vincere').roster.length,5);
+  assert.equal(teams.find(t => t.name === 'Team Spirit').roster.length,0);
+  assert.deepEqual(event.teams,['1w Team']);
+  const item = {title:event.name,teams,supplement,facts:{teamCount:16}};
+  const paths = qualificationPath(item,() => '');
+  assert.match(paths,/7 of 16 teams named/);
+  assert.match(paths,/not confirmed entrants/);
+  assert.match(paths,/PARIVISION/);
+  assert.doesNotMatch(qualificationPath({...item,teams:[...teams,{name:'PARIVISION'}]},() => ''),/PARIVISION/);
+  assert.deepEqual(reviewedField({...event,startDate:'2028-01-20'}).teams,event.teams);
+  assert.deepEqual(reviewedField({...event,name:'DreamLeague Season 32'}).teams,event.teams);
+});
+
+test('a play-in, main event and shared ticket keep distinct players and exclude replaced teams', () => {
+  const stage = {stages:[{teams:['CasinOK','V','Dawn Bulls']}]};
+  const main = reviewedField({name:'EPL Masters Season 4 2026',startDate:'2026-12-16'});
+  const play = reviewedField({name:'EPL Masters Play-In season 4 2026',startDate:'2026-12-08'});
+  const entrants = eventEntrants(null,[],stage,[],main);
+  assert.equal(entrants.length,16);
+  assert.ok(!entrants.some(t => ['CasinOK','Dawn Bulls'].includes(t.name)));
+  assert.equal(entrants.find(t => t.name === 'Team Lynx').roster[3].name,'everlastingHaru');
+  assert.equal(play.rosters['team lynx'][3].name,'QBFY');
+  assert.equal(reviewedField({name:'EPL Masters 2026',startDate:'2026-07-19'}).rosters,undefined);
+  const solo = reviewedField({name:'Aurora Gaming 1x1 Solo Mid Cup',startDate:'2026-12-20'});
+  assert.equal(solo.solo.length,7);
+  assert.equal(eventEntrants(null,[],null,[],solo).length,0);
+});
 
 test('group tables keep official tied ranks, count Bo2 draws and exclude the playoffs', () => {
   const table = [{team_id:10, team_name:'Red', standing:1}, {team_id:20, team_name:'Blue', standing:1}];

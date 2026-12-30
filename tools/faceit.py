@@ -53,6 +53,7 @@ def qualifiers(feed, tour_rows, checked):
         name = name.strip()
         end, start_only = day, True
         is_qualifier = re.search(r'\bqualifiers?\b',name,re.I)
+        organizer = host
         # Normalize regional aliases for the directory, not as an admission list.
         if regional := REGIONAL.fullmatch(name):
             title, season, stage, number, region = regional.groups()
@@ -70,6 +71,13 @@ def qualifiers(feed, tour_rows, checked):
         if url in results:
             raise ValueError('Ambiguous ePlayS tournament')
         row = dict(name=name,startDate=day,endDate=end,url=url,checked=checked,source='ePlayS')
+        # Filled slots are sign-ups, not confirmed teams. Never promote a
+        # community event copying a qualifier's title to an ESL registration.
+        slots = re.search(r' · (\d{1,4})/(\d{1,4}) slots · ',mode)
+        if (site == 'FACEIT' and (not regional or organizer == 'ESL Dota 2') and slots
+                and 0 <= int(slots[1]) <= int(slots[2]) and int(slots[2]) > 1):
+            row['registration'] = dict(url=url,start=int(start.timestamp()),checked=int(utc(feed['generated_utc']).timestamp()),
+                                       filled=int(slots[1]),capacity=int(slots[2]))
         if host:
             row['host'] = host
         if is_qualifier:
@@ -98,6 +106,9 @@ def check():
         return qualifiers(feed,windows,checked)
 
     first, second = parse(oq,cq)
+    signed = parse(dict(oq,mode='5v5 Captain mode · EU · 4/128 slots · by ESL Dota 2'))[0]
+    assert signed['registration']['filled']==4 and signed['registration']['capacity']==128 and 'teams' not in signed
+    assert 'registration' not in parse(dict(oq,mode='5v5 Captain mode · EU · 9/8 slots · by ESL Dota 2'))[0]
     assert first['name']=='DreamLeague S31 WEU OQ2' and first['startOnly'] and first['startDate']=='2027-01-04'
     assert first['startTime'] == utc(oq['start_utc']).timestamp()
     assert second['name']=='DreamLeague S31 SA CQ' and second['endDate']=='2027-01-08' and 'startOnly' not in second

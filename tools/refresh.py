@@ -301,6 +301,9 @@ def merge_editions(rows, tour, qualifiers, seasons, cutoff, calendar=()):
                 for row in same:
                     if row['source'] == 'ePlayS':
                         rows.pop(row['url'],None)
+                    elif (event.get('registration') and event['startDate'] == row['startDate']
+                          and event['registration']['checked'] >= row.get('registration',{}).get('checked',0)):
+                        row['registration'] = event['registration']
                 continue
             if (saved and saved['startDate']==event['startDate'] and event.get('startOnly')
                     and (not saved.get('startOnly') or saved['endDate'] > event['endDate'])):
@@ -322,6 +325,12 @@ def merge_editions(rows, tour, qualifiers, seasons, cutoff, calendar=()):
                 epc.keep_media(event,row)
         if detailed and detailed['endDate'] == event['endDate']:
             event = dict(event,url=detailed['url'],source=detailed['source'],checked=detailed['checked'])
+            # The ESL tour supplies dates but no registrations. Keep the
+            # directory field only for the same edition and the same teams.
+            if not epc.event_url(event['name']) and detailed.get('teams') == event.get('teams'):
+                for key in ('teamImages','rosters'):
+                    if key in detailed:
+                        event.setdefault(key,detailed[key])
         for row in same:
             rows.pop(row['url'],None)
         rows[event['url']] = event
@@ -352,7 +361,9 @@ def scheduled_events(previous, budget, note, calendar=()):
             note('Dota 2 '+index,exc)
     # A qualifier or division can be linked only from the main edition.
     # Keep this optional source bounded even when pages are slow or roll over.
-    queue = sorted(links,key=lambda url:rows.get(url,{}).get('checked',0))
+    # Event pages remain useful after they roll off the directory.
+    known = [url for url in rows if re.fullmatch(re.escape(catalogs.SCHEDULE)+r'events/[a-z0-9-]{1,150}/',url)]
+    queue = sorted(dict.fromkeys([*links,*known]),key=lambda url:rows.get(url,{}).get('checked',0))
     deadline = time()+75
     remaining = 32
     for url in queue:
@@ -364,16 +375,13 @@ def scheduled_events(previous, budget, note, calendar=()):
         remaining -= 1
         try:
             html, at = fetch(url,budget,text=True)
-            row = catalogs.schedule_event(url,html,at)
+            row = catalogs.schedule_event(url,html,at,saved)
             if row['endDate'] < cutoff or at < saved.get('checked',0):
                 continue
             if row['endDate'] >= today and url in links:
                 for tr in re.findall(r'<tr>(.*?)</tr>',html,re.S):
                     if '<td>Upcoming</td>' in tr:
                         queue.extend(link for link in catalogs.schedule_links(tr) if link not in queue)
-            if all(saved.get(k) == row[k] for k in ('name','startDate','endDate')) and saved.get('matches'):
-                row.update(teams=saved['teams'],teamCount=len(saved['teams']),matches=saved['matches'],matchesChecked=saved['matchesChecked'])
-                row.update({key:saved[key] for key in ('teamImages','rosters','participantIds') if key in saved})
             rows[url] = row
         except (OSError, ValueError, TypeError, KeyError) as exc:
             note(url,exc)
@@ -456,6 +464,42 @@ def ticket_teams(ticket):
             if logo := catalogs.steam_logo(row.get('team_logo_url')):
                 team['logo'] = logo
     return [t for tid,t in teams.items() if tid not in disputed]
+
+
+def ticket_lineups(ticket, field, previous, routes, directory, names):
+    """Keep one verified five per entrant, never a union of players across maps."""
+    league = ticket['info']['league_id']
+    prior = {t['id']:t for t in previous if t.get('observedMap')}
+    waiting = {t['id']:t for t in field}
+    for series in sorted(ticket.get('series_infos') or [], key=lambda s:s.get('start_time',0), reverse=True):
+        sides = {series.get('team_id_1'),series.get('team_id_2')}
+        if len(sides) != 2 or not sides.intersection(waiting):
+            continue
+        for mid in reversed(series.get('match_ids') or []):
+            if not str(mid).isdecimal():
+                continue
+            game = int(mid)
+            # Published scoreboards rotate out of the cache. Retain a checked
+            # side only while this same edition still lists its map and team.
+            for tid in sides.intersection(waiting,prior):
+                old = prior[tid]
+                if old['observedMap'] == game and old['name'] == waiting[tid]['name']:
+                    waiting.pop(tid).update(observedMap=game,observed=old['observed'])
+            if not sides.intersection(waiting):
+                break
+            entry = routes.get(f'/api/valve-game/{league}/{game}') or routes.get(f'/api/opendota-game/{game}')
+            if not entry:
+                continue
+            board = load(directory/entry['file'],{})
+            radiant, dire = board.get('radiant_team_id'), board.get('dire_team_id')
+            if (board.get('match_id') != game or board.get('leagueid') != league or {radiant,dire} != sides
+                    or not complete_lineup(board.get('players'))):
+                continue
+            for tid in sides.intersection(waiting):
+                players = [dict(id=p['account_id'],name=names.get(p['account_id']) or p.get('name'))
+                           for p in board['players'] if (p['player_slot'] < 128) == (tid == radiant)]
+                if all(isinstance(p['name'],str) and p['name'].strip() for p in players):
+                    waiting.pop(tid).update(observedMap=game,observed=players)
 
 
 def link_result_series(summary, league, game_series):
@@ -651,7 +695,7 @@ def main():
 
     events = scheduled_events(load(OUT/'events.json',{}).get('rows',[]),budget,note,calendar)
     if events:
-        publish_catalog('events',events,max(max(r['checked'],r.get('matchesChecked',0)) for r in events))
+        publish_catalog('events',events,max(max(r['checked'],r.get('matchesChecked',0),r.get('registration',{}).get('checked',0)) for r in events))
 
     for key in REGIONS:
         try:
@@ -772,6 +816,7 @@ def main():
             note(str(league),exc)
     if registry_rows:
         link_edition(registry_rows,events,load(OUT/'league-19635.json',{}))
+        names = {p['id']:p['name'] for p in load(OUT/'players.json',{}).get('rows',[])}
         for row in registry_rows:
             key = '/api/league/'+str(row['id'])
             saved = previous.get(row['id'])
@@ -781,6 +826,7 @@ def main():
                 ticket = load(OUT/routes[key]['file'],{})
                 row['ticketChecked'] = routes[key]['asOf']
                 if field := ticket_teams(ticket):
+                    ticket_lineups(ticket,field,row.get('teams',[]),routes,OUT,names)
                     row['teams'] = field
                 elif ticket.get('node_groups'):
                     row.pop('teams',None)

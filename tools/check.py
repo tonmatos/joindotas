@@ -8,8 +8,8 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 from urllib.parse import urljoin
 from pages import ORIGIN as BASE
-from refresh import complete_lineup, current_leagues, has_saved_draft, link_edition, link_result_series, merge_editions, opendota_scoreboard, ticket_teams, tournament_draws, verified_draft
-from catalogs import EPT, SCHEDULE, identify_maps, schedule_event, schedule_links, tour_events
+from refresh import complete_lineup, current_leagues, has_saved_draft, link_edition, link_result_series, merge_editions, opendota_scoreboard, ticket_lineups, ticket_teams, tournament_draws, verified_draft
+from catalogs import EPT, SCHEDULE, SCHEDULE_LOGO, identify_maps, schedule_event, schedule_links, tour_events
 import epc
 import faceit
 import blast
@@ -113,6 +113,21 @@ def check_scoreboard_fallback():
         for draft, expected in ((None,False), (wrong_side,False), (valid['picks_bans'],True)):
             path.write_text(json.dumps(dict(valid,picks_bans=draft)),encoding='utf-8')
             assert has_saved_draft(raw['match_id'],raw['leagueid'],routes,path.parent) is expected
+        a,b = raw['radiant_team_id'],raw['dire_team_id']
+        ticket = dict(info=dict(league_id=raw['leagueid']),series_infos=[
+            dict(team_id_1=b,team_id_2=a,match_ids=[str(raw['match_id'])])])
+        teams = [dict(id=a,name='First'),dict(id=b,name='Second')]
+        names = {p['account_id']:str(p['account_id']) for p in valid['players']}
+        ticket_lineups(ticket,teams,[],routes,path.parent,names)
+        assert {p['id'] for p in teams[0]['observed']} == {p['account_id'] for p in valid['players'] if p['player_slot'] < 5}
+        cached = [dict(id=a,name='First'),dict(id=b,name='Renamed')]
+        ticket_lineups(ticket,cached,teams,{},path.parent,names)
+        assert cached[0] == teams[0] and 'observed' not in cached[1]
+        for bad in (dict(valid,leagueid=0), dict(valid,dire_team_id=a),dict(valid,players=valid['players'][:-1])):
+            path.write_text(json.dumps(bad),encoding='utf-8')
+            fresh = [dict(id=a,name='First')]
+            ticket_lineups(ticket,fresh,[],routes,path.parent,names)
+            assert 'observed' not in fresh[0]
     for bad in (None, dict(raw,players=raw['players'][:-1]), dict(raw,leagueid=1), dict(raw,dire_score=raw['dire_score']+1)):
         try:
             opendota_scoreboard(bad,result,valid['statsChecked'])
@@ -176,6 +191,27 @@ def check_discovery():
             '<div class="roster"><h3><span>TBD</span></h3></div>')
     event = schedule_event(url,html,now)
     assert event['teams'] == ['Red & Blue'] and event['tier']['tier'] == 2 and event['endDate']=='2027-01-04'
+    mark = 'https://esportsschedule.com/wp-content/uploads/ess-logos/teams/dota-2/red_blue.png?v=123'
+    player = '<span class="el"><span class="av ai">XX</span><span>Ace</span></span> <small>4</small>'
+    card = (f'<div class="roster"><h3><img class="tlg" src="{mark}" alt="Red &amp; Blue logo">'
+            f'<span>Red &amp; Blue</span></h3><p>{player}, {player.replace("4","Coach")}</p></div>')
+    page = html.split('<div class="roster">')[0] + '<h2>Standings</h2><span>Unrelated team</span>' + card
+    field = schedule_event(url,page,now)
+    assert field['teams'] == ['Red & Blue'] and field['teamImages'] == {'red & blue':mark}
+    assert field['rosters'] == {'red & blue':[dict(name='Ace',position=4,id=None,country=None,substitute=False)]}
+    for bad in (page.replace('Red &amp; Blue logo','Wrong logo'),page.replace(mark,mark+'#x'),
+                page.replace(mark,mark.replace('.com/','.com.evil/'))):
+        assert 'teamImages' not in schedule_event(url,bad,now)
+    assert 'rosters' not in schedule_event(url,page.replace('Coach','4'),now)
+    assert 'rosters' not in schedule_event(url,page+card,now)
+    merged = merge_editions({url:field},[dict(event,source='ESL Pro Tour',url='tour')],[],[],'2026-12-01')[0]
+    assert merged['rosters'] == field['rosters'] and merged['teamImages'] == field['teamImages']
+    try:
+        schedule_event(url,page.replace(card,''),now,field)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('Overwrote a dated field with an incomplete page')
     for invalid in [html.replace('Dota 2','Other'),html.replace(url,url+'2'),html.replace('2027','2025'),html+html]:
         try:
             schedule_event(url,invalid,now)
@@ -205,6 +241,11 @@ def check_organizers():
     assert len(records)==4 and full in records and tour[2] not in records and tour[3] in records
     assert set(r['name'] for r in merge_editions({},tour,[regional],[],'2026-12-15')) == {r['name'] for r in records}
     assert merge_editions({'dated':full},[],[],[],'2026-12-15') == [full]
+    signup = dict(url='regional',checked=110,start=200,capacity=128,filled=12)
+    linked = merge_editions({'dated':full.copy()},[],[dict(regional,registration=signup)],[],'2026-12-15')
+    assert linked == [dict(full,registration=signup)]
+    stale = dict(regional,registration=dict(signup,checked=90,filled=1))
+    assert merge_editions({'dated':linked[0]},[],[stale],[],'2026-12-15') == [dict(full,registration=signup)]
     conflict = dict(regional,name=tour[1]['name'])
     assert merge_editions({},[tour[1]],[conflict],[],'2026-12-15') == [tour[1]]
     short = dict(regional,endDate=regional['startDate'],checked=110)
@@ -335,9 +376,24 @@ def main():
             assert (re.fullmatch(schedule+'|'+tour+r'|https://dotascore\.org/tournaments/[a-z0-9-]+',row['url'])
                     or faceit.CHAMPIONSHIP.fullmatch(row['url']) or row['url']==epc.event_url(row['name'])
                     or blast.EVENT.fullmatch(row['url']))
-            if epc.event_url(row['name']):
+            if epc.event_url(row['name']) and (row.get('participantIds') or row.get('matches') or row['source']=='Esports Pro Circuit'):
                 epc.check_media(row)
+            elif 'teamImages' in row or 'rosters' in row:
+                assert row['source']=='Esports Schedule' and re.fullmatch(schedule,row['url'])
+                keys = [epc.team_key(t) for t in row['teams']]
+                for key,image in row.get('teamImages',{}).items():
+                    assert keys.count(key)==1 and SCHEDULE_LOGO.fullmatch(image)
+                for key,players in row.get('rosters',{}).items():
+                    assert keys.count(key)==1 and 0 < len(players) <= 5
+                    assert len({p['position'] for p in players})==len(players)
+                    assert all(type(p['position']) is int and 1 <= p['position'] <= 5 and
+                               p['id'] is None and p['country'] is None and p['substitute'] is False and
+                               0 < len(p['name'].strip()) <= 100 for p in players)
             assert row['name'].strip() and row['startDate'] <= row['endDate'] and 0 < row['checked'] <= entry['asOf']
+            if registration := row.get('registration'):
+                assert faceit.CHAMPIONSHIP.fullmatch(registration['url']) and registration['url'].startswith(faceit.PLATFORMS['FACEIT'])
+                assert 0 <= registration['filled'] <= registration['capacity'] <= 9999
+                assert 0 < registration['checked'] <= entry['asOf'] and registration['checked'] < registration['start']
             if 'tier' in row:
                 assert row['tier']['source']==row['url'] or re.fullmatch(schedule,row['tier']['source'])
                 assert row['tier']['tier'] in (None,1,2,3)
@@ -376,6 +432,11 @@ def main():
             assert type(row['id']) is int and 0 < row['id'] < 2**32 and row['name'].strip()
             entrants = row.get('teams',[])
             assert len(entrants)==len({t['id'] for t in entrants})
+            for team in entrants:
+                if 'observed' in team or 'observedMap' in team:
+                    assert type(team['observedMap']) is int and 0 < team['observedMap'] < 2**53
+                    assert len(team['observed']) == len({p['id'] for p in team['observed']}) == 5
+                    assert all(type(p['id']) is int and 0 < p['id'] < 2**32-1 and p['name'].strip() for p in team['observed'])
             assert all(0 < t['id'] < 2**32-1 and t['name'].strip() and
                        ('logo' not in t or t['logo'] and t['logo']==steam_logo(t['logo'])) for t in entrants)
             assert row.get('startDate','') <= row.get('endDate','9999')

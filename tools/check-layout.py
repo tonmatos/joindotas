@@ -538,6 +538,16 @@ def check_tournaments(page, visit, cards):
                 expect(page.locator('.event-nav a[aria-current]')).to_have_text(label)
                 expect(page.locator('.event-heading h1')).to_have_text(title)
                 assert page.locator('.event-content').inner_text().strip(), (path, label, 'empty tab')
+                if label == 'Teams & rosters' and page.locator('.participants [data-rosters]').count():
+                    panels = page.locator('.participants .roster-tile details')
+                    toggle = page.locator('.participants [data-rosters]')
+                    expect(toggle).to_have_attribute('aria-expanded','true')
+                    assert panels.count() and panels.evaluate_all("""nodes => nodes.every(d =>
+                        d.open && d.querySelector('.event-lineup li .player-label strong')?.textContent.trim())"""), path
+                    toggle.click()
+                    expect(page.locator('.participants details[open]')).to_have_count(0)
+                    toggle.click()
+                    expect(page.locator('.participants details[open]')).to_have_count(panels.count())
                 if label in inline:
                     selector, expected = inline[label]
                     expect(page.locator(selector)).to_have_text(expected, use_inner_text=True)

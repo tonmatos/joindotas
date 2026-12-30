@@ -1,8 +1,8 @@
 import { recentMeetings, rosterMoves, editionCutoff, listedLeagues, knownLeague, leagueRow } from './team-history.js';
 import { state, e, art, heroPic, teamMark, tName, tag, sect, crumb, empty, stamp, indexHeroes, searchKey, external, teamOrder } from './core.js';
 import { seriesList, teamCards, roster, countryRole } from './coverage.js';
-import { eventRoster, rosterBlock, rosterList, playerImage, registeredRoster } from './rosters.js';
-import { teamTile, eventExtra, eventDates } from './event-page.js';
+import { eventRoster, rosterBlock, rosterList, playerImage, registeredRoster, participantLineup } from './rosters.js';
+import { teamTile, eventExtra, eventDates, lineupNote } from './event-page.js';
 import { eventClubs, historicClubTile, archivePlayers, eventRows } from './listings.js';
 import { discoveredTeams, matchesEntrant, teamProfileHref } from './entrants.js';
 import { calendarDetails } from './other-events.js';
@@ -337,12 +337,14 @@ export function historicalProfile(kind, value) {
 
 function competitionCard(entry, linkTeam = false) {
   const {event,roster} = entry;
+  const reference = !linkTeam && participantLineup(event,entry,event.matches);
   const dates = eventDates(event.startDate,event.endDate);
   const href = entry.leagueId && event.entrants.some(t => t.id === entry.id)
     ? '#league/' + entry.leagueId + '/team/' + entry.id : teamProfileHref({...entry,id:null});
   return '<div class="box"><h3><a href="' + e(event.href) + '">' + e(event.name) + '</a></h3>' +
     '<p>' + e([dates,event.host,event.location].filter(Boolean).join(' · ')) + '</p>' +
-    (roster.length ? '<h3 class="lineup-sub">Tournament roster</h3>' + registeredRoster(roster) : '') +
+    (roster.length ? '<h3 class="lineup-sub">' + e(entry.rosterLabel || 'Tournament roster') + '</h3>' + registeredRoster(roster) :
+      reference ? '<h3 class="lineup-sub">' + e(reference.label) + '</h3>' + rosterList(reference.players,null) + lineupNote(reference) : '') +
     (linkTeam && href ? '<p><a href="' + e(href) + '">Team at this tournament</a></p>' : '') +
     (event.supplement?.url ? '<p class="section-source">' + external(event.supplement.url,'Tournament source') + '</p>' : '') +
     '</div>';

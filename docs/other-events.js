@@ -24,13 +24,13 @@ import { tournamentReport, publishedMap } from './spectate.js';
 import { compactGame, hasStats, knownStat, sameScoreboard, stats, verifiedDraft } from './scoreboard.js';
 import { feedRows, feedHref, scheduleNotice, leagueHref, liveDraft, matchContext, observedLineups } from './ticker.js';
 import { remoteGameContent, seriesView } from './coverage.js';
-import { bracket, eventExtra, eventTeamMark, tournamentInfo, tournamentPage, mainEventLink, qualifierForMap, qualifierView, seriesGameCards, eventEntrants } from './event-page.js';
+import { bracket, eventExtra, eventTeamMark, tournamentInfo, tournamentPage, mainEventLink, qualifierForMap, qualifierView, seriesGameCards, eventEntrants, eventParticipant, lineupNote } from './event-page.js';
 import { crest, inPlay, matchHeader, seriesStatus, matchTable, scoreSwitch } from './match-list.js';
-import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, playerImage, photoCredit, mapPlayer, lineupPair, accountIdentity } from './rosters.js';
+import { eventRoster, rosterBlock, rosterList, eventPlayer, playerCard, playerImage, photoCredit, mapPlayer, lineupPair, accountIdentity, gameLineup, participantLineup, registeredRoster, savedSide } from './rosters.js';
 import { leagueRow, seriesForMap, rememberLeague, recentMeetings, rosterMoves, editionCutoff } from './team-history.js';
-import { tierFor, tournamentRef, sameTournament, calendarMatches, supplementaryEvents, supplementaryMatches } from './tiers.js';
+import { tierFor, tournamentRef, knownTournament, sameTournament, calendarMatches, eventSupplement, supplementaryMatches } from './tiers.js';
 import { currentProfileLink, tournamentTeams } from './profiles.js';
-import { entrant, registeredName } from './entrants.js';
+import { registeredName } from './entrants.js';
 import { catalog, observed } from './catalogs.js';
 
 const gameCache = new Map();
@@ -194,8 +194,7 @@ export function tournamentRows(report, rows) {
 export function calendarDetails(name, leagueId) {
   const report = tournamentReport(leagueId,name);
   const calendar = state.feeds?.upcoming?.events?.find(c => c.name === name);
-  const supplement = !leagueId && !report && supplementaryEvents().find(c => c.name === name &&
-    (!calendar || c.startDate <= calendar.endDate && c.endDate >= calendar.startDate));
+  const supplement = eventSupplement({...calendar,...report,name,leagueId});
   const event = calendar || report || supplement;
   const rows = calendarMatches({...event,name,stages:report?.stages},feedRows());
   // The ticker already reconciles future organizer fixtures with the calendar.
@@ -206,10 +205,10 @@ export function calendarDetails(name, leagueId) {
 }
 export function calendarView(name, requested, leagueId) {
   const {report, calendar, supplement, event, matches} = calendarDetails(name,leagueId);
-  const teams = eventEntrants(null,supplement?.teams || [],report,matches).map(t => entrant(t,supplement || {name}));
+  const teams = eventEntrants(leagueId,[],report,matches,supplement || {name});
   const draw = stageDraw(report,teams,matches);
-  const item = tournamentInfo(event || {name});
-  Object.assign(item, {base:'#calendar/' + encodeURIComponent(name), teams,
+  const item = tournamentInfo({...supplement,...event,name,leagueId,supplement});
+  Object.assign(item, {base:'#calendar/' + encodeURIComponent(name), teams, supplement,
     groups:leagueGroups({},report), sections:draw ? [{id:'playoffs',label:'Playoffs'}] : [],
     drawMatches:draw?.matches, bracketSize:draw?.matches.length});
   const checked = supplement?.matchesChecked || supplement?.checked;
@@ -279,28 +278,24 @@ function leagueBracket(d, nodes) {
     d.name
   );
 }
-function gameLineup(game, leagueId, teamId) {
-  if (!game?.players || !teamId || Number(game.leagueid) !== Number(leagueId)) return [];
-  const radiant = Number(game.radiant_team_id || game.radiant_team?.team_id);
-  const dire = Number(game.dire_team_id || game.dire_team?.team_id);
-  if (!radiant || !dire || radiant === dire || ![radiant, dire].includes(Number(teamId))) return [];
-  const firstSlot = Number(teamId) === radiant ? 0 : 128;
-  const side = game.players.filter(p => Number(p.player_slot) >= firstSlot && Number(p.player_slot) < firstSlot + 5);
-  if (side.length !== 5 || new Set(side.map(p => p.player_slot)).size !== 5 ||
-      side.some(p => !p.account_id) || new Set(side.map(p => p.account_id)).size !== 5) return [];
-  return side.map(p => mapPlayer(leagueId, teamId, p.account_id, p.name || p.personaname, game.match_id));
-}
 function recordedSides(d, ids, gid, game) {
+  const ticket = knownTournament({leagueId:d.id});
   return ids.map(team => {
     const roster = eventRoster(d.id, team);
     const fromGame = Number(game?.match_id) === gid ? gameLineup(game, d.id, team) : [];
     const saved = [...(roster?.starters || []), ...(roster?.substitutes || [])].filter(p => p.gameIds?.includes(gid));
-    return { name: eventTeam(d, team), players: (fromGame.length ? fromGame : saved).sort((a,b) => (a.position || 6) - (b.position || 6)) };
+    const observed = ticket?.teams?.find(t => t.id === team && t.observedMap === gid);
+    const players = fromGame.length ? fromGame : saved.length ? saved : savedSide(d.id,observed);
+    return { name: eventTeam(d, team), players: players.sort((a,b) => (a.position || 6) - (b.position || 6)) };
   });
 }
 function completeSides(sides) {
   return sides.every(s => s.players.length === 5) &&
     new Set(sides.flatMap(s => s.players.map(p => p.accountId))).size === 10;
+}
+function recordedLineups(sides, leagueId, open = true) {
+  const oneSide = sides.some(s => s.players.length === 5) && sides.some(s => !s.players.length);
+  return oneSide || completeSides(sides) ? lineupPair('Players on this map', sides, leagueId, '', open) : '';
 }
 function leagueSeries(d, s) {
   const sides = [lookupTeam(d, s.teamA), lookupTeam(d, s.teamB)];
@@ -355,7 +350,8 @@ export async function leagueView(id, mode = 'overview', sid) {
   const league = await loadLeague(Number(id), state.feeds?.upcoming?.matches || [], maps);
   const d = reconcileSeriesGames(league, maps, state.feeds?.series?.matches);
   if (!d || d.state === 'unavailable') {
-    const event = state.feeds.upcoming?.events?.find(c => tournamentRef(c).leagueId === Number(id));
+    const event = state.feeds.upcoming?.events?.find(c => tournamentRef(c).leagueId === Number(id)) ||
+      eventSupplement({leagueId:Number(id)});
     if (event && ['overview','matches','groups','playoffs','teams'].includes(mode))
       return calendarView(event.name, sid || mode, Number(id));
     return (
@@ -406,10 +402,13 @@ export async function leagueView(id, mode = 'overview', sid) {
       (s.status !== 'upcoming' || confirmedPair(leagueRow(d,s))));
     const roster = eventRoster(d.id, t.id);
     const before = editionCutoff(d.endDate);
-    const lineup = roster
-      ? sect('Tournament roster') +
-        rosterBlock(d.id, roster)
-      : await recordedLineup(d, t.id, rows);
+    const supplement = eventSupplement({leagueId:d.id,name:d.name,startDate:d.startDate,endDate:d.endDate});
+    const participant = eventParticipant(d.id,t,supplement);
+    const reference = participantLineup({...d,leagueId:d.id},participant,rows.map(s => leagueRow(d,s)));
+    const lineup = roster ? sect('Tournament roster') + rosterBlock(d.id, roster) :
+      participant?.roster?.length ? sect(participant.rosterLabel || 'Tournament roster') + registeredRoster(participant.roster) :
+      reference ? sect(reference.label) + rosterList(reference.players,null) + lineupNote(reference) :
+      await recordedLineup(d, t.id, rows);
     return (
       crumb([
         ['Coverages', '#coverages'],
@@ -490,14 +489,11 @@ export async function leagueView(id, mode = 'overview', sid) {
     streams: d.streams
   };
   if (!x) {
-    const supplement = supplementaryEvents().find(row => tournamentRef(row).leagueId === d.id);
+    const supplement = eventSupplement({leagueId:d.id,name:d.name,startDate:d.startDate,endDate:d.endDate});
     item.supplement = supplement;
     item.facts.teamCount ||= supplement?.teamCount;
-    if (!item.teams.length || report) {
-      const supplied = !item.teams.length && supplement;
-      const entrants = eventEntrants(d.id,supplied?.teams || item.teams,report,mapped);
-      if (entrants.length) item.teams = supplied ? entrants.map(t => entrant(t,supplied)) : entrants;
-    }
+    const entrants = eventEntrants(d.id,item.teams,report,mapped,supplement);
+    if (entrants.length) item.teams = entrants;
   }
   const draw = stageDraw(report,item.teams,mapped,playoffs);
   if (!item.groups?.length) item.groups = leagueGroups(d,report);
@@ -651,8 +647,7 @@ export function fillSeriesGames(main, disclosures, afterReady) {
       const row = resultMaps(state.feeds).find(r => r.matchId === id);
       const map = game && mapTeams(game, row);
       const sides = parent && !map?.lineup && recordedSides(parent.league, teams, id, game);
-      const roster = sides && completeSides(sides) ?
-        lineupPair('Players on this map', sides, leagueId, '', false) : '';
+      const roster = sides ? recordedLineups(sides,leagueId,false) : '';
       panel.innerHTML = (game ? renderApiGame(game, row, teams, map) : empty('The scoreboard and draft for this map are not published in the available records.')) + roster;
       panel.querySelectorAll('details').forEach(detail => {
         const open = disclosures.get(id + '/' + detail.className);
@@ -741,7 +736,7 @@ export async function remoteGameView(id, leagueId) {
       const url = '#league/' + league.id + '/series/' + series.id;
       return crumb([['Matches', '#matches'], [league.name, '#league/' + league.id], ['Series', url], ['Game details']]) +
         (summary || '<h1>' + e(nodeTitle(league, series)) + '</h1>') + '<div class="detail-columns match-details"><div>' +
-        (completeSides(sides) ? lineupPair('Players on this map', sides, league.id) : empty('Map lineup unverified.')) +
+        (recordedLineups(sides,league.id) || empty('Map lineup unverified.')) +
         recentMeetings({ team: series.teamA, opponent: series.teamB || null, leagueId: league.id, before: series.startTime, games: series.gameIds }) +
         empty('Detailed map statistics are unavailable in this edition.') +
         '</div>' + matchContext(leagueRow(league, series), league) + '</div>';

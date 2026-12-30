@@ -1,5 +1,6 @@
 import { state, e, readPref, writePref, confirmedPair, validSeriesScore, safeURL } from './core.js';
 import { knownCatalog } from './catalogs.js';
+import { reviewedField } from './fields.js';
 
 const selected = new Set(
   readPref('tiers', '')
@@ -83,7 +84,18 @@ export function sameTournament(a, b) {
 export function supplementaryEvents() {
   const draws = knownCatalog('draws')?.data.rows || [];
   return (knownCatalog('events')?.data.rows || []).filter(event =>
-    !knownTournament(event,draws.filter(d => d.startDate <= event.endDate && d.endDate >= event.startDate)));
+    !knownTournament(event,draws.filter(d => d.startDate <= event.endDate && d.endDate >= event.startDate))).map(reviewedField);
+}
+
+// Hiding a duplicate calendar card must not hide its rosters on the draw.
+export function eventSupplement({leagueId,name,startDate,endDate}) {
+  const candidates = (knownCatalog('events')?.data.rows || []).filter(row =>
+    (!endDate || row.startDate <= endDate) && (!startDate || row.endDate >= startDate) &&
+    (leagueId ? tournamentRef(row).leagueId === Number(leagueId) : knownTournament({name},[row]) || knownTournament(row,[{name,startDate}])));
+  const row = candidates.length === 1 ? candidates[0] : null;
+  if (!row && !name) return;
+  const field = reviewedField(row ? {...row,name:name || row.name} : {name,startDate});
+  return field.fieldSource ? field : row;
 }
 
 export function supplementaryMatches(events = supplementaryEvents()) {

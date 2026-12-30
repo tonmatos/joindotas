@@ -1,8 +1,10 @@
-import { state, e, icon, external, empty } from './core.js';
+import { state, e, icon, external, empty, stamp } from './core.js';
 import { knownCatalog } from './catalogs.js';
+import { clubReference, fiveAccounts, steamId } from './entrants.js';
 import { artworkUrl, availableImages, initialsImage, steamAvatar } from './public-media.js';
 import { isHistoricalLeague } from './marks.js';
-import { positiveId } from './providers.js';
+import { isPastLeague } from './team-history.js';
+import { now, positiveId, savedObservation } from './providers.js';
 
 const positions = ['Carry', 'Mid', 'Offlane', 'Soft support', 'Hard support'];
 const countries = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -146,6 +148,82 @@ export function mapPlayer(league, team, id, name, matchId) {
   return { ...identity, accountId: id, name: name || identity.name || 'Unknown player',
     href: id ? '#proplayer/' + id + (matchId ? '/' + matchId + (league ? '/' + league : '') : '') : '' };
 }
+export function gameLineup(game, leagueId, teamId) {
+  if (!Array.isArray(game?.players) || !steamId(teamId) || Number(game.leagueid) !== Number(leagueId)) return [];
+  const radiant = steamId(game.radiant_team_id || game.radiant_team?.team_id);
+  const dire = steamId(game.dire_team_id || game.dire_team?.team_id);
+  if (!radiant || !dire || radiant === dire || ![radiant,dire].includes(Number(teamId))) return [];
+  const firstSlot = Number(teamId) === radiant ? 0 : 128;
+  const side = game.players.filter(p => Number.isInteger(p?.player_slot) && p.player_slot >= firstSlot && p.player_slot < firstSlot + 5);
+  if (!fiveAccounts(side,'account_id') || new Set(side.map(p => p.player_slot)).size !== 5) return [];
+  return side.map(p => mapPlayer(leagueId, teamId, Number(p.account_id), p.name || p.personaname, game.match_id));
+}
+
+export function savedSide(leagueId, team) {
+  const league = positiveId(leagueId), id = steamId(team?.id), map = positiveId(team?.observedMap);
+  if (!league || !id || !map || !fiveAccounts(team.observed,'id')) return [];
+  return team.observed.map(p => mapPlayer(league,id,Number(p.id),p.name,map));
+}
+
+// A single map proves who played that map, not the team's tournament registration.
+function observedSide(item, team, matches) {
+  const league = positiveId(item.leagueId), id = steamId(team.id);
+  if (!league || !id) return;
+  const lineup = (players, map, live = false) => ({
+    players, label:live ? 'Live lineup' : 'Map lineup', note:live ? 'Observed lobby' : 'Recorded game',
+    href:'#game/' + map + '/' + league
+  });
+  const side = row => row.teamAId === id ? 'A' : row.teamBId === id ? 'B' : '';
+  const sameEvent = row => row.leagueId === league && row.teamAId !== row.teamBId && side(row);
+  const since = now() - 300;
+  for (const row of state.feeds?.live?.matches || []) {
+    if (!sameEvent(row) || !positiveId(row.matchId) || !Array.isArray(row.players) ||
+        !(row.lastUpdate >= since && row.lastUpdate <= since + 360)) continue;
+    const players = row.players.filter(p => p?.side === side(row));
+    if (fiveAccounts(players,'accountId'))
+      return lineup(players.map(p => mapPlayer(league,id,Number(p.accountId),p.name,row.matchId)), row.matchId, true);
+  }
+  const saved = savedSide(league,team);
+  if (saved.length) return lineup(saved,Number(team.observedMap));
+  const rows = matches.filter(sameEvent).sort((a,b) => (b.time || 0) - (a.time || 0));
+  for (const row of rows) for (const map of row.gameIds?.length ? [...row.gameIds].reverse() : [row.matchId]) {
+    if (!positiveId(map)) continue;
+    for (const record of [state.featured?.games?.[map],state.feeds?.reports?.maps?.[map],savedObservation('game/' + map)?.game]) {
+      const game = record?.primary || record;
+      if (game?.match_id !== map) continue;
+      const players = gameLineup(game,league,id);
+      if (players.length === 5) return lineup(players,map);
+    }
+  }
+}
+
+export function participantLineup(item, team, matches = []) {
+  if (team.roster?.length || eventRoster(item.leagueId,team.id)) return null;
+  const observed = observedSide(item,team,matches);
+  if (observed) return observed;
+  const today = new Date(Date.now()).toISOString().slice(0,10);
+  const facts = item.facts || item;
+  const end = facts.endDate || facts.startDate;
+  if (item.active === 'recent' || isHistoricalLeague(item.leagueId) || isPastLeague(item.leagueId,today) ||
+      !Number.isFinite(Date.parse(end)) || end < today || facts.ticket && facts.startDate < today) return null;
+  const club = clubReference(team);
+  if (!club) return null;
+  // Position belongs to an edition, not an account. Use it only when the
+  // organizer's entire five match the cited edition's starting roster.
+  const source = club.source === 'BLAST' && knownCatalog('organizer/blast')?.data;
+  const starters = source && eventRoster(source.leagueId,club.id)?.starters;
+  const sameFive = starters?.length === 5 && club.players.length === 5 &&
+    club.players.every(p => starters.some(s => s.accountId === p.id));
+  return {
+    label:club.source === 'BLAST' ? 'Club roster' : 'Club players',
+    note:[sameFive && source.name || club.source,club.checked && stamp(club.checked,'date')].filter(Boolean).join(' · ') + '. Event lineup unconfirmed.',
+    href:'#proteam/' + club.id,
+    players:club.players.map(p => sameFive ?
+      {...starters.find(s => s.accountId === p.id),name:p.name,href:'#proplayer/' + p.id} :
+      mapPlayer(null,club.id,p.id,p.name))
+  };
+}
+
 export function lineupPair(label, sides, league, note = '', open = true) {
   return '<details class="coverage-disclosure series-lineups"' + (open ? ' open' : '') + '><summary>' +
     e(label) + '</summary><div class="lineup-pair">' + sides.map(s =>
