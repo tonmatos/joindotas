@@ -143,12 +143,47 @@ def check_concealed(page):
     assert not leaks, (page.url, 'scores disclosed before opt-in', leaks)
 
 
+def contrast(a, b):
+    def luminance(color):
+        # Computed, opaque sRGB colors from the rendered page.
+        rgb = re.fullmatch(r'rgb\((\d+),\s*(\d+),\s*(\d+)\)', color)
+        assert rgb, ('expected opaque RGB', color)
+        channels = (int(n)/255 for n in rgb.groups())
+        r, g, b = (x/12.92 if x <= .04045 else ((x+.055)/1.055)**2.4 for x in channels)
+        return .2126*r + .7152*g + .0722*b
+    dark, light = sorted((luminance(a), luminance(b)))
+    return (light+.05)/(dark+.05)
+
+
 def check_stripes(page, scope, row):
     # Only compare neighbors within a group; compact previews can hide later rows.
-    pairs = page.locator(f'{scope} {row} + {row}').evaluate_all("""rows => rows
-        .filter(r => r.offsetHeight && r.previousElementSibling.offsetHeight)
-        .map(r => [getComputedStyle(r.previousElementSibling).backgroundColor, getComputedStyle(r).backgroundColor])""")
-    assert pairs and all(a != b for a, b in pairs), (page.url, scope, row, pairs)
+    pairs = page.locator(f'{scope} {row} + {row}').evaluate_all("""rows => {
+        const resting = r => r.offsetHeight && !r.matches(':hover, :focus-within');
+        return rows.filter(r => resting(r) && resting(r.previousElementSibling))
+            .map(r => [getComputedStyle(r.previousElementSibling).backgroundColor, getComputedStyle(r).backgroundColor]);
+    }""")
+    assert pairs, (page.url, scope, row, 'no resting neighbors')
+    for a, b in pairs:
+        ratio = contrast(a, b)
+        assert ratio >= 1.25, (page.url, scope, row, 'faint match stripes', a, b, ratio)
+
+
+def check_ticker_colors(rows):
+    samples = rows.evaluate_all("""rows => {
+        const colors = el => {
+            const text = getComputedStyle(el).color;
+            while (el.parentElement && getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)') el = el.parentElement;
+            return [text, getComputedStyle(el).backgroundColor];
+        };
+        return rows.filter(r => r.offsetHeight && !r.matches(':hover, :focus-within')).map(r =>
+            [colors(r.querySelector('time[data-due]')), ...Array.from(r.querySelectorAll('.table-team > span:last-child'), colors)]);
+    }""")
+    assert samples, 'no resting ticker fixtures'
+    for countdown, home, away in samples:
+        for text, background in (countdown, home, away):
+            assert contrast(text, background) >= 4.5, ('low ticker text contrast', text, background)
+        for team, _ in (home, away):
+            assert contrast(team, countdown[0]) >= 1.3, ('ticker team and countdown too similar', team, countdown[0])
 
 
 def check_live(page, visit):
@@ -210,6 +245,7 @@ def check_live(page, visit):
     expect(home.locator('[data-pane=upcoming]')).not_to_contain_text('TBD')
     preview = home.locator('[data-pane=upcoming] .schedule-row')
     check_countdowns(preview, 12)
+    check_ticker_colors(preview)
     expand = home.get_by_role('button', name='Show all upcoming matches')
     expand.click()
     check_countdowns(preview, len(pairs))
@@ -226,6 +262,7 @@ def check_live(page, visit):
     expect(home.locator('[title*="OpenDota"], [aria-description*="Spectate"]')).to_have_count(0)
     check_stripes(page, '.ticker [data-pane=live]', '.live-scorecard')
     check_stripes(page, '.ticker [data-pane=upcoming]', '.schedule-row')
+    check_ticker_colors(preview)
     expect(home.locator('.phase-heading > span:not(.glyph)')).to_have_count(0)
     for width in SCHEDULE_WIDTHS:
         page.set_viewport_size({'width': width, 'height': 900})

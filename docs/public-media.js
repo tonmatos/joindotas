@@ -4,7 +4,19 @@ const badges = new Map();
 export const gameArtwork = 'https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/570/capsule_616x353.jpg';
 const verifiedMarks = new Map(Object.values(publicImages).filter(record => record[2])
   .map(([, archived, url, background]) => [archived, {url, background}]));
-const lightMarks = new Set([...verifiedMarks.values()].filter(m => m.background === 'light').map(m => m.url));
+// Match artwork versions, not team names: the EPC edition uses a white Spirit Academy crest.
+const scheduleMarks = 'https://esportsschedule.com/wp-content/uploads/ess-logos/teams/dota-2/';
+const lightMarks = new Set([
+  scheduleMarks + 'team-spirit-academy.png?v=1795919644',
+  scheduleMarks + 'monaspa.png?v=1797436950',
+  'https://cdn.steamusercontent.com/ugc/11785210996944792603/053A48A978FB2C5F10EDDF53384DEC8DCE665A86/'
+]);
+for (const mark of verifiedMarks.values()) if (mark.background === 'light') lightMarks.add(mark.url);
+// Both files are the same generic Dota icon. Allow another crest or club initials instead.
+const genericMarks = new Set([
+  scheduleMarks + 'nmodus.png?v=1797436947',
+  scheduleMarks + 'nlegends-gaming.png?v=1795921702'
+]);
 const failed = new Map();
 export function retryImages(reconnected = false) {
   const now = Date.now();
@@ -15,7 +27,7 @@ export function retryImages(reconnected = false) {
 
 export function availableImages(urls) {
   const now = Date.now();
-  return [...new Set(urls.filter(Boolean))].filter(url => !(failed.get(url) > now));
+  return [...new Set(urls.filter(Boolean))].filter(url => !genericMarks.has(url) && !(failed.get(url) > now));
 }
 export const lightMark = url => lightMarks.has(url) || /[_-]lightmode\.[a-z]+(?:\?|$)/i.test(url);
 export function steamAvatar(value) {
