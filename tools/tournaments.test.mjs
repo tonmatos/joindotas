@@ -34,6 +34,12 @@ test('a reviewed invitation does not promote possible challengers or follow a di
   const item = {title:event.name,teams,supplement,facts:{teamCount:16}};
   const paths = qualificationPath(item,() => '');
   assert.match(paths,/7 of 16 teams named/);
+  assert.match(paths,/6 EPT invites.*8 regional slots/);
+  assert.match(paths,/Region.*Slots.*Open qualifier 1.*Open qualifier 2.*Closed qualifier/);
+  assert.equal(paths.match(/scope="row"/g).length,4);
+  const regional = qualificationPath({...item,title:'DreamLeague S31 EEU OQ2'},() => '');
+  assert.match(regional,/Eastern Europe.*Not listed.*Not listed.*Not listed/);
+  assert.doesNotMatch(regional,/Western Europe|Teams to watch/);
   assert.match(paths,/not confirmed entrants/);
   assert.match(paths,/PARIVISION/);
   assert.doesNotMatch(qualificationPath({...item,teams:[...teams,{name:'PARIVISION'}]},() => ''),/PARIVISION/);
@@ -188,6 +194,30 @@ test('new editions move through the tournament list and teams are searchable in 
   assert.deepEqual(eventEntrants(null,[],null,[{teamA:'TBD',teamB:'Sunrise'}]),[{name:'Sunrise'}]);
 });
 
+test('tournament status counts follow search and keep qualifying rounds separate from main events', t => {
+  const saved = {...coverageFilter};
+  t.after(() => Object.assign(coverageFilter,saved));
+  const event = {...cup,active:'upcoming',href:'#cup',teamCount:16,entrants:[{name:'Dawn'}]};
+  const rows = [event,{...event,name:'Winter Cup WEU',href:'#weu',tier:{kind:'qualifier'}},
+    {...event,name:'Spring Open',active:'ongoing',href:'#open',host:'Spring League'}];
+  Object.assign(coverageFilter,{text:'winter',phase:'upcoming',layout:'list'});
+  const listing = coverageResults('',rows);
+  assert.match(listing,/All<span>2<\/span>/);
+  assert.match(listing,/Qualifiers<span>1<\/span>/);
+  assert.match(listing,/Upcoming tournaments[\s\S]*1 of 16 named/);
+  assert.doesNotMatch(listing,/Winter Cup WEU|Spring Open/);
+  coverageFilter.phase = 'qualifiers';
+  assert.match(coverageResults('',rows),/Upcoming qualifiers[\s\S]*Winter Cup WEU/);
+  coverageFilter.phase = 'recent';
+  assert.match(coverageResults('',rows),/No tournaments match this status/);
+  const qualifier = {...rows[1],name:'DreamLeague S31 WEU OQ1'};
+  coverageFilter.phase = 'qualifiers';
+  for (const text of ['WEU OQ1','Western Europe','Open qualifier 1']) {
+    coverageFilter.text = text;
+    assert.match(coverageResults('',[qualifier]),/href="#weu".*Western Europe · Open qualifier 1/);
+  }
+});
+
 test('art is not limited to known IDs and an archived coverage keeps its own ticket', () => {
   const tile = eventImage({leagueId:33999, banner:'javascript:alert(1)'},true);
   assert.match(tile,/src="https:\/\/cdn\.steamstatic\.com\/apps\/dota2\/images\/leagues\/33999\/images\/image_9\.png"/);
@@ -339,7 +369,7 @@ test('the homepage excludes registration-only dates and unrelated streams, witho
   const listing = coverageResults();
   assert.match(listing,/League and cup registrations[\s\S]*Ticket Only/);
   assert.ok(listing.includes('#calendar/'+encodeURIComponent(name)));
-  assert.match(listing,/Daily Cup<\/a>[\s\S]*2030-03-02 14:00/);
+  assert.match(listing,/>Daily Cup<\/b>[\s\S]*2030-03-02 14:00/);
   assert.doesNotMatch(calendarView(name),/19:00 UTC|No participating teams|No fixtures/);
   const event = {leagueId:league.id, name:'Cup',active:'upcoming'};
   assert.equal(broadcastChannels([event]),'');

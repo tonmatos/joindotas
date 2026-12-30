@@ -20,7 +20,7 @@ import { crest, inPlay, matchStatus, matchTable, playBadge, scoreSwitch, seriesS
 import { tierFor, tierCredit, tierLabel, knownTournament, supplementaryEvents } from './tiers.js';
 import { eventRoster, rosterBlock, registeredRoster, rosterList, participantLineup } from './rosters.js';
 import { entrant, teamProfileHref } from './entrants.js';
-import { qualificationPath } from './qualification.js';
+import { qualificationPath, qualifierTitle } from './qualification.js';
 
 import { knownCatalog } from './catalogs.js';
 import { eventDetails } from './league.js';
@@ -127,7 +127,7 @@ export function eventEntrants(id, teams, report, matches, supplement) {
   return entrants.map(t => eventParticipant(id,t,supplement));
 }
 
-export function teamPreview(c) {
+export function teamPreview(c, compact = false) {
   if (!c.entrants) return '';
   if (c.supplement?.solo) return '<span class="tile-teams"><strong>' + c.supplement.solo.length + ' players</strong></span>';
   const registration = c.supplement?.registration;
@@ -136,11 +136,13 @@ export function teamPreview(c) {
   const count = c.entrants.length;
   const size = Math.max(count, c.teamCount || 0);
   if (!size) return '';
-  const label = size + (size === 1 ? ' team' : ' teams') + (count && count < size ? ' · ' + count + ' named' : '');
+  const partial = count > 0 && count < size;
+  const label = compact && partial ? count + ' of ' + size + ' named' :
+    size + (size === 1 ? ' team' : ' teams') + (partial ? ' · ' + count + ' named' : '');
   const sample = c.entrants.slice(0,4);
   const names = sample.map(t => t.name).join(', ') + (count > sample.length ? ' +' + (count-sample.length) : '');
   const marks = sample.map(t => eventTeamMark(c.leagueId, {...t, league:c.name}));
-  const preview = marks.length && marks.every(t => t.src)
+  const preview = marks.length && (compact || marks.every(t => t.src))
     ? '<span class="tile-marks" title="' + e(names) + '">' + marks.map(t => crest(t)).join('') +
       '<span class="sr-only">' + e(names) + '</span></span>' : e(names);
   return '<span class="tile-teams"><strong>' + e(label) + '</strong>' + preview + '</span>';
@@ -187,7 +189,7 @@ export function prizeSummary(item) {
 }
 export function eventTitle(name, facts) {
   // Repeated registration names include a UTC key for routing. Show that time once, in the reader's zone.
-  return facts.startOnly && facts.startTime ? name.replace(/ · \d{4}-\d\d-\d\d \d\d:\d\d UTC$/, '') : name;
+  return facts.startOnly && facts.startTime ? name.replace(/ · \d{4}-\d\d-\d\d \d\d:\d\d UTC$/, '') : qualifierTitle(name) || name;
 }
 export function tileArt(c) {
   return '<span class="tile-art" aria-hidden="true">' + icon('trophy') + eventImage(c, true) + '</span>';

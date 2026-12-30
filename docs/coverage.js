@@ -22,6 +22,8 @@ import { bracket, eventExtra, eventTeamMark, tournamentPage, coverageHead, teamT
 import { recentMeetings } from './team-history.js';
 import { country, eventRoster, mapPlayer, lineupPair, playerRole, rosterPortrait } from './rosters.js';
 import { isHistoricalLeague } from './marks.js';
+import { steamId } from './entrants.js';
+import { stats as statKeys } from './scoreboard.js';
 import { crest, isRevealed, matchTable, relatedMatches, scoreSwitch, seriesStatus } from './match-list.js';
 
 export const seriesTitle = (s) => s.teamIds.map(tName).join(' vs. ');
@@ -154,17 +156,20 @@ export function roster(p) {
     '</small></span></a>'
   );
 }
-export function draftSide(team, name, picks, bans, won, faction = '', noBans = 'Not reported') {
-  const hero = ({ id, name, player }) => {
+export function draftSide(team, name, picks, bans, won, faction = '', renderPlayer = e) {
+  const hero = ({ id, name }) => {
     const label = name || state.hero.get(Number(id))?.name || (id ? 'Hero ' + id : 'Unknown hero');
-    const caption = '<span><b>' + e(label) + '</b>' + (player ? '<small>' + e(player) + '</small>' : '') + '</span>';
-    return state.hero.has(Number(id)) ? '<a class="hero-cell" href="#hero/' + Number(id) + '">' +
-      heroPic(id) + caption + '</a>' : '<span class="hero-cell">' + caption + '</span>';
+    const caption = '<b>' + e(label) + '</b>';
+    return state.hero.has(Number(id)) ? '<a href="#hero/' + Number(id) + '">' +
+      heroPic(id) + caption + '</a>' : '<span>' + caption + '</span>';
   };
+  const row = pick => '<div class="hero-cell">' + hero(pick) +
+    (pick.player ? '<small>' + renderPlayer(pick.player) + '</small>' : '') + '</div>';
   return '<section class="draft-side"' + (faction ? ' data-faction="' + e(faction) + '"' : '') + '><h3>' + crest(team) + '<span>' + e(name) +
-    (faction ? '<small>' + e(faction) + '</small>' : '') + '</span>' + (won ? icon('trophy') : '') + '</h3>' +
-    '<h4>Picks</h4><div class="picks">' + (picks.map(hero).join('') || 'Not reported') + '</div>' +
-    '<h4>Bans</h4><div class="ban-line">' + (bans.map(hero).join('') || e(noBans)) + '</div></section>';
+    (faction && faction !== name ? '<small>' + e(faction) + '</small>' : '') + '</span>' + (won ? icon('trophy') : '') + '</h3>' +
+    '<div class="pick-labels"><h4>Picks</h4>' + (picks.some(p => p.player) ? '<span>Player</span>' : '') + '</div>' +
+    '<div class="picks">' + (picks.map(row).join('') || 'Not reported') + '</div>' +
+    (bans.length ? '<h4>Bans</h4><div class="ban-line">' + bans.map(row).join('') + '</div>' : '') + '</section>';
 }
 function gameContent(g, names, useArchive = true, order = null) {
   const sides = [g.radiantTeamId, g.direTeamId],
@@ -174,17 +179,18 @@ function gameContent(g, names, useArchive = true, order = null) {
   const roster = i => (g.players || [])
     .filter(p => p.side != null ? p.side === i : p.teamId === sides[i])
     .sort((a,b) => position(a) - position(b));
-  function player(p) {
+  function player(p, compact = false) {
     const entry = lineup.get(p.id);
     const name = entry?.name || p.name || 'Player';
-    if (!p.id) return e(name);
+    if (!steamId(p.id)) return e(name);
     const handle = useArchive ? playerLink({ ...p, name }) :
       `<a href="#proplayer/${Number(p.id)}/${Number(g.id)}${g.valveSource ? '/' + Number(g.leagueId) : ''}">${e(name)}</a>`;
     if (!entry) return handle;
+    const role = playerRole(entry);
+    if (compact) return handle + (role ? '<span class="player-slot" title="' + e(role) + '">Pos ' + e(entry.position) + '</span>' : '');
     const photo = rosterPortrait(entry, !useArchive && !isHistoricalLeague(g.leagueId));
     const bio = e([entry.realName, country(entry)].filter(Boolean).join(' · '));
     const profile = !entry.href && g.leagueId ? `<a href="#league/${Number(g.leagueId)}/player/${Number(p.id)}">${bio || 'Tournament profile'}</a>` : bio;
-    const role = playerRole(entry);
     const alias = p.name && p.name !== 'Player' && name !== p.name ? ' title="Map alias: ' + e(p.name) + '"' : '';
     return `<div class="map-player"${alias}>${photo}<div>${handle}${profile ? '<small>' + profile + '</small>' : ''}${role ? '<small class="map-role">' + e(role) + '</small>' : ''}</div></div>`;
   }
@@ -192,41 +198,38 @@ function gameContent(g, names, useArchive = true, order = null) {
   function half(i) {
     const moves = draft.filter(p => p.side != null ? p.side === i : p.teamId === sides[i]);
     const players = roster(i);
-    const picked = new Set([...moves.filter(p => p.isPick), ...players].map(p => p.heroId).filter(Boolean));
-    const picks = [...picked].map(id => {
-      const p = players.find(p => p.heroId === id);
-      return { id, player: lineup.get(p?.id)?.name || p?.name };
-    });
+    const picked = new Set([...players, ...moves.filter(p => p.isPick)].map(p => p.heroId).filter(Boolean));
+    const picks = [...picked].map(id => ({ id, player: players.find(p => p.heroId === id) }));
     const bans = moves.filter(p => !p.isPick).map(p => ({ id: p.heroId }));
     const team = useArchive
       ? eventTeamMark(10749, state.teams.get(sides[i]))
       : eventTeamMark(g.leagueId, { id: sides[i], name: names[i], logo: g.logos?.[i] });
-    return draftSide(team, names[i], picks, bans, state.scores && winner === i, i ? 'Dire' : 'Radiant',
-      g.priorDraftId ? 'None in this scored lobby' : undefined);
+    return draftSide(team, names[i], picks, bans, state.scores && winner === i, i ? 'Dire' : 'Radiant', p => player(p, true));
   }
   const first = order?.[0] && order[0] === sides[1] ? 1 : 0;
   const statsKey = 'stats/' + g.id;
   const showStats = isRevealed(statsKey);
-  const stats = [first, 1 - first]
-    .map(
-      (i) =>
-        `<div class="table-wrap"><table class="scoreboard"><caption>${e(names[i])} <small class="scoreboard-faction">${i ? 'Dire' : 'Radiant'}</small></caption><thead><tr><th>Player</th><th>Hero</th><th>Kills</th><th>Deaths</th><th>Assists</th></tr></thead><tbody>${roster(
-          i
-        )
-          .map(
-            (p) =>
-              `<tr><td>${player(p)}</td><td><a href="#hero/${Number(p.heroId)}">${e(state.hero.get(Number(p.heroId))?.name || 'Unknown')}</a></td>${['kills', 'deaths', 'assists'].map(k => '<td data-stat-value="' + e(p[k] ?? '–') + '">' + e(showStats ? (p[k] ?? '–') : '–') + '</td>').join('')}</tr>`
-          )
-          .join('')}</tbody></table></div>`
-    )
-    .join('');
+  const stats = [first, 1 - first].map(i => {
+    const faction = i ? 'Dire' : 'Radiant';
+    const caption = e(names[i]) + (names[i] === faction ? '' : `<small class="scoreboard-faction">${faction}</small>`);
+    const rows = roster(i).map(p => {
+      const hero = state.hero.get(Number(p.heroId));
+      const link = hero ? `<a href="#hero/${Number(p.heroId)}">${e(hero.name)}</a>` : 'Unknown';
+      const values = statKeys.map(k =>
+        '<td data-stat-value="' + e(p[k] ?? '–') + '">' + e(showStats ? (p[k] ?? '–') : '–') + '</td>').join('');
+      return `<tr><td>${player(p)}</td><td>${link}</td>${values}</tr>`;
+    }).join('');
+    return `<div class="table-wrap"><table class="scoreboard" data-faction="${faction}"><caption>${caption}</caption>` +
+      '<thead><tr><th>Player</th><th>Hero</th><th>Kills</th><th>Deaths</th><th>Assists</th></tr></thead><tbody>' +
+      rows + '</tbody></table></div>';
+  }).join('');
   const observed = g.valveChecked || g.statsChecked;
   const notes = [
     useArchive && !observed && 'TI9 archive · ' + e(stamp(g.startTime,'date')),
     observed && (g.saved || !navigator.onLine) && 'Last update · ' + e(stamp(observed)),
     g.disagreement && (g.earlierSheetLobby ? external(g.disagreement, 'Original joinDOTA match sheet') : 'Map details under review'),
-    !useArchive && !draft.length && !g.priorDraftId && 'Draft order unavailable.',
-    !useArchive && g.players?.some(p => p.kills == null || p.deaths == null || p.assists == null) && 'Some player statistics are unavailable.'
+    !g.priorDraftId && !draft.some(p => !p.isPick) && (draft.length ? 'No bans recorded.' : 'Bans and draft order unavailable.'),
+    !useArchive && g.players?.some(p => statKeys.some(k => p[k] == null)) && 'Some player statistics are unavailable.'
   ].filter(Boolean);
   function draftLog(moves, label, css) {
     if (!moves?.length) return '';

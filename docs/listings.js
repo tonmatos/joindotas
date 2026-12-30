@@ -14,6 +14,7 @@ import { entryTeam, crest, inPlay, seriesStatus, matchTable, modeButtons, scoreS
 import { recentMeetings, editionCutoff, isPastLeague, listedLeagues, knownLeague, rosterMoves } from './team-history.js';
 import { mainEventLink, eventDates, eventTitle, eventExtra, eventLayout, coverageHead, tournamentInfo, tournamentBanner, tournamentCard, tileArt, stageProgress, participantGrid, teamPreview, eventEntrants, prizeSummary } from './event-page.js';
 import { knownCatalog } from './catalogs.js';
+import { qualifierTitle } from './qualification.js';
 import { marchArtwork } from './public-media.js';
 import { tierFor, tierControl, tierLabel, matchesTier, tournamentKey, tournamentRef, reportedEvents, calendarMatches, supplementaryEvents, eventSupplement } from './tiers.js';
 import { rosterList, playerCard } from './rosters.js';
@@ -21,7 +22,7 @@ import { draftSide } from './coverage.js';
 import { renderApiGame } from './other-events.js';
 import { feedRows, broadcastChannels } from './ticker.js';
 
-export const coverageFilter = { text: '', host: '', layout: 'grid', open: false };
+export const coverageFilter = { text: '', host: '', phase: 'all', layout: 'list', open: false };
 const originalTeamId = (url) => Number(String(url || '').match(/\/teams\/(\d+)(?:-|\/|$)/)?.[1]) || 0;
 const originalPlayerId = url => Number(String(url || '').match(/\/players\/(\d+)(?:-|\/|$)/)?.[1]) || 0;
 const clubHref = (coverage, team) => '#history/team/' + Number(coverage) + '/' + Number(team);
@@ -319,42 +320,59 @@ export function homeEvents() {
     ? '<div class="coverage-tiles">' + events.map(tournamentCard).join('') + '</div>' + broadcastChannels(events)
     : empty('No current or upcoming main events for the selected tiers.'));
 }
-function tournamentList(rows) {
-  return '<div class="cover-list"><table><thead><tr><th>Tournament</th><th>Dates</th></tr></thead><tbody>' +
-    rows.map(c => {
-      const detail = [tierLabel(c.tier), c.host, c.location, prizeSummary(c), c.note].filter(Boolean).join(' · ');
-      return `<tr><td><a href="${e(c.href)}">${tileArt(c)}${e(eventTitle(c.name,c))}</a>
-        ${detail ? '<small class="coverage-status">' + e(detail) + '</small>' : ''}${teamPreview(c)}</td>
-        <td>${e(eventDates(c.startDate,c.endDate,c.startOnly && c.startTime) || '—')}</td></tr>`;
-    }).join('') + '</tbody></table></div>';
+function tournamentList(rows, title) {
+  const entries = rows.map(c => ({
+    tournament: `<a href="${e(c.href)}">${tileArt(c)}<span><b>${e(eventTitle(c.name,c))}</b>${c.host ? '<small>' + e(c.host) + '</small>' : ''}</span></a>`,
+    tier: c.active === 'upcoming' && tierLabel(c.tier) === 'Qualifier' ? '' : e(tierLabel(c.tier)),
+    dates: e(eventDates(c.startDate,c.endDate,c.startOnly && c.startTime)) +
+      (c.note ? '<small class="coverage-status">' + e(c.note) + '</small>' : ''),
+    location: e(c.location),
+    prize: e(prizeSummary(c)),
+    field: teamPreview(c, true) || (c.detail?.participants?.length ? c.detail.participants.length + ' listed' : '')
+  }));
+  const columns = Object.entries({tournament:'Tournament',tier:'Tier',dates:'Dates',location:'Location',prize:'Prize money',field:'Participants'})
+    .filter(([key]) => entries.some(row => row[key]));
+  return `<div class="cover-list"><table aria-label="${e(title)}"><thead><tr>` +
+    columns.map(([key,label]) => `<th scope="col" class="event-${key}">${label}</th>`).join('') +
+    '</tr></thead><tbody>' + entries.map(row => '<tr>' +
+      columns.map(([key]) => `<td class="event-${key}">${row[key]}</td>`).join('') +
+      '</tr>').join('') + '</tbody></table></div>';
 }
 export function coverageResults(source, events = eventRows(source)) {
   const f = coverageFilter;
   const term = tournamentKey(f.text) || searchKey(f.text);
   const matches = events.filter(
     (c) =>
-      tournamentKey([c.name,c.alias,c.host,c.location,...(c.supplement?.solo || []),...(c.entrants || []).flatMap(t =>
+      tournamentKey([c.name,c.alias,c.host,c.location,qualifierTitle(c.name),...(c.supplement?.solo || []),...(c.entrants || []).flatMap(t =>
         [t.name,...(t.roster?.length ? t.roster : t.observed || []).map(p => p.name)])].filter(Boolean).join(' ')).includes(term) &&
       (!f.host || c.host === f.host)
   );
   if (!matches.length) return empty(f.text || f.host ? 'No tournaments match these filters.' : 'No tournaments are listed for this selection.');
   const items = matches.filter(c => matchesTier(c.tier));
   const hidden = matches.length - items.length;
-  const notice = hidden && !items.length ? `<p class="tier-notice">${hidden} tournament${hidden === 1 ? '' : 's'} hidden by your tier filter. <button type="button" data-tier="0">Show all tiers</button></p>` : '';
-  const sections = source === '2022' ? [[true,'Live & upcoming on 20 March 2022'],[false,'Past tournaments']] :
-    [['ongoing','Ongoing tournaments'],['upcoming','Upcoming tournaments'],['qualifiers','Upcoming qualifiers'],
-      ['recent','Recent tournaments'],['registration','League and cup registrations']];
-  return notice + sections.map(([active, title]) => {
-      const rows = items.filter(c => (c.active === 'upcoming' && c.tier?.kind === 'qualifier' ? 'qualifiers' : c.active || false) === active);
-      if (!rows.length) return '';
-      if (source !== '2022') rows.sort((a,b) => active === 'recent'
-        ? (b.endDate || '').localeCompare(a.endDate || '') || b.lastPlayed - a.lastPlayed
-        : (a.startDate || '').localeCompare(b.startDate || ''));
-      const content = f.layout === 'list' || active === 'registration' ? tournamentList(rows)
-        : `<div class="coverage-tiles">${rows.map(tournamentCard).join('')}</div>`;
-      return `<section class="coverage-list-section">${sect(title)}${content}</section>`;
-    })
-    .join('');
+  if (!items.length) return `<p class="tier-notice">${hidden} tournament${hidden === 1 ? '' : 's'} hidden by your tier filter. <button type="button" data-tier="0">Show all tiers</button></p>`;
+  const archive = source === '2022';
+  const sections = archive ? [[true,'Live & upcoming on 20 March 2022'],[false,'Past tournaments']] :
+    [['ongoing','Ongoing tournaments','Ongoing'],['upcoming','Upcoming tournaments','Upcoming'],
+      ['qualifiers','Upcoming qualifiers','Qualifiers'],['recent','Recent tournaments','Recent'],
+      ['registration','League and cup registrations','Registrations']];
+  const phase = c => c.active === 'upcoming' && c.tier?.kind === 'qualifier' ? 'qualifiers' : c.active;
+  const groups = sections.map(([key,title,label]) => ({key,title,label,rows:items.filter(c => phase(c) === key)}));
+  const selected = archive ? 'all' : f.phase;
+  const tabs = archive ? '' : '<nav class="schedule-tabs" aria-label="Tournament status">' +
+    [{key:'all',label:'All',rows:items},...groups].map(({key,label,rows}) =>
+      `<button type="button" data-event-phase="${key}" aria-pressed="${selected === key}">${label}<span>${rows.length}</span></button>`
+    ).join('') + '</nav>';
+  return tabs + groups.map(({key,title,rows}) => {
+    if (selected !== 'all' && selected !== key) return '';
+    if (!rows.length) return selected === 'all' ? '' : empty('No tournaments match this status and your filters.');
+    if (!archive) rows.sort((a,b) => key === 'recent'
+      ? (b.endDate || '').localeCompare(a.endDate || '') || b.lastPlayed - a.lastPlayed
+      : (a.startDate || '').localeCompare(b.startDate || ''));
+    const content = f.layout === 'list' || key === 'registration' ? tournamentList(rows,title)
+      : `<div class="coverage-tiles">${rows.map(tournamentCard).join('')}</div>`;
+    return `<section class="coverage-list-section">${sect(title)}${content}</section>`;
+  }).join('');
 }
 export function coverageListing(source) {
   const events = eventRows(source);
@@ -365,8 +383,7 @@ export function coverageListing(source) {
 }
 export function coveragesView(source = '') {
   const {options, body} = coverageListing(source);
-  return `<div class="listing-heading"><h1 class="listing-title">Tournaments</h1>${source === '2022' ? '<span>20 March 2022 archive</span>' : ''}</div>
-    <div class="coverage-options">${tierControl()}</div>
+  return `<div class="listing-heading coverage-options"><h1 class="listing-title">Tournaments</h1>${source === '2022' ? '<span>20 March 2022 archive</span>' : ''}${tierControl()}</div>
     <div class="original-list-bar${coverageFilter.open ? ' filters-open' : ''}">
       <button class="list-filter-toggle" data-filter-toggle aria-expanded="${coverageFilter.open}" aria-controls="tournament-filters">${icon('filter')}Filters <span class="filter-count"></span></button>
       <div class="original-filters" id="tournament-filters">

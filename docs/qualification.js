@@ -11,8 +11,14 @@ const division6 = 'DreamLeague Division 2 Series 6', division7 = 'DreamLeague Di
 const munich = 'ESL One Munich 2027', dl32 = 'DreamLeague Season 32';
 const regions = {WEU:['Western Europe',3],EEU:['Eastern Europe',3],SEA:['Southeast Asia',1],SA:['South America',1]};
 const rounds = {OQ1:'Open qualifier 1',OQ2:'Open qualifier 2',CQ:'Closed qualifier'};
+const regionalRound = /^DreamLeague S31 (WEU|EEU|SEA|SA) (OQ[12]|CQ)$/;
 const blast = 'https://blast.tv/dota/news/blast-slam-2027-news';
 const schedule = 'https://pro.eslgaming.com/tour/dota2/season26-27/';
+
+export function qualifierTitle(name) {
+  const match = regionalRound.exec(name);
+  return match ? [dl31, regions[match[1]][0], rounds[match[2]]].join(' · ') : '';
+}
 
 function watchList(item) {
   const named = new Set(item.teams.map(t => teamKey(t.name)));
@@ -38,17 +44,20 @@ export function qualificationPath(item, dates) {
   }
   const events = knownCatalog('events')?.data.rows || [];
   const registration = supplement?.registration;
-  function round(name, label = name) {
+  function round(name, label = name, area = '') {
     const event = events.find(r => r.name === name);
-    if (!event) return '';
+    const heading = '<b>' + e(area ? label.replace(' qualifier','') : label) + '</b>';
+    if (!event) return area ? '<span>' + heading + 'Not listed</span>' : '';
     const r = event.registration;
-    const entries = r && title !== name && r.start > Date.now()/1000 && r.filled ? ' · ' + r.filled + ' signed up' : '';
-    const text = '<b>' + e(label) + '</b><small>' + e(dates(event.startDate,event.startOnly ? null : event.endDate) + entries) + '</small>';
+    const entries = r && title !== name && r.start > Date.now()/1000 && r.filled ? r.filled + ' signed up' : '';
+    const when = dates(event.startDate,event.startOnly ? null : event.endDate) || 'Date pending';
+    const text = heading + '<small>' + e(when) + '</small>' + (entries ? '<small>' + e(entries) + '</small>' : '');
+    const context = area ? ' aria-label="' + e([area,label,when,entries].filter(Boolean).join(' · ')) + '"' : '';
     return title === name ? '<span aria-current="step">' + text + '</span>' :
-      '<a href="' + e(tournamentRef(event).href) + '">' + text + '</a>';
+      '<a href="' + e(tournamentRef(event).href) + '"' + context + '>' + text + '</a>';
   }
-  let info = '', links = '', credit = '', extra = '';
-  const region = /^DreamLeague S31 (WEU|EEU|SEA|SA) (OQ[12]|CQ)$/.exec(title);
+  let info = '', links = '', credit = '', extra = '', table = '';
+  const region = regionalRound.exec(title);
   const chain = [dl32,munich].find(n => [n,n + ' Open Qualifiers',n + ' Closed Qualifiers'].includes(title));
   if (item.leagueId === 19944) {
     info = 'This league covers several editions. See the separate tournament fields and player lineups.';
@@ -61,19 +70,26 @@ export function qualificationPath(item, dates) {
   } else if (title === dl31 || region) {
     info = region ? (region[2] === 'CQ' ? 'Eight teams compete in a double-elimination bracket.' :
       'Two open brackets feed the eight-team closed qualifier.') :
-      'Six EPT invites, eight regional places, the China qualifier and the Division 2 winner.';
+      '1 slot each for the China and Division 2 winners';
+    let rows = '';
     for (const [key,[name,places]] of Object.entries(regions)) {
       if (region && region[1] !== key) continue;
-      const stages = Object.entries(rounds).map(([stage,label]) => round('DreamLeague S31 ' + key + ' ' + stage,label)).join('');
-      if (stages) links += '<div class="field-row"><div><b>' + name + '</b><small>' + places +
-        (places === 1 ? ' place' : ' places') + ' in Season 31</small></div>' + stages + '</div>';
+      const stages = Object.entries(rounds).map(([stage,label]) =>
+        '<td>' + round('DreamLeague S31 ' + key + ' ' + stage,label,name) + '</td>');
+      rows += '<tr><th scope="row">' + name + '</th><td>' + places +
+        '<b>' + (places === 1 ? ' slot' : ' slots') + '</b></td>' + stages.join('') + '</tr>';
     }
+    table = '<table class="field-rounds" aria-label="Regional qualifiers for DreamLeague Season 31">' +
+      '<thead><tr><th scope="col">Region</th><th scope="col">Slots</th>' +
+      Object.values(rounds).map(label => '<th scope="col">' + label + '</th>').join('') +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
     if (region) links += round(dl31);
     else {
       links += round(china) + round(division6);
       extra = watchList(item);
     }
-    credit = external(season,'ESL Pro Tour') + ' · ' + external(regional,'Regional places');
+    credit = region ? external(season,'ESL Pro Tour') + ' · ' + external(regional,'Regional places') :
+      external(season,'6 EPT invites') + ' · ' + external(regional,'8 regional slots');
   } else if (title === china || title === division6 || title === division7) {
     info = title === division7 ? 'Both finalists qualify for Season 32.' : 'The winner qualifies for Season 31.';
     links = round(title === division7 ? dl32 : dl31);
@@ -108,11 +124,12 @@ export function qualificationPath(item, dates) {
   const signup = !registration ? '' : '<div class="field-registration"><strong>' + e(registration.filled) +
     ' / ' + e(registration.capacity) + ' slots filled</strong><progress aria-label="Registration slots filled" max="' +
     Number(registration.capacity) + '" value="' + Number(registration.filled) + '"></progress>' +
-    external(registration.url,'View on FACEIT') + '<small>Registration snapshot · ' + e(stamp(registration.checked)) +
-    (facts.startOnly ? '' : ' · Start: ' + e(stamp(registration.start))) + '</small></div>';
-  const heading = item.leagueId === 19944 ? 'Tournament editions' : links ? 'Qualification' : registration ? 'Registration' : 'Team places';
+    external(registration.url,'View on FACEIT') + '<small><span>Registration snapshot: ' + e(stamp(registration.checked)) +
+    '</span>' + (facts.startOnly ? '' : '<span>Start: ' + e(stamp(registration.start)) + '</span>') + '</small></div>';
+  const heading = item.leagueId === 19944 ? 'Tournament editions' : links || table ? 'Qualification' : registration ? 'Registration' : 'Team places';
+  const summary = title === dl31 ? [credit,e(info)] : [e(info),credit];
   return '<section class="qualification-path"><header><h3>' + heading + '</h3>' +
     (pending ? '<strong>' + e(pending) + '</strong>' : '') + '</header>' +
-    (info ? '<p>' + e(info) + (credit ? ' · ' + credit : '') + '</p>' : '') +
-    signup + (links ? '<div class="field-links">' + links + '</div>' : '') + extra + '</section>';
+    (info ? '<p>' + summary.filter(Boolean).join(' · ') + '</p>' : '') +
+    signup + table + (links ? '<div class="field-links">' + links + '</div>' : '') + extra + '</section>';
 }
