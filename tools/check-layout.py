@@ -186,6 +186,17 @@ def check_ticker_colors(rows):
             assert contrast(team, countdown[0]) >= 1.3, ('ticker team and countdown too similar', team, countdown[0])
 
 
+def check_result_colors(row):
+    # Hover the row, not the button: its own hover treatment can mask a faint outline.
+    row.locator('.table-team').first.hover()
+    text, fill, border, surface = row.evaluate("""row => {
+        const button = getComputedStyle(row.querySelector('.row-score'));
+        return [button.color, button.backgroundColor, button.borderTopColor, getComputedStyle(row).backgroundColor];
+    }""")
+    assert contrast(text, fill) >= 4.5, ('low result contrast', text, fill)
+    assert contrast(border, surface) >= 3, ('low result border contrast on hover', border, surface)
+
+
 def check_live(page, visit):
     page.set_viewport_size({'width': 1440, 'height': 900})
     # Replay a Spectate heartbeat so the gate also runs between real broadcasts.
@@ -280,8 +291,11 @@ def check_live(page, visit):
             if narrow:
                 expect(team.locator('abbr')).to_have_attribute('title', name)
     switch = page.locator('.ticker').get_by_role('switch', name='Show scores')
+    result = home.locator('[data-pane=recent] .schedule-row:has(.row-score)').first
+    check_result_colors(result)
     switch.click()
     expect(card.locator('.scorecard-score')).to_contain_text(re.compile(r'1\s*[:×]\s*0'))
+    check_result_colors(result)
     switch.click()
     expect(switch).not_to_be_checked()
     check_concealed(page)
@@ -797,6 +811,9 @@ def check_coverage(engine, base, channel):
     for width in (1440,1024,390,320):
         page.set_viewport_size({'width':width,'height':950})
         check_labels(page,'published home',width)
+    for text, band in page.locator('.ticker-day :is(time, a)').evaluate_all("""labels => labels.map(el =>
+        [getComputedStyle(el).color, getComputedStyle(el.parentElement).backgroundColor])"""):
+        assert contrast(text, band) >= 4.5, ('low fixture heading contrast', text, band)
     page.wait_for_function("() => !document.querySelector('#home-ticker[aria-busy=true]')")
     results = page.evaluate("""async () => {
         const {matchSets,feedRows} = await import('./ticker.js');

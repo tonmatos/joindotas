@@ -35,14 +35,16 @@
   --panel: #202329;
   --red: #ec1c24;
   --live-accent: #ff667a;
-  --match-surface: #2b3441;
-  --match-rule: #414e60;
-  --match-hover: #384d65;
-  --match-band: #244a6b;
-  --match-band-text: #d7ecff;
-  --match-event: #b1daff;
-  --match-time: #ffd078;
-  --match-result: #99f1d1;
+  /* Original joinDOTA table pair; reserve the brand red for markers and state. */
+  --match-surface: #1f2125;
+  --match-alt: #050609;
+  --match-rule: #383b42;
+  --match-hover: #35383f;
+  --match-band: #32353b;
+  --match-primary: #f4f3ef;
+  --match-muted: #bfc1c8;
+  --match-time: #dcc094;
+  --match-accent: #ff5159;
   --text: #d5d8df;
   --white: #fff;
   --gold: #ccaa77;
@@ -503,10 +505,6 @@ body:not(:has(#masthead:not([hidden]))) { padding-top: 0; }
 .ticker-head h2 .glyph { font-size: .65em; color: #b4bac4; }
 .ticker-head [data-group] { min-height: 36px; min-width: 36px; border-radius: 5px; }
 .ticker-head [data-group]:hover { background: var(--match-hover); }
-.ticker-head button[aria-pressed='true'] {
-  color: #ff858b;
-  background: #45242b;
-}
 .day-label {
   border-top: 3px solid var(--red);
   text-align: center;
@@ -1704,7 +1702,7 @@ dialog[open]:has(#global-search) {
 :is(.qualifier-results, .round-scroll > section, .list-links) > a:nth-of-type(even),
 :is(.meeting-list, .league-lobbies, .pool-matches) li:nth-of-type(even),
 .calendar-slots > div:nth-of-type(even) {
-  --match-surface: #141b25;
+  --match-surface: var(--match-alt);
 }
 .match-list { container-type: inline-size; border-radius: 8px; overflow: clip; }
 .archive-match-table {
@@ -1754,7 +1752,7 @@ dialog[open]:has(#global-search) {
   padding: 0 10px;
   height: 28px;
   background: var(--match-band);
-  border-block: 1px solid #4e7597;
+  border-block: 1px solid var(--rule);
 }
 .match-group th > div {
   display: flex;
@@ -1766,7 +1764,7 @@ dialog[open]:has(#global-search) {
   padding-block: 4px;
 }
 .match-group .glyph { color: var(--phase); font-size: 12px; }
-.match-group time { margin-left: auto; color: var(--match-band-text); font-size: 12px; }
+.match-group time { margin-left: auto; color: var(--match-muted); font-size: 12px; }
 .table-team {
   display: flex;
   align-items: center;
@@ -1775,7 +1773,7 @@ dialog[open]:has(#global-search) {
   min-width: 0;
   min-height: 36px;
   font: 600 13px/1.35 var(--heading);
-  color: white;
+  color: var(--match-primary);
   overflow-wrap: anywhere;
 }
 .table-team.away {
@@ -1803,17 +1801,16 @@ dialog[open]:has(#global-search) {
   min-width: min(88px, 100%);
   min-height: 28px;
   padding: 3px 6px;
-  border: 1px solid #7898b8;
+  border: 1px solid #858991;
   border-radius: 5px;
-  color: #e0efff;
-  background: #15283c;
+  color: #e6e6e9;
+  background: #191b20;
   font: 600 11px/15px var(--heading);
   overflow-wrap: anywhere;
 }
 .row-score[aria-pressed='true'] {
-  color: var(--match-result);
-  border-color: #56ad96;
-  background: #10342f;
+  color: var(--match-primary);
+  background: var(--black);
   font-variant-numeric: tabular-nums;
   text-wrap: balance;
   line-height: 1.3;
@@ -1861,13 +1858,13 @@ dialog[open]:has(#global-search) {
   vertical-align: middle;
 }
 .in-play-score b {
-  color: var(--match-result);
+  color: var(--match-primary);
   font: 700 15px/20px var(--heading);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .in-play-score b span {
-  color: #aba2a8;
+  color: var(--match-muted);
   font-size: .77em;
 }
 .play-badge {
@@ -1898,7 +1895,6 @@ dialog[open]:has(#global-search) {
 .phase[data-pane=live] :is(.schedule-row, .match-tile),
 .live-scorecard,
 .archive-match-table .match-row:has(.is-live) {
-  background-image: linear-gradient(100deg, #ec405026, transparent 78%);
   box-shadow: inset 3px 0 var(--live-accent);
 }
 .series-score .in-play-score {
@@ -2003,7 +1999,7 @@ dialog[open]:has(#global-search) {
   border-top: 1px solid var(--rule);
   text-align: left;
 }
-.match-tile footer small { color: #d1d8e2; font: 11px/14px var(--body); padding-block: 3px; }
+.match-tile footer small { color: var(--match-muted); font: 11px/14px var(--body); padding-block: 3px; }
 .match-tile .match-details-link { flex: none; min-height: 30px; }
 @container (max-width: 338px) {
   .match-tile .table-team, .match-tile .table-team.away {
@@ -2095,7 +2091,7 @@ dialog[open]:has(#global-search) {
 .cover-list th.event-field { width: 16%; }
 .cover-list tr { position: relative; }
 .cover-list tbody tr { background: var(--match-surface); border-top: 1px solid var(--match-rule); }
-.cover-list tbody tr:nth-child(even) { background: #191d23; }
+.cover-list tbody tr:nth-child(even) { background: var(--match-alt); }
 .cover-list tbody tr:is(:hover,:focus-within) { background: var(--match-hover); }
 .cover-list td { background: none; font-variant-numeric: tabular-nums; text-wrap: balance; }
 .cover-list td:empty::before { content: '—'; color: #959daa; }
@@ -2372,8 +2368,8 @@ dialog[open]:has(#global-search) {
   padding: 4px 8px;
 }
 .qualifier-results > a > span:nth-child(2) { flex-direction: row-reverse; text-align: end; }
-.qualifier-results > a > span:first-child { color: var(--match-event); }
-.qualifier-results b { text-align: center; color: var(--match-result); font-variant-numeric: tabular-nums; }
+.qualifier-results > a > span:first-child { color: var(--match-muted); }
+.qualifier-results b { text-align: center; font-variant-numeric: tabular-nums; }
 .qualifier-results .mark { width: 21px; height: 21px; }
 .qualifier-results span {
   display: flex;
@@ -3003,10 +2999,11 @@ dialog[open]:has(#global-search) {
   color: #fff;
   background: #303030;
 }
-.tier-control button[aria-pressed='true'] {
+.ticker-head button[aria-pressed='true'], .tier-control button[aria-pressed='true'] {
   color: #fff;
-  background: #632832;
-  border-color: #f16b79;
+  background: #282b31;
+  box-shadow: inset 0 -2px var(--match-accent);
+  border-radius: 4px 4px 0 0;
 }
 .match-secondary {
   margin: 0 0 15px;
@@ -3097,7 +3094,7 @@ dialog[open]:has(#global-search) {
   width: 30px;
   height: 17px;
   padding: 2px;
-  background: #657285;
+  background: #696c74;
   border-radius: 20px;
 }
 .score-switch span:after {
@@ -3115,7 +3112,7 @@ dialog[open]:has(#global-search) {
   display: block;
   max-width: 100%;
   overflow-wrap: anywhere;
-  color: var(--match-event);
+  color: var(--text);
   font: 11px/16px var(--body);
 }
 .table-status .match-event-link { margin-top: 3px; }
@@ -3281,7 +3278,7 @@ dialog[open]:has(#global-search) {
 .live-scorecard:hover, .live-scorecard:focus-visible { background-color: var(--match-hover); text-decoration: none; }
 .scorecard-event {
   justify-content: space-between;
-  color: var(--match-event);
+  color: var(--match-muted);
   font: 500 11px/1.35 var(--heading);
   overflow-wrap: anywhere;
 }
@@ -3290,7 +3287,7 @@ dialog[open]:has(#global-search) {
 .scorecard-versus {
   display: grid;
   grid-template-columns: minmax(0,1fr) 68px minmax(0,1fr);
-  color: white;
+  color: var(--match-primary);
   font: 600 13px/1.25 var(--heading);
 }
 .scorecard-team, .scorecard-score { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -3598,7 +3595,7 @@ dialog[open]:has(#global-search) {
 .round-series small {
   grid-area: 1 / 2 / 3;
   place-self: center;
-  color: var(--match-result);
+  color: var(--match-primary);
   font-size: 12px;
 }
 
@@ -3719,21 +3716,21 @@ dialog[open]:has(#global-search) {
   grid-template-columns: auto minmax(0,1fr);
   align-items: center;
   gap: 8px;
-  color: #d1d8e2;
+  color: var(--match-muted);
   font: 500 12px/1.3 var(--heading);
 }
 /* Keep the whole row navigable without putting the result button inside the link. */
 .pair-meta a { display: flex; justify-self: end; align-items: center; gap: 5px; text-align: end; text-wrap: balance; }
 .pair-meta a::after { content: ''; position: absolute; inset: 0; }
 .pair-meta time { color: var(--match-time); font-variant-numeric: tabular-nums; }
-.pair-meta strong { display: block; color: var(--match-event); }
+.pair-meta strong { display: block; color: var(--text); }
 .pair-meta .glyph { font-size: 10px; }
 .pairing {
   display: grid;
   grid-template-columns: minmax(0,1fr) 86px minmax(0,1fr);
   gap: 8px;
   align-items: center;
-  color: white;
+  color: var(--match-primary);
   font: 600 14px/1.35 var(--heading);
 }
 .pairing > span { display: flex; align-items: center; gap: 8px; text-wrap: balance; }
@@ -3980,10 +3977,8 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.phase { --phase: var(--match-event); }
+.phase { --phase: var(--text); }
 .phase[data-pane=live] { --phase: #ff8f99; }
-.phase[data-pane=recent] { --phase: var(--match-result); }
-.phase[data-pane=other] { --phase: #b7bec9; }
 .phase-heading {
   display: flex;
   align-items: center;
@@ -3996,7 +3991,7 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
 .schedule .phase { margin-top: 16px; }
 .schedule .phase-heading { margin-bottom: 8px; }
 .schedule-day, .ticker .phase {
-  background: #151c26;
+  background: #191b1e;
   border: 1px solid var(--match-rule);
   border-radius: 9px;
   overflow: clip;
@@ -4010,7 +4005,7 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
   color: white;
   font: 700 12px/18px var(--heading);
 }
-.schedule-date, .ticker-day { box-shadow: inset 3px 0 #91ceff; }
+.schedule-date, .ticker-day, .match-group th { box-shadow: inset 3px 0 var(--match-accent); }
 .schedule-date {
   display: flex;
   justify-content: space-between;
@@ -4020,7 +4015,7 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
   border-bottom: 1px solid #ffffff0d;
 }
 .schedule-date .match-competition { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 14px; border: 0; padding: 0; }
-.schedule-date .match-event-link { font-size: 12px; color: var(--match-band-text); }
+.schedule-date .match-event-link { font-size: 12px; color: var(--match-muted); }
 .shared-event .schedule-row {
   grid-template-areas: 'clock team-a center team-b open';
   grid-template-columns: 14% minmax(0,1fr) 94px minmax(0,1fr) 14%;
@@ -4054,13 +4049,13 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
   font: 600 14px/1.4 var(--heading);
   font-variant-numeric: tabular-nums;
 }
-.match-competition small { display: block; color: #d1d8e2; font: 11px/1.35 var(--body); }
+.match-competition small { display: block; color: var(--match-muted); font: 11px/1.35 var(--body); }
 .match-center { grid-area: center; text-align: center; }
-.versus { font: 600 12px/1 var(--heading); color: var(--match-event); text-transform: uppercase; }
+.versus { font: 600 12px/1 var(--heading); color: var(--match-muted); text-transform: uppercase; }
 .match-competition { grid-area: competition; border-left: 1px solid #ffffff17; padding: 0 6px 0 12px; }
 .match-competition .match-event-link { font: 600 13px/1.35 var(--heading); }
 .match-competition .match-event-link b { margin-right: 5px; font-size: 11px; white-space: nowrap; }
-.schedule-row .match-details-link { grid-area: open; border-radius: 6px; color: var(--match-event); }
+.schedule-row .match-details-link { grid-area: open; border-radius: 6px; color: var(--match-muted); }
 .schedule-row .match-details-link span:first-child { display: none; }
 .shared-event .match-details-link span:first-child { display: inline; }
 .match-clock > small { display: block; color: var(--gold); font-size: 10px; }
@@ -4074,7 +4069,7 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
 .list-links > a:is([data-app-route^="game/"], [data-app-route^="qualifier/"]) {
   background-color: var(--match-surface);
   border-top: 1px solid var(--match-rule);
-  color: white;
+  color: var(--match-primary);
   &:is(:hover, :focus-within) { background-color: var(--match-hover); }
 }
 .calendar-slots > div a { padding: 5px 0; color: white; overflow-wrap: anywhere; }
@@ -4092,7 +4087,7 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
   background: var(--black);
   border-bottom: 1px solid var(--match-rule);
 }
-.ticker-event { padding: 4px 10px; color: var(--match-band-text); }
+.ticker-event { padding: 4px 10px; color: var(--match-primary); }
 .ticker-day {
   display: flex;
   align-items: baseline;
@@ -4100,11 +4095,11 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
   gap: 8px;
   padding: 4px 10px;
   background: var(--match-band);
-  border-block: 1px solid #4e7597;
+  border-block: 1px solid var(--rule);
   font: 600 12px/16px var(--heading);
 }
 .ticker-day time { color: white; font-weight: 700; white-space: nowrap; }
-.ticker-day a { color: var(--match-band-text); text-align: end; overflow-wrap: anywhere; }
+.ticker-day a { color: var(--match-muted); font-weight: 500; text-align: end; overflow-wrap: anywhere; }
 .ticker-day a:hover { color: white; }
 .ticker .schedule-row {
   grid-template-areas: 'team-a center team-b open';
@@ -4126,16 +4121,12 @@ body:has(.match-head, .match-details) { --page-width: 1360px; }
 .ticker [data-pane=upcoming] .match-center { grid-area: center; }
 .ticker [data-pane=upcoming] .table-team { padding-inline: 0; }
 .ticker [data-pane=upcoming] time[data-due] {
-  min-width: 60px;
   max-width: 100%;
   white-space: normal;
-  padding-block: 3px;
-  border-radius: 4px;
-  background: #302719;
-  box-shadow: inset 0 0 0 1px #786033;
   font-size: 12px;
+  font-weight: 600;
 }
-.ticker [data-pane=upcoming] .match-center:hover time { background: #49381d; }
+.ticker [data-pane=upcoming] .match-center:is(:hover, :focus-visible) time { color: white; }
 @container (min-width: 395px) {
   .ticker [data-pane=upcoming] .table-team { font-size: 13px; font-weight: 700; }
 }
